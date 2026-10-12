@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1280</width>
+    <height>800</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Tinta Studio</string>
+  </property>
+  <widget class="QWidget" name="centralwidget"/>
+  <widget class="QMenuBar" name="menubar">
+   <property name="geometry">
+    <rect>
+     <x>0</x>
+     <y>0</y>
+     <width>1280</width>
+     <height>33</height>
+    </rect>
+   </property>
+   <widget class="QMenu" name="menu_Archivo">
+    <property name="title">
+     <string>&amp;Archivo</string>
+    </property>
+    <addaction name="actionNuevo_proyecto"/>
+    <addaction name="actionAbrir_Proyecto"/>
+    <addaction name="separator"/>
+    <addaction name="actionGuardar"/>
+    <addaction name="separator"/>
+    <addaction name="actionSalir"/>
+   </widget>
+   <widget class="QMenu" name="menu_Editar">
+    <property name="title">
+     <string>&amp;Editar</string>
+    </property>
+   </widget>
+   <widget class="QMenu" name="menu_Ver">
+    <property name="title">
+     <string>&amp;Ver</string>
+    </property>
+    <addaction name="actionModo_Zen"/>
+   </widget>
+   <widget class="QMenu" name="menu_insertar">
+    <property name="title">
+     <string>&amp;Insertar</string>
+    </property>
+   </widget>
+   <widget class="QMenu" name="menu_Formato">
+    <property name="title">
+     <string>&amp;Formato</string>
+    </property>
+   </widget>
+   <widget class="QMenu" name="menu_Herramientas">
+    <property name="title">
+     <string>&amp;Herramientas</string>
+    </property>
+   </widget>
+   <widget class="QMenu" name="menu_Ayuda">
+    <property name="title">
+     <string>&amp;Ayuda</string>
+    </property>
+   </widget>
+   <addaction name="menu_Archivo"/>
+   <addaction name="menu_Editar"/>
+   <addaction name="menu_Ver"/>
+   <addaction name="menu_insertar"/>
+   <addaction name="menu_Formato"/>
+   <addaction name="menu_Herramientas"/>
+   <addaction name="menu_Ayuda"/>
+  </widget>
+  <widget class="QStatusBar" name="statusbar"/>
+  <action name="actionNuevo_proyecto">
+   <property name="text">
+    <string>Nuevo Proyecto</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+N</string>
+   </property>
+  </action>
+  <action name="actionAbrir_Proyecto">
+   <property name="text">
+    <string>Abrir Proyecto</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+O</string>
+   </property>
+  </action>
+  <action name="actionGuardar">
+   <property name="text">
+    <string>Guardar</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+S</string>
+   </property>
+  </action>
+  <action name="actionSalir">
+   <property name="text">
+    <string>Salir</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Q</string>
+   </property>
+  </action>
+  <action name="actionModo_Zen">
+   <property name="text">
+    <string>Modo Zen / Pantalla Completa</string>
+   </property>
+   <property name="shortcut">
+    <string>F11</string>
+   </property>
+  </action>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
