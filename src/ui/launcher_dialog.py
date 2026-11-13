@@ -145,6 +145,7 @@ class LauncheDialog(QDialog):
         super().__init__(parent)
         self.tema = tema
         self.ultimo_quitado = None
+        self.ruta_proyecto = None
 
         self.ui = Ui_LauncheDialog()
         self.ui.setupUi(self)
@@ -276,6 +277,7 @@ class LauncheDialog(QDialog):
         info = obtener_info_archivo_tinta(Path(ruta))
         registrar_proyecto(**info)
 
+        self.ruta_proyecto = ruta
         self.proyecto_seleccionado.emit(ruta)
         self.accept()
 
@@ -296,6 +298,7 @@ class LauncheDialog(QDialog):
             registrar_proyecto(**info)
             self.cargar_proyectos_recientes()
 
+            self.ruta_proyecto = archivo
             self.proyecto_seleccionado.emit(archivo)
             self.accept()
 
@@ -335,6 +338,7 @@ class LauncheDialog(QDialog):
             meta=meta
         )
 
+        self.ruta_proyecto = str(ruta_archivo)
         self.proyecto_seleccionado.emit(str(ruta_archivo))
         self.accept()
 

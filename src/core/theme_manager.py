@@ -338,3 +338,256 @@ def obtener_estilo_tarjeta(nombre_tema: str = "pergamino") -> Dict[str, str]:
             }}
         """
     }
+
+
+def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
+    t = obtener_paleta(nombre_tema)
+    paper = "#FAF7F0" if nombre_tema == "pergamino" else t["panel"]
+    return f"""
+    QMainWindow {{
+        background-color: {t['bg']};
+        color: {t['text']};
+        font-family: 'Segoe UI', system-ui, sans-serif;
+    }}
+
+    #top_bar {{
+        background-color: {t['panel']};
+        border-bottom: 1px solid {t['line']};
+    }}
+
+    #top_bar_fila_superior {{
+        border-bottom: 1px solid {t['line']};
+    }}
+
+    #top_bar QMenuBar {{
+        background: transparent;
+        color: {t['text']};
+        font-size: 13px;
+    }}
+
+    #top_bar QMenuBar::item:selected {{
+        background-color: {t['hover']};
+        border-radius: 4px;
+    }}
+
+    #frame_modos {{
+        background-color: {t['bg']};
+        border: 1px solid {t['line']};
+        border-radius: 6px;
+    }}
+
+    QPushButton#btn_modo_manuscrito, QPushButton#btn_modo_personajes {{
+        background-color: transparent;
+        border: none;
+        border-radius: 4px;
+        padding: 4px 10px;
+        font-size: 12px;
+        color: {t['muted']};
+    }}
+
+    QPushButton#btn_modo_manuscrito:checked, QPushButton#btn_modo_personajes:checked {{
+        background-color: {t['hover']};
+        color: {t['gold']};
+        font-weight: 600;
+    }}
+
+    QPushButton#btn_zen {{
+        background-color: transparent;
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        padding: 4px 10px;
+        font-size: 12px;
+        color: {t['text']};
+    }}
+
+    QPushButton#btn_zen:hover {{
+        background-color: {t['hover']};
+    }}
+
+    #top_bar_fila_herramientas QPushButton#btn_icon_tool,
+    #top_bar_fila_herramientas QPushButton#btn_fmt,
+    #top_bar_fila_herramientas QPushButton#btn_quick_insert {{
+        background-color: transparent;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        color: {t['text']};
+        font-size: 13px;
+    }}
+
+    #top_bar_fila_herramientas QPushButton:hover {{
+        background-color: {t['hover']};
+        border-color: {t['line']};
+    }}
+
+    #top_bar_fila_herramientas QPushButton:checked {{
+        background-color: {t['hover']};
+        border-color: {t['gold']};
+        color: {t['gold']};
+    }}
+
+    #top_bar_fila_herramientas QComboBox {{
+        background-color: {t['bg']};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        padding: 2px 8px;
+        font-size: 12px;
+        color: {t['head']};
+    }}
+
+    #separador_herramientas {{
+        background-color: {t['line']};
+    }}
+
+    #sidebar_manuscript {{
+        background-color: {t['panel']};
+        border-right: 1px solid {t['line']};
+    }}
+
+    #sidebar_header {{
+        border-bottom: 1px solid {t['line']};
+    }}
+
+    #sidebar_header_titulo {{
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 1px;
+        color: {t['muted']};
+    }}
+
+    #btn_nuevo_capitulo {{
+        background-color: transparent;
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        padding: 3px 8px;
+        font-size: 11px;
+        color: {t['blue']};
+    }}
+
+    #btn_nuevo_capitulo:hover {{
+        background-color: {t['hover']};
+    }}
+
+    #lista_capitulos {{
+        background: transparent;
+        border: none;
+        outline: none;
+        padding: 6px;
+    }}
+
+    #lista_capitulos::item {{
+        background-color: transparent;
+        border-radius: 4px;
+        padding: 6px 8px;
+        color: {t['text']};
+        margin-bottom: 2px;
+    }}
+
+    #lista_capitulos::item:selected {{
+        background-color: {t['hover']};
+        color: {t['head']};
+        border-left: 2px solid {t['gold']};
+    }}
+
+    #editor_canvas_container {{
+        background-color: {t['bg']};
+    }}
+
+    #editor_scroll_area {{
+        background-color: {t['bg']};
+        border: none;
+    }}
+
+    #editor_contenedor_scroll {{
+        background-color: {t['bg']};
+    }}
+
+    #hoja_papel {{
+        background-color: {paper};
+        border: 1px solid {t['line']};
+        border-radius: 4px 4px 0 0;
+    }}
+
+    #editor_titulo_capitulo {{
+        font-family: 'Georgia', serif;
+        font-size: 20px;
+        color: {t['head']};
+        letter-spacing: 1px;
+    }}
+
+    #editor_texto {{
+        background-color: transparent;
+        border: none;
+        font-family: 'Georgia', serif;
+        font-size: 14px;
+        line-height: 1.6;
+        color: {t['text']};
+    }}
+
+    #sidebar_inspector {{
+        background-color: {t['panel']};
+        border-left: 1px solid {t['line']};
+    }}
+
+    #inspector_subtitulo {{
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 1px;
+        color: {t['muted']};
+    }}
+
+    #inspector_conteo_grande {{
+        font-family: 'Georgia', serif;
+        font-size: 24px;
+        color: {t['head']};
+    }}
+
+    #inspector_barra_progreso {{
+        max-height: 6px;
+        min-height: 6px;
+        background-color: {t['bg']};
+        border: none;
+        border-radius: 3px;
+    }}
+
+    #inspector_barra_progreso::chunk {{
+        background-color: {t['green']};
+        border-radius: 3px;
+    }}
+
+    #inspector_texto_secundario {{
+        font-size: 11.5px;
+        color: {t['muted']};
+    }}
+
+    #inspector_input_notas {{
+        background-color: {t['bg']};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        font-family: 'Georgia', serif;
+        font-style: italic;
+        font-size: 12.5px;
+        color: {t['text']};
+        padding: 6px;
+    }}
+
+    #status_bar {{
+        background-color: {t['panel']};
+        border-top: 1px solid {t['line']};
+    }}
+
+    #status_bar_texto {{
+        font-size: 11.5px;
+        color: {t['muted']};
+    }}
+
+    #status_bar_separador {{
+        color: {t['line']};
+        margin: 0 4px;
+    }}
+
+    #status_bar_guardado {{
+        font-size: 11.5px;
+        color: {t['green']};
+        font-weight: 600;
+    }}
+    """

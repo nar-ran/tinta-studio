@@ -1,21 +1,115 @@
-from PySide6.QtWidgets import QMainWindow, QPushButton
+from pathlib import Path
+from PySide6.QtWidgets import (
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton
+)
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
-from src.ui.ui_main_window import Ui_MainWindow
+
 from src.core.icon_manager import obtener_icono_app
+from src.core.theme_manager import obtener_estilo_ventana_principal
+from src.core.history_manager import obtener_info_archivo_tinta
+from src.ui.widgets import (
+    TopBar, SidebarManuscript, EditorCanvas, SidebarInspector, StatusBar
+)
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
-        super().__init__()
+    def __init__(self, ruta_proyecto: str = None, tema: str = "pergamino", parent=None):
+        super().__init__(parent)
+        self.ruta_proyecto = ruta_proyecto
+        self.tema = tema
+        self.meta_proyecto = 60000
+        self.es_modo_zen = False
 
-        self.ui = Ui_MainWindow()
-        self.ui.setupUi(self)
-        self.setWindowTitle("Tinta Studio")
+        self.resize(1280, 800)
+        self.setMinimumSize(960, 600)
         self.setWindowIcon(obtener_icono_app())
+
+        self._configurar_titulo()
+        self._inicializar_ui()
+        self._conectar_senales()
+        self._aplicar_tema()
 
         for btn in self.findChildren(QPushButton):
             btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+
+    def _configurar_titulo(self):
+        if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+            info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))
+            titulo = info.get("titulo", Path(self.ruta_proyecto).stem)
+            self.meta_proyecto = info.get("meta", 60000)
+            self.setWindowTitle(f"Tinta Studio — {titulo}")
+        else:
+            self.setWindowTitle("Tinta Studio")
+
+    def _inicializar_ui(self):
+        contenedor_central = QWidget()
+        layout_maestro = QVBoxLayout(contenedor_central)
+        layout_maestro.setContentsMargins(0, 0, 0, 0)
+        layout_maestro.setSpacing(0)
+
+        self.top_bar = TopBar(tema=self.tema)
+        layout_maestro.addWidget(self.top_bar)
+
+        self.cuerpo = QFrame()
+        self.cuerpo.setObjectName("cuerpo_principal")
+        layout_cuerpo = QHBoxLayout(self.cuerpo)
+        layout_cuerpo.setContentsMargins(0, 0, 0, 0)
+        layout_cuerpo.setSpacing(0)
+
+        self.sidebar_izq = SidebarManuscript(tema=self.tema)
+        self.editor_canvas = EditorCanvas(tema=self.tema)
+        self.sidebar_der = SidebarInspector(tema=self.tema)
+
+        layout_cuerpo.addWidget(self.sidebar_izq)
+        layout_cuerpo.addWidget(self.editor_canvas, 1)
+        layout_cuerpo.addWidget(self.sidebar_der)
+
+        layout_maestro.addWidget(self.cuerpo, 1)
+
+        self.barra_estado = StatusBar(tema=self.tema)
+        layout_maestro.addWidget(self.barra_estado)
+
+        self.setCentralWidget(contenedor_central)
+
+        self.sidebar_der.actualizar_metricas(0, self.meta_proyecto)
+
+    def _conectar_senales(self):
+        self.top_bar.toggle_sidebar_izq.connect(self._toggle_sidebar_izq)
+        self.top_bar.toggle_sidebar_der.connect(self._toggle_sidebar_der)
+        self.top_bar.toggle_zen.connect(self._toggle_zen)
+        self.editor_canvas.conteo_palabras_actualizado.connect(self._on_conteo_palabras)
+
+    def _aplicar_tema(self):
+        self.setStyleSheet(obtener_estilo_ventana_principal(self.tema))
+
+    def _toggle_sidebar_izq(self):
+        self.sidebar_izq.setVisible(not self.sidebar_izq.isVisible())
+
+    def _toggle_sidebar_der(self):
+        self.sidebar_der.setVisible(not self.sidebar_der.isVisible())
+
+    def _toggle_zen(self):
+        self.es_modo_zen = not self.es_modo_zen
+        if self.es_modo_zen:
+            self.sidebar_izq.hide()
+            self.sidebar_der.hide()
+            self.showFullScreen()
+        else:
+            self.sidebar_izq.show()
+            self.sidebar_der.show()
+            self.showNormal()
+
+    def _on_conteo_palabras(self, palabras: int):
+        self.barra_estado.actualizar_conteo(palabras, palabras)
+        self.sidebar_der.actualizar_metricas(palabras, self.meta_proyecto)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_F11:
+            self._toggle_zen()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -34,3 +128,13 @@ class MainWindow(QMainWindow):
                         ctypes.windll.user32.SendMessageW(hwnd, 0x0080, 0, hicon_small)
             except Exception:
                 pass
+
+
+if __name__ == "__main__":
+    import sys
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication(sys.argv)
+    ventana = MainWindow()
+    ventana.show()
+    sys.exit(app.exec())

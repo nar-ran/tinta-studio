@@ -17,7 +17,7 @@ def main():
 
     lanzador = LauncheDialog()
     if lanzador.exec() == QDialog.Accepted:
-        ventana = MainWindow()
+        ventana = MainWindow(ruta_proyecto=lanzador.ruta_proyecto, tema=lanzador.tema)
         ventana.show()
         sys.exit(app.exec())
     else:
