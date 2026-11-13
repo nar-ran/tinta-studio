@@ -17,104 +17,138 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QPalette, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QPushButton, QSizePolicy, QVBoxLayout,
-    QWidget)
+    QListWidgetItem, QPushButton, QSizePolicy, QSpacerItem,
+    QVBoxLayout, QWidget)
 
 class Ui_LauncheDialog(object):
     def setupUi(self, LauncheDialog):
         if not LauncheDialog.objectName():
             LauncheDialog.setObjectName(u"LauncheDialog")
-        LauncheDialog.resize(754, 456)
-        self.horizontalLayout = QHBoxLayout(LauncheDialog)
-        self.horizontalLayout.setObjectName(u"horizontalLayout")
-        self.layout_recientes = QHBoxLayout()
-        self.layout_recientes.setObjectName(u"layout_recientes")
-        self.frame_recientes = QFrame(LauncheDialog)
-        self.frame_recientes.setObjectName(u"frame_recientes")
-        self.frame_recientes.setFrameShape(QFrame.Shape.StyledPanel)
-        self.frame_recientes.setFrameShadow(QFrame.Shadow.Raised)
-        self.verticalLayout = QVBoxLayout(self.frame_recientes)
-        self.verticalLayout.setObjectName(u"verticalLayout")
-        self.label = QLabel(self.frame_recientes)
-        self.label.setObjectName(u"label")
-        self.label.setWordWrap(False)
+        LauncheDialog.resize(780, 520)
+        LauncheDialog.setMinimumSize(QSize(760, 500))
+        self.layout_principal = QVBoxLayout(LauncheDialog)
+        self.layout_principal.setSpacing(0)
+        self.layout_principal.setObjectName(u"layout_principal")
+        self.layout_principal.setContentsMargins(0, 0, 0, 0)
+        self.frame_header = QFrame(LauncheDialog)
+        self.frame_header.setObjectName(u"frame_header")
+        self.frame_header.setFrameShape(QFrame.Shape.NoFrame)
+        self.layout_header = QVBoxLayout(self.frame_header)
+        self.layout_header.setSpacing(6)
+        self.layout_header.setObjectName(u"layout_header")
+        self.layout_header.setContentsMargins(20, 24, 20, 18)
+        self.label_logo = QLabel(self.frame_header)
+        self.label_logo.setObjectName(u"label_logo")
 
-        self.verticalLayout.addWidget(self.label)
+        self.layout_header.addWidget(self.label_logo, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.label_lema = QLabel(self.frame_header)
+        self.label_lema.setObjectName(u"label_lema")
+
+        self.layout_header.addWidget(self.label_lema, 0, Qt.AlignmentFlag.AlignHCenter)
+
+
+        self.layout_principal.addWidget(self.frame_header)
+
+        self.frame_cuerpo = QFrame(LauncheDialog)
+        self.frame_cuerpo.setObjectName(u"frame_cuerpo")
+        self.frame_cuerpo.setFrameShape(QFrame.Shape.NoFrame)
+        self.layout_columnas = QHBoxLayout(self.frame_cuerpo)
+        self.layout_columnas.setSpacing(0)
+        self.layout_columnas.setObjectName(u"layout_columnas")
+        self.layout_columnas.setContentsMargins(0, 0, 0, 0)
+        self.frame_recientes = QFrame(self.frame_cuerpo)
+        self.frame_recientes.setObjectName(u"frame_recientes")
+        self.frame_recientes.setFrameShape(QFrame.Shape.NoFrame)
+        self.layout_recientes_col = QVBoxLayout(self.frame_recientes)
+        self.layout_recientes_col.setSpacing(12)
+        self.layout_recientes_col.setObjectName(u"layout_recientes_col")
+        self.layout_recientes_col.setContentsMargins(26, 20, 24, 22)
+        self.label_header_recientes = QLabel(self.frame_recientes)
+        self.label_header_recientes.setObjectName(u"label_header_recientes")
+
+        self.layout_recientes_col.addWidget(self.label_header_recientes)
 
         self.lista_recientes = QListWidget(self.frame_recientes)
         self.lista_recientes.setObjectName(u"lista_recientes")
 
-        self.verticalLayout.addWidget(self.lista_recientes)
+        self.layout_recientes_col.addWidget(self.lista_recientes)
 
         self.btn_examinar = QPushButton(self.frame_recientes)
         self.btn_examinar.setObjectName(u"btn_examinar")
 
-        self.verticalLayout.addWidget(self.btn_examinar)
+        self.layout_recientes_col.addWidget(self.btn_examinar)
 
 
-        self.layout_recientes.addWidget(self.frame_recientes)
+        self.layout_columnas.addWidget(self.frame_recientes)
 
-
-        self.horizontalLayout.addLayout(self.layout_recientes)
-
-        self.layout_nuevo = QHBoxLayout()
-        self.layout_nuevo.setObjectName(u"layout_nuevo")
-        self.frame_nuevo = QFrame(LauncheDialog)
+        self.frame_nuevo = QFrame(self.frame_cuerpo)
         self.frame_nuevo.setObjectName(u"frame_nuevo")
-        self.frame_nuevo.setFrameShape(QFrame.Shape.StyledPanel)
-        self.frame_nuevo.setFrameShadow(QFrame.Shadow.Raised)
-        self.verticalLayout_2 = QVBoxLayout(self.frame_nuevo)
-        self.verticalLayout_2.setObjectName(u"verticalLayout_2")
-        self.label_2 = QLabel(self.frame_nuevo)
-        self.label_2.setObjectName(u"label_2")
+        self.frame_nuevo.setFrameShape(QFrame.Shape.NoFrame)
+        self.layout_nuevo_col = QVBoxLayout(self.frame_nuevo)
+        self.layout_nuevo_col.setSpacing(10)
+        self.layout_nuevo_col.setObjectName(u"layout_nuevo_col")
+        self.layout_nuevo_col.setContentsMargins(26, 20, 26, 22)
+        self.label_header_nuevo = QLabel(self.frame_nuevo)
+        self.label_header_nuevo.setObjectName(u"label_header_nuevo")
 
-        self.verticalLayout_2.addWidget(self.label_2)
+        self.layout_nuevo_col.addWidget(self.label_header_nuevo)
 
-        self.label_3 = QLabel(self.frame_nuevo)
-        self.label_3.setObjectName(u"label_3")
+        self.label_titulo = QLabel(self.frame_nuevo)
+        self.label_titulo.setObjectName(u"label_titulo")
 
-        self.verticalLayout_2.addWidget(self.label_3)
+        self.layout_nuevo_col.addWidget(self.label_titulo)
 
         self.input_titulo = QLineEdit(self.frame_nuevo)
         self.input_titulo.setObjectName(u"input_titulo")
 
-        self.verticalLayout_2.addWidget(self.input_titulo)
+        self.layout_nuevo_col.addWidget(self.input_titulo)
 
-        self.label_4 = QLabel(self.frame_nuevo)
-        self.label_4.setObjectName(u"label_4")
+        self.label_genero = QLabel(self.frame_nuevo)
+        self.label_genero.setObjectName(u"label_genero")
 
-        self.verticalLayout_2.addWidget(self.label_4)
+        self.layout_nuevo_col.addWidget(self.label_genero)
 
         self.combo_genero = QComboBox(self.frame_nuevo)
         self.combo_genero.setObjectName(u"combo_genero")
 
-        self.verticalLayout_2.addWidget(self.combo_genero)
+        self.layout_nuevo_col.addWidget(self.combo_genero)
 
-        self.label_5 = QLabel(self.frame_nuevo)
-        self.label_5.setObjectName(u"label_5")
+        self.label_ruta = QLabel(self.frame_nuevo)
+        self.label_ruta.setObjectName(u"label_ruta")
 
-        self.verticalLayout_2.addWidget(self.label_5)
+        self.layout_nuevo_col.addWidget(self.label_ruta)
 
+        self.layout_ruta_fila = QHBoxLayout()
+        self.layout_ruta_fila.setSpacing(6)
+        self.layout_ruta_fila.setObjectName(u"layout_ruta_fila")
         self.input_ruta = QLineEdit(self.frame_nuevo)
         self.input_ruta.setObjectName(u"input_ruta")
 
-        self.verticalLayout_2.addWidget(self.input_ruta)
-
-        self.btn_crear = QPushButton(self.frame_nuevo)
-        self.btn_crear.setObjectName(u"btn_crear")
-
-        self.verticalLayout_2.addWidget(self.btn_crear)
+        self.layout_ruta_fila.addWidget(self.input_ruta)
 
         self.btn_ruta = QPushButton(self.frame_nuevo)
         self.btn_ruta.setObjectName(u"btn_ruta")
 
-        self.verticalLayout_2.addWidget(self.btn_ruta)
+        self.layout_ruta_fila.addWidget(self.btn_ruta)
 
 
-        self.layout_nuevo.addWidget(self.frame_nuevo)
+        self.layout_nuevo_col.addLayout(self.layout_ruta_fila)
+
+        self.spacer_nuevo = QSpacerItem(20, 20, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
+
+        self.layout_nuevo_col.addItem(self.spacer_nuevo)
+
+        self.btn_crear = QPushButton(self.frame_nuevo)
+        self.btn_crear.setObjectName(u"btn_crear")
+
+        self.layout_nuevo_col.addWidget(self.btn_crear)
 
 
-        self.horizontalLayout.addLayout(self.layout_nuevo)
+        self.layout_columnas.addWidget(self.frame_nuevo)
+
+
+        self.layout_principal.addWidget(self.frame_cuerpo)
 
 
         self.retranslateUi(LauncheDialog)
@@ -123,14 +157,18 @@ class Ui_LauncheDialog(object):
     # setupUi
 
     def retranslateUi(self, LauncheDialog):
-        LauncheDialog.setWindowTitle(QCoreApplication.translate("LauncheDialog", u"Dialog", None))
-        self.label.setText(QCoreApplication.translate("LauncheDialog", u"PROYECTOS RECIENTES", None))
-        self.btn_examinar.setText(QCoreApplication.translate("LauncheDialog", u"Abrir otro proyecto .tinta", None))
-        self.label_2.setText(QCoreApplication.translate("LauncheDialog", u"NUEVO MANUSCRITO", None))
-        self.label_3.setText(QCoreApplication.translate("LauncheDialog", u"Titulo de la obra", None))
-        self.label_4.setText(QCoreApplication.translate("LauncheDialog", u"G\u00e9nero literario", None))
-        self.label_5.setText(QCoreApplication.translate("LauncheDialog", u"Ubicaci\u00f3n del archivo (.tinta)", None))
-        self.btn_crear.setText(QCoreApplication.translate("LauncheDialog", u"Crear y comenzar a escribir", None))
+        LauncheDialog.setWindowTitle(QCoreApplication.translate("LauncheDialog", u"Tinta Studio", None))
+        self.label_logo.setText(QCoreApplication.translate("LauncheDialog", u"TINTA STUDIO", None))
+        self.label_lema.setText(QCoreApplication.translate("LauncheDialog", u"Un refugio para la creaci\u00f3n literaria", None))
+        self.label_header_recientes.setText(QCoreApplication.translate("LauncheDialog", u"PROYECTOS RECIENTES", None))
+        self.btn_examinar.setText(QCoreApplication.translate("LauncheDialog", u"Abrir otro archivo .tinta...", None))
+        self.label_header_nuevo.setText(QCoreApplication.translate("LauncheDialog", u"NUEVO MANUSCRITO", None))
+        self.label_titulo.setText(QCoreApplication.translate("LauncheDialog", u"T\u00edtulo de la obra", None))
+        self.input_titulo.setPlaceholderText(QCoreApplication.translate("LauncheDialog", u"El Eco de los Mares", None))
+        self.label_genero.setText(QCoreApplication.translate("LauncheDialog", u"G\u00e9nero literario", None))
+        self.label_ruta.setText(QCoreApplication.translate("LauncheDialog", u"Ubicaci\u00f3n del archivo (.tinta)", None))
+        self.input_ruta.setPlaceholderText(QCoreApplication.translate("LauncheDialog", u"Selecciona una carpeta...", None))
         self.btn_ruta.setText(QCoreApplication.translate("LauncheDialog", u"Buscar", None))
+        self.btn_crear.setText(QCoreApplication.translate("LauncheDialog", u"Crear y comenzar a escribir", None))
     # retranslateUi
 
