@@ -56,7 +56,7 @@ class TopBar(QFrame):
     def _crear_fila_superior(self) -> QFrame:
         frame = QFrame()
         frame.setObjectName("top_bar_fila_superior")
-        frame.setFixedHeight(34)
+        frame.setFixedHeight(36)
 
         layout = QHBoxLayout(frame)
         layout.setContentsMargins(8, 0, 10, 0)
@@ -81,18 +81,22 @@ class TopBar(QFrame):
         layout.addWidget(self.btn_menu_herramientas)
         layout.addWidget(self.btn_menu_ayuda)
 
-        layout.addSpacing(20)
+        layout.addSpacing(36)
 
         frame_modos = QFrame()
         frame_modos.setObjectName("frame_modos")
+        frame_modos.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        frame_modos.setFixedHeight(28)
+
         layout_modos = QHBoxLayout(frame_modos)
-        layout_modos.setContentsMargins(2, 2, 2, 2)
-        layout_modos.setSpacing(2)
+        layout_modos.setContentsMargins(3, 3, 3, 3)
+        layout_modos.setSpacing(3)
 
         self.btn_modo_manuscrito = QPushButton("Manuscrito")
         self.btn_modo_manuscrito.setObjectName("btn_modo_manuscrito")
         self.btn_modo_manuscrito.setCheckable(True)
         self.btn_modo_manuscrito.setChecked(True)
+        self.btn_modo_manuscrito.setFixedHeight(22)
         self.btn_modo_manuscrito.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_modo_manuscrito.setIcon(obtener_icono("ph.file-text", color=self.paleta["gold"], tamano=14))
         self.btn_modo_manuscrito.setIconSize(QSize(14, 14))
@@ -101,6 +105,7 @@ class TopBar(QFrame):
         self.btn_modo_personajes = QPushButton("Personajes")
         self.btn_modo_personajes.setObjectName("btn_modo_personajes")
         self.btn_modo_personajes.setCheckable(True)
+        self.btn_modo_personajes.setFixedHeight(22)
         self.btn_modo_personajes.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_modo_personajes.setIcon(obtener_icono("ri.git-branch-line", color=self.paleta["muted"], tamano=14))
         self.btn_modo_personajes.setIconSize(QSize(14, 14))
@@ -108,18 +113,20 @@ class TopBar(QFrame):
 
         layout_modos.addWidget(self.btn_modo_manuscrito)
         layout_modos.addWidget(self.btn_modo_personajes)
-        layout.addWidget(frame_modos)
+        layout.addWidget(frame_modos, 0, Qt.AlignmentFlag.AlignVCenter)
 
+        layout.addSpacing(24)
         layout.addStretch(1)
 
         self.btn_zen = QPushButton("Modo Zen  F11")
         self.btn_zen.setObjectName("btn_zen")
+        self.btn_zen.setFixedHeight(26)
         self.btn_zen.setCheckable(True)
         self.btn_zen.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_zen.setIcon(obtener_icono("ph.moon-stars", color=self.paleta["text"], tamano=14))
         self.btn_zen.setIconSize(QSize(14, 14))
         self.btn_zen.clicked.connect(self.toggle_zen.emit)
-        layout.addWidget(self.btn_zen)
+        layout.addWidget(self.btn_zen, 0, Qt.AlignmentFlag.AlignVCenter)
 
         return frame
 
@@ -131,6 +138,7 @@ class TopBar(QFrame):
             btn.setObjectName(id_obj)
         else:
             btn.setObjectName("btn_menu_item")
+        btn.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(btn)
@@ -265,6 +273,7 @@ class TopBar(QFrame):
         self.btn_imagen = QPushButton(" Imagen")
         self.btn_imagen.setObjectName("btn_insert_image")
         self.btn_imagen.setFixedHeight(30)
+        self.btn_imagen.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.btn_imagen.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_imagen.setToolTip("Insertar imagen (Ctrl+Shift+I)")
         self.btn_imagen.setIcon(obtener_icono("ph.image", color=self.paleta["blue"], tamano=16))
@@ -275,6 +284,7 @@ class TopBar(QFrame):
         self.btn_separador = QPushButton("* * *")
         self.btn_separador.setObjectName("btn_quick_insert")
         self.btn_separador.setFixedHeight(30)
+        self.btn_separador.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.btn_separador.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_separador.setStyleSheet("font-family: 'Georgia', serif; font-size: 14px; letter-spacing: 3px;")
         self.btn_separador.setToolTip("Separador de escena (Ctrl+Shift+S)")
@@ -284,6 +294,7 @@ class TopBar(QFrame):
         self.btn_raya = QPushButton("—")
         self.btn_raya.setObjectName("btn_quick_insert")
         self.btn_raya.setFixedSize(34, 30)
+        self.btn_raya.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.btn_raya.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_raya.setStyleSheet("font-family: 'Georgia', serif; font-size: 16px;")
         self.btn_raya.setToolTip("Raya de diálogo (Ctrl+—)")
@@ -311,6 +322,7 @@ class TopBar(QFrame):
         btn.setObjectName("btn_icon_tool")
         btn.setFixedSize(w, h)
         btn.setToolTip(tip)
+        btn.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         col = color if color else self.paleta["muted"]
         btn.setIcon(obtener_icono(id_icono, color=col, tamano=16))
@@ -323,6 +335,7 @@ class TopBar(QFrame):
         btn.setFixedSize(30, 30)
         btn.setCheckable(True)
         btn.setToolTip(tip)
+        btn.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         btn._icon_normal = obtener_icono(id_icono, color=self.paleta["text"], tamano=16)
         btn._icon_checked = obtener_icono(id_icono, color=self.paleta["gold"], tamano=16)
@@ -342,6 +355,7 @@ class TopBar(QFrame):
         btn.setFixedSize(30, 30)
         btn.setCheckable(True)
         btn.setToolTip(tip)
+        btn.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         btn._icon_normal = obtener_icono(id_icono, color=self.paleta["text"], tamano=16)
         btn._icon_checked = obtener_icono(id_icono, color=self.paleta["gold"], tamano=16)

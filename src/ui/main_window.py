@@ -1,6 +1,6 @@
 from pathlib import Path
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton, QComboBox
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton, QComboBox, QToolButton
 )
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
@@ -31,8 +31,13 @@ class MainWindow(QMainWindow):
         self._aplicar_tema()
 
         for btn in self.findChildren(QPushButton):
+            btn.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
             btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        for tb in self.findChildren(QToolButton):
+            tb.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+            tb.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         for cb in self.findChildren(QComboBox):
+            cb.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
             cb.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
     def _configurar_titulo(self):

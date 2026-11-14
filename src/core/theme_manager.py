@@ -346,6 +346,7 @@ def obtener_estilo_tarjeta(nombre_tema: str = "pergamino") -> Dict[str, str]:
 def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
     t = obtener_paleta(nombre_tema)
     paper = "#FAF7F0" if nombre_tema == "pergamino" else t["panel"]
+    tab_active_bg = t["hover"]
     return f"""
     QMainWindow {{
         background-color: {t['bg']};
@@ -438,9 +439,9 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
     }}
 
     QPushButton#btn_modo_manuscrito:checked, QPushButton#btn_modo_personajes:checked {{
-        background-color: {t['hover']};
+        background-color: {tab_active_bg};
         color: {t['gold']};
-        font-weight: 500;
+        font-weight: 600;
     }}
 
     QPushButton#btn_zen {{
@@ -468,34 +469,35 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
         border-bottom: 1px solid {t['line']};
     }}
 
-    #top_bar_fila_herramientas QPushButton#btn_icon_tool,
-    #top_bar_fila_herramientas QPushButton#btn_fmt,
-    #top_bar_fila_herramientas QPushButton#btn_align,
-    #top_bar_fila_herramientas QPushButton#btn_quick_insert {{
+    #top_bar_fila_herramientas QPushButton {{
         background-color: transparent;
         border: none;
         border-radius: 4px;
         color: {t['text']};
     }}
 
-    #top_bar_fila_herramientas QPushButton#btn_insert_image {{
-        background-color: transparent;
+    #top_bar_fila_herramientas QPushButton:hover,
+    #top_bar_fila_herramientas QPushButton#btn_icon_tool:hover,
+    #top_bar_fila_herramientas QPushButton#btn_fmt:hover,
+    #top_bar_fila_herramientas QPushButton#btn_align:hover,
+    #top_bar_fila_herramientas QPushButton#btn_quick_insert:hover,
+    #top_bar_fila_herramientas QPushButton#btn_insert_image:hover {{
+        background-color: {t['hover']};
+    }}
+
+    #top_bar_fila_herramientas QPushButton:checked,
+    #top_bar_fila_herramientas QPushButton#btn_fmt:checked,
+    #top_bar_fila_herramientas QPushButton#btn_align:checked {{
+        background-color: {t['hover']};
         border: none;
-        border-radius: 4px;
+        color: {t['gold']};
+    }}
+
+    #top_bar_fila_herramientas QPushButton#btn_insert_image {{
         color: {t['blue']};
         font-size: 12.5px;
         font-weight: 500;
         padding: 0 6px;
-    }}
-
-    #top_bar_fila_herramientas QPushButton:hover {{
-        background-color: {t['hover']};
-    }}
-
-    #top_bar_fila_herramientas QPushButton:checked {{
-        background-color: {t['hover']};
-        border: none;
-        color: {t['gold']};
     }}
 
     #top_bar_fila_herramientas QComboBox {{
