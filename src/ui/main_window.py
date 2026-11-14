@@ -1,6 +1,6 @@
 from pathlib import Path
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton, QComboBox
 )
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
@@ -32,6 +32,8 @@ class MainWindow(QMainWindow):
 
         for btn in self.findChildren(QPushButton):
             btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        for cb in self.findChildren(QComboBox):
+            cb.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
     def _configurar_titulo(self):
         if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
@@ -78,10 +80,34 @@ class MainWindow(QMainWindow):
         self.top_bar.toggle_sidebar_izq.connect(self._toggle_sidebar_izq)
         self.top_bar.toggle_sidebar_der.connect(self._toggle_sidebar_der)
         self.top_bar.toggle_zen.connect(self._toggle_zen)
+
+        self.top_bar.deshacer.connect(self.editor_canvas.deshacer)
+        self.top_bar.rehacer.connect(self.editor_canvas.rehacer)
+        self.top_bar.formato_cambiado.connect(self.editor_canvas.aplicar_formato)
+        self.top_bar.alineacion_cambiada.connect(self.editor_canvas.aplicar_alineacion)
+        self.top_bar.fuente_cambiada.connect(self.editor_canvas.aplicar_fuente)
+        self.top_bar.fuente_cambiada.connect(lambda f: self.barra_estado.actualizar_tipografia(fuente=f))
+        self.top_bar.tamano_cambiado.connect(self.editor_canvas.aplicar_tamano)
+        self.top_bar.tamano_cambiado.connect(lambda t: self.barra_estado.actualizar_tipografia(tamano=t))
+        self.top_bar.interlineado_cambiado.connect(self.editor_canvas.cambiar_interlineado)
+        self.top_bar.interlineado_cambiado.connect(lambda lh: self.barra_estado.actualizar_interlineado(lh))
+        self.top_bar.estilo_parrafo_cambiado.connect(self.editor_canvas.aplicar_estilo_parrafo)
+        self.top_bar.insertar_separador.connect(self.editor_canvas.insertar_separador)
+        self.top_bar.insertar_raya.connect(self.editor_canvas.insertar_raya)
+        self.top_bar.insertar_salto_pagina.connect(self.editor_canvas.insertar_salto_pagina)
+        self.top_bar.insertar_imagen.connect(self.editor_canvas.insertar_imagen_dialogo)
+
+        self.editor_canvas.formato_actual_cambiado.connect(self._on_formato_editor_cambiado)
         self.editor_canvas.conteo_palabras_actualizado.connect(self._on_conteo_palabras)
 
     def _aplicar_tema(self):
         self.setStyleSheet(obtener_estilo_ventana_principal(self.tema))
+
+    def _on_formato_editor_cambiado(self, datos: dict):
+        self.top_bar.sincronizar_formato(datos)
+        fuente = datos.get("fuente")
+        tamano = datos.get("tamano")
+        self.barra_estado.actualizar_tipografia(fuente=fuente, tamano=tamano)
 
     def _toggle_sidebar_izq(self):
         self.sidebar_izq.setVisible(not self.sidebar_izq.isVisible())
@@ -92,13 +118,17 @@ class MainWindow(QMainWindow):
     def _toggle_zen(self):
         self.es_modo_zen = not self.es_modo_zen
         if self.es_modo_zen:
+            self._sidebar_izq_pre_zen = self.sidebar_izq.isVisible()
+            self._sidebar_der_pre_zen = self.sidebar_der.isVisible()
             self.sidebar_izq.hide()
             self.sidebar_der.hide()
-            self.showFullScreen()
+            self.top_bar.set_modo_zen(True)
         else:
-            self.sidebar_izq.show()
-            self.sidebar_der.show()
-            self.showNormal()
+            if getattr(self, "_sidebar_izq_pre_zen", True):
+                self.sidebar_izq.show()
+            if getattr(self, "_sidebar_der_pre_zen", True):
+                self.sidebar_der.show()
+            self.top_bar.set_modo_zen(False)
 
     def _on_conteo_palabras(self, palabras: int):
         self.barra_estado.actualizar_conteo(palabras, palabras)

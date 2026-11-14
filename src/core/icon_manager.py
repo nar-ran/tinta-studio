@@ -35,7 +35,10 @@ def obtener_pixmap_app(tamano: int = 64) -> QPixmap:
 
 def obtener_icono(nombre: str, color: str = None, tamano: int = 20) -> QIcon:
     nombre_limpio = nombre.replace(".svg", "")
-    id_libreria = MAPA_ICONOS.get(nombre_limpio, f"fa6s.{nombre_limpio}")
+    if "." in nombre_limpio:
+        id_libreria = nombre_limpio
+    else:
+        id_libreria = MAPA_ICONOS.get(nombre_limpio, f"fa6s.{nombre_limpio}")
     
     opciones = {}
     if color:

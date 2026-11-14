@@ -3,7 +3,10 @@ Tinta Studio — Sistema de Temas y Estilos QSS (ThemeManager)
 Centraliza las paletas de color y estilos de la aplicación
 """
 
+from pathlib import Path
 from typing import Dict, Any
+
+RUTA_CHEVRON = (Path(__file__).resolve().parent.parent.parent / "assets" / "icons" / "chevron-down.svg").as_posix()
 
 TEMAS: Dict[str, Dict[str, Any]] = {
     "tinta": {
@@ -356,18 +359,63 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
     }}
 
     #top_bar_fila_superior {{
+        background-color: {t['panel']};
         border-bottom: 1px solid {t['line']};
     }}
 
-    #top_bar QMenuBar {{
-        background: transparent;
-        color: {t['text']};
+    #top_bar_fila_superior QToolButton {{
+        background-color: transparent;
+        border: none;
+        border-radius: 4px;
+        padding: 4px 8px;
         font-size: 13px;
+        color: {t['head']};
     }}
 
-    #top_bar QMenuBar::item:selected {{
+    #top_bar_fila_superior QToolButton:hover {{
+        background-color: {t['hover']};
+    }}
+
+    #top_bar_fila_superior QToolButton#btn_menu_herramientas {{
         background-color: {t['hover']};
         border-radius: 4px;
+        padding: 4px 10px;
+        font-size: 13px;
+        color: {t['head']};
+    }}
+
+    #top_bar_fila_superior QToolButton#btn_menu_herramientas:hover {{
+        background-color: {t['line']};
+    }}
+
+    #top_bar_fila_superior QToolButton::menu-indicator {{
+        image: none;
+        width: 0;
+    }}
+
+    QMenu {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 6px;
+        padding: 4px;
+    }}
+
+    QMenu::item {{
+        padding: 6px 20px 6px 10px;
+        border-radius: 4px;
+        color: {t['text']};
+        font-size: 12.5px;
+    }}
+
+    QMenu::item:selected {{
+        background-color: {t['hover']};
+        color: {t['head']};
+    }}
+
+    QMenu::separator {{
+        height: 1px;
+        background-color: {t['line']};
+        margin: 4px 6px;
     }}
 
     #frame_modos {{
@@ -380,22 +428,26 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
         background-color: transparent;
         border: none;
         border-radius: 4px;
-        padding: 4px 10px;
+        padding: 3px 10px;
         font-size: 12px;
         color: {t['muted']};
+    }}
+
+    QPushButton#btn_modo_manuscrito:hover, QPushButton#btn_modo_personajes:hover {{
+        color: {t['head']};
     }}
 
     QPushButton#btn_modo_manuscrito:checked, QPushButton#btn_modo_personajes:checked {{
         background-color: {t['hover']};
         color: {t['gold']};
-        font-weight: 600;
+        font-weight: 500;
     }}
 
     QPushButton#btn_zen {{
         background-color: transparent;
         border: 1px solid {t['line']};
         border-radius: 4px;
-        padding: 4px 10px;
+        padding: 3px 10px;
         font-size: 12px;
         color: {t['text']};
     }}
@@ -404,24 +456,45 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
         background-color: {t['hover']};
     }}
 
+    QPushButton#btn_zen:checked {{
+        background-color: {t['hover']};
+        border-color: {t['gold']};
+        color: {t['gold']};
+        font-weight: 500;
+    }}
+
+    #top_bar_fila_herramientas {{
+        background-color: {t['panel']};
+        border-bottom: 1px solid {t['line']};
+    }}
+
     #top_bar_fila_herramientas QPushButton#btn_icon_tool,
     #top_bar_fila_herramientas QPushButton#btn_fmt,
+    #top_bar_fila_herramientas QPushButton#btn_align,
     #top_bar_fila_herramientas QPushButton#btn_quick_insert {{
         background-color: transparent;
-        border: 1px solid transparent;
+        border: none;
         border-radius: 4px;
         color: {t['text']};
-        font-size: 13px;
+    }}
+
+    #top_bar_fila_herramientas QPushButton#btn_insert_image {{
+        background-color: transparent;
+        border: none;
+        border-radius: 4px;
+        color: {t['blue']};
+        font-size: 12.5px;
+        font-weight: 500;
+        padding: 0 6px;
     }}
 
     #top_bar_fila_herramientas QPushButton:hover {{
         background-color: {t['hover']};
-        border-color: {t['line']};
     }}
 
     #top_bar_fila_herramientas QPushButton:checked {{
         background-color: {t['hover']};
-        border-color: {t['gold']};
+        border: none;
         color: {t['gold']};
     }}
 
@@ -430,8 +503,35 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
         border: 1px solid {t['line']};
         border-radius: 4px;
         padding: 2px 8px;
-        font-size: 12px;
+        font-size: 12.5px;
         color: {t['head']};
+    }}
+
+    #top_bar_fila_herramientas QComboBox:hover {{
+        border-color: {t['gold']};
+    }}
+
+    #top_bar_fila_herramientas QComboBox::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: top right;
+        width: 16px;
+        border-left: none;
+    }}
+
+    #top_bar_fila_herramientas QComboBox::down-arrow {{
+        image: url("{RUTA_CHEVRON}");
+        width: 10px;
+        height: 6px;
+        margin-right: 6px;
+    }}
+
+    #top_bar_fila_herramientas QComboBox QAbstractItemView {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        selection-background-color: {t['hover']};
+        selection-color: {t['head']};
+        padding: 2px;
     }}
 
     #separador_herramientas {{
@@ -582,12 +682,27 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
 
     #status_bar_separador {{
         color: {t['line']};
-        margin: 0 4px;
+        margin: 0 10px;
+        font-size: 11px;
+    }}
+
+    #status_bar_sprint {{
+        background: transparent;
+    }}
+
+    #status_bar_sprint_texto {{
+        font-size: 11.5px;
+        color: {t['gold']};
+        font-weight: 500;
     }}
 
     #status_bar_guardado {{
+        background: transparent;
+    }}
+
+    #status_bar_guardado_texto {{
         font-size: 11.5px;
         color: {t['green']};
-        font-weight: 600;
+        font-weight: 500;
     }}
     """
