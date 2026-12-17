@@ -857,6 +857,7 @@ class CharacterGraphView(QFrame):
 
     def cargar_datos(self, personajes: List[dict], relaciones: List[dict], capitulos: List[dict]):
         self.capitulos_info = capitulos or []
+        self.grafo.establecer_orden_capitulos([c["id"] for c in self.capitulos_info if c.get("id")])
         max_cap = max(1, len(self.capitulos_info))
         self.slider_capitulo.blockSignals(True)
         self.slider_capitulo.setRange(1, max_cap)
@@ -883,6 +884,7 @@ class CharacterGraphView(QFrame):
 
     def actualizar_capitulos_info(self, capitulos: List[dict]):
         self.capitulos_info = capitulos or []
+        self.grafo.establecer_orden_capitulos([c["id"] for c in self.capitulos_info if c.get("id")])
         max_cap = max(1, len(self.capitulos_info))
         self.slider_capitulo.blockSignals(True)
         self.slider_capitulo.setRange(1, max_cap)
@@ -1019,16 +1021,24 @@ class CharacterGraphView(QFrame):
         )
 
         estado_vital, cap_cambio = self.grafo.obtener_estado_en_capitulo(pj["id"], self.capitulo_activo)
-        for est, btn in self.btns_vital.items():
-            btn.setChecked(est == estado_vital)
-
-        if estado_vital != "Vivo" and cap_cambio:
-            self.lbl_vital_nota.setText(f"{estado_vital} desde Cap. {a_romano(cap_cambio)}")
+        if estado_vital is None:
+            for btn in self.btns_vital.values():
+                btn.setAutoExclusive(False)
+                btn.setChecked(False)
+                btn.setAutoExclusive(True)
+            self.lbl_vital_nota.setText("No ha aparecido")
             self.lbl_vital_nota.show()
         else:
-            self.lbl_vital_nota.hide()
+            for est, btn in self.btns_vital.items():
+                btn.setChecked(est == estado_vital)
 
-        cap_ap = pj.get("primera_aparicion", 1)
+            if estado_vital != "Vivo" and cap_cambio:
+                self.lbl_vital_nota.setText(f"{estado_vital} desde Cap. {a_romano(cap_cambio)}")
+                self.lbl_vital_nota.show()
+            else:
+                self.lbl_vital_nota.hide()
+
+        cap_ap = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1))
         self.lbl_ficha_aparicion.setText(f"Capítulo {a_romano(cap_ap)}")
         self.lbl_ficha_arquetipo.setText(pj.get("arquetipo") or "—")
         self.lbl_ficha_motivacion.setText(pj.get("motivacion") or "—")
@@ -1062,18 +1072,22 @@ class CharacterGraphView(QFrame):
                 fl.addWidget(det)
                 if c.get("direccion") == "saliente":
                     rel_data = {
+                        "id": c.get("id"),
                         "origen": pj["id"],
                         "destino": c["otro_id"],
                         "tipo": c["tipo"],
                         "capitulo": c["capitulo"],
+                        "capitulo_id": c.get("capitulo_id", ""),
                         "fuerza": c.get("fuerza", 3),
                     }
                 else:
                     rel_data = {
+                        "id": c.get("id"),
                         "origen": c["otro_id"],
                         "destino": pj["id"],
                         "tipo": c["tipo"],
                         "capitulo": c["capitulo"],
+                        "capitulo_id": c.get("capitulo_id", ""),
                         "fuerza": c.get("fuerza", 3),
                     }
                 fila.clicked.connect(lambda _checked=False, d=rel_data: self._editar_relacion_dialogo(d))
@@ -1090,12 +1104,14 @@ class CharacterGraphView(QFrame):
         dlg = _PersonajeDialog(max_cap=self.slider_capitulo.maximum(), tema=self.tema, parent=self)
         if dlg.exec():
             datos = dlg.obtener_datos()
+            pos_ap = int(datos["primera_aparicion"])
+            datos["primera_aparicion"] = self.grafo.id_capitulo_en_pos(pos_ap)
             nuevo_id = f"pj_{uuid.uuid4().hex[:8]}"
             self.grafo.agregar_personaje(id=nuevo_id, **datos)
             self.grafo.calcular_layout()
             self.personaje_seleccionado_id = nuevo_id
-            if datos["primera_aparicion"] > self.capitulo_activo:
-                self.slider_capitulo.setValue(datos["primera_aparicion"])
+            if pos_ap > self.capitulo_activo:
+                self.slider_capitulo.setValue(pos_ap)
             else:
                 self.refrescar_grafo()
             self.grafo_modificado.emit()
@@ -1106,7 +1122,9 @@ class CharacterGraphView(QFrame):
         pj = self.grafo.obtener_personaje(self.personaje_seleccionado_id)
         if not pj:
             return
-        dlg = _PersonajeDialog(personaje=pj, max_cap=self.slider_capitulo.maximum(), tema=self.tema, parent=self)
+        pj_dlg = dict(pj)
+        pj_dlg["primera_aparicion"] = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1))
+        dlg = _PersonajeDialog(personaje=pj_dlg, max_cap=self.slider_capitulo.maximum(), tema=self.tema, parent=self)
         if dlg.exec():
             if dlg.eliminar_solicitado:
                 resp = QMessageBox.question(
@@ -1122,7 +1140,9 @@ class CharacterGraphView(QFrame):
                 todos = self.grafo.obtener_todos_los_personajes()
                 self.personaje_seleccionado_id = todos[0]["id"] if todos else None
             else:
-                self.grafo.actualizar_personaje(pj["id"], **dlg.obtener_datos())
+                datos = dlg.obtener_datos()
+                datos["primera_aparicion"] = self.grafo.id_capitulo_en_pos(int(datos["primera_aparicion"]))
+                self.grafo.actualizar_personaje(pj["id"], **datos)
             self.refrescar_grafo()
             self.grafo_modificado.emit()
 
@@ -1140,6 +1160,7 @@ class CharacterGraphView(QFrame):
         )
         if dlg.exec():
             d = dlg.obtener_datos()
+            d["capitulo_id"] = self.grafo.id_capitulo_en_pos(d["capitulo"])
             self.grafo.agregar_relacion(**d)
             self.refrescar_grafo()
             self.grafo_modificado.emit()
@@ -1157,10 +1178,13 @@ class CharacterGraphView(QFrame):
             parent=self,
         )
         if dlg.exec():
+            rel_id = relacion.get("id")
             if dlg.eliminar_solicitado:
-                self.grafo.eliminar_relacion(relacion["origen"], relacion["destino"])
+                self.grafo.eliminar_relacion(relacion["origen"], relacion["destino"], rel_id=rel_id)
             else:
                 d = dlg.obtener_datos()
+                d["id"] = rel_id
+                d["capitulo_id"] = self.grafo.id_capitulo_en_pos(d["capitulo"])
                 self.grafo.agregar_relacion(**d)
             self.refrescar_grafo()
             self.grafo_modificado.emit()

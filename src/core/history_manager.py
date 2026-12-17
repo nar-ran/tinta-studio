@@ -1,17 +1,45 @@
 import html
 import json
 import logging
+import os
 import re
 import sqlite3
+import tempfile
 from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Any
 
 from src.core.texto import contar_palabras
+from src.database.db import abrir_conexion
 
 logger = logging.getLogger(__name__)
 
 RUTA_HISTORIAL = Path.home() / ".tinta_studio" / "recientes.json"
+
+_MESES_ES = (
+    "ene", "feb", "mar", "abr", "may", "jun",
+    "jul", "ago", "sep", "oct", "nov", "dic",
+)
+
+
+def formatear_fecha_corta(fecha_str: str) -> str:
+    """Formatea una fecha ISO 8601 para mostrarla en la UI; si ya viene formateada, la devuelve."""
+    if not fecha_str:
+        return "Reciente"
+    try:
+        dt = datetime.fromisoformat(fecha_str)
+        mes = _MESES_ES[dt.month - 1]
+        return f"{dt.day:02d} {mes}, {dt:%H:%M}"
+    except ValueError:
+        return fecha_str
+
+
+def _clave_orden_fecha(entrada: Dict[str, Any]) -> str:
+    fecha = str(entrada.get("fecha", ""))
+    try:
+        return datetime.fromisoformat(fecha).isoformat()
+    except ValueError:
+        return ""
 
 
 def cargar_historial() -> List[Dict[str, Any]]:
@@ -21,21 +49,40 @@ def cargar_historial() -> List[Dict[str, Any]]:
     try:
         with open(RUTA_HISTORIAL, "r", encoding="utf-8") as f:
             datos = json.load(f)
-            existentes = [d for d in datos if Path(d.get("ruta", "")).exists()]
-            if len(existentes) != len(datos):
-                guardar_lista_completa(existentes)
-            return existentes
-    except Exception:
+        if not isinstance(datos, list):
+            return []
+        existentes = [d for d in datos if Path(d.get("ruta", "")).exists()]
+        existentes.sort(key=_clave_orden_fecha, reverse=True)
+        if len(existentes) != len(datos):
+            guardar_lista_completa(existentes)
+        return existentes
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("No se pudo leer el historial de recientes: %s", exc)
         return []
 
 
 def guardar_lista_completa(lista: List[Dict[str, Any]]):
+    tmp_path = None
     try:
         RUTA_HISTORIAL.parent.mkdir(parents=True, exist_ok=True)
-        with open(RUTA_HISTORIAL, "w", encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=RUTA_HISTORIAL.parent,
+            prefix=".recientes_",
+            suffix=".tmp",
+            delete=False,
+        ) as f:
+            tmp_path = Path(f.name)
             json.dump(lista, f, ensure_ascii=False, indent=2)
-    except Exception:
+        os.replace(tmp_path, RUTA_HISTORIAL)
+    except OSError:
         logger.exception("Error al guardar historial de proyectos recientes")
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
 
 def registrar_proyecto(titulo: str, ruta: str, genero: str = "Novela", palabras: int = 0, meta: int = 60000, **kwargs):
@@ -50,7 +97,7 @@ def registrar_proyecto(titulo: str, ruta: str, genero: str = "Novela", palabras:
         "genero": genero,
         "palabras": palabras,
         "meta": meta,
-        "fecha": datetime.now().strftime("%d %b, %H:%M")
+        "fecha": datetime.now().isoformat(timespec="seconds"),
     }
 
     recientes.insert(0, nueva_entrada)
@@ -67,36 +114,35 @@ def quitar_de_historial(ruta: str):
 def obtener_info_archivo_tinta(ruta_archivo: Path) -> Dict[str, Any]:
     info = {
         "titulo": ruta_archivo.stem,
+        "autor": "Anónimo",
         "genero": "Novela",
         "palabras": 0,
         "meta": 60000,
-        "ruta": str(ruta_archivo.resolve())
+        "ruta": str(ruta_archivo.resolve()),
     }
 
     try:
-        conn = sqlite3.connect(ruta_archivo)
-        cursor = conn.cursor()
+        with abrir_conexion(ruta_archivo, solo_lectura=True) as conn:
+            fila = conn.execute("SELECT titulo, autor, genero, meta_palabras FROM proyecto LIMIT 1;").fetchone()
+            if fila:
+                info["titulo"] = fila["titulo"] or ruta_archivo.stem
+                info["autor"] = fila["autor"] or "Anónimo"
+                info["genero"] = fila["genero"] or "Novela"
+                info["meta"] = fila["meta_palabras"] or 60000
 
-        cursor.execute("SELECT titulo, genero, meta_palabras FROM proyecto LIMIT 1;")
-        fila = cursor.fetchone()
-        if fila:
-            info["titulo"] = fila[0] or ruta_archivo.stem
-            info["genero"] = fila[1] or "Novela"
-            info["meta"] = fila[2] or 60000
-
-        cursor.execute("SELECT contenido FROM documento;")
-        filas_doc = cursor.fetchall()
-        total_palabras = 0
-        for txt in filas_doc:
-            if txt and txt[0]:
-                limpio = re.sub(r"<(head|style)[^>]*>.*?</\1>", " ", txt[0], flags=re.IGNORECASE | re.DOTALL)
-                limpio = re.sub(r"<[^>]+>", " ", limpio)
-                limpio = html.unescape(limpio)
-                total_palabras += contar_palabras(limpio)
-        info["palabras"] = total_palabras
-
-        conn.close()
-    except Exception:
-        pass
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(documento);").fetchall()}
+            filtro = "WHERE eliminado_en IS NULL" if "eliminado_en" in cols else ""
+            filas_doc = conn.execute(f"SELECT contenido FROM documento {filtro};").fetchall()
+            total_palabras = 0
+            for txt in filas_doc:
+                contenido = txt["contenido"]
+                if contenido:
+                    limpio = re.sub(r"<(head|style)[^>]*>.*?</\1>", " ", contenido, flags=re.IGNORECASE | re.DOTALL)
+                    limpio = re.sub(r"<[^>]+>", " ", limpio)
+                    limpio = html.unescape(limpio)
+                    total_palabras += contar_palabras(limpio)
+            info["palabras"] = total_palabras
+    except (sqlite3.Error, OSError) as exc:
+        logger.warning("No se pudo leer información de %s: %s", ruta_archivo, exc)
 
     return info

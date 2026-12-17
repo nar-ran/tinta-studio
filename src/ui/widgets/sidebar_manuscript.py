@@ -255,16 +255,20 @@ class SidebarManuscript(QFrame):
         if not item:
             return
         data = item.data(Qt.ItemDataRole.UserRole) or {}
-        data["notas"] = notas
-        item.setData(Qt.ItemDataRole.UserRole, data)
+        if data.get("notas") != notas:
+            data["notas"] = notas
+            data["_sucio"] = True
+            item.setData(Qt.ItemDataRole.UserRole, data)
 
     def actualizar_contenido_capitulo_actual(self, contenido: str):
         item = self.lista_capitulos.currentItem()
         if not item:
             return
         data = item.data(Qt.ItemDataRole.UserRole) or {}
-        data["contenido"] = contenido
-        item.setData(Qt.ItemDataRole.UserRole, data)
+        if data.get("contenido") != contenido:
+            data["contenido"] = contenido
+            data["_sucio"] = True
+            item.setData(Qt.ItemDataRole.UserRole, data)
 
     def agregar_nuevo_capitulo(self):
         count = self.lista_capitulos.count()
@@ -293,6 +297,7 @@ class SidebarManuscript(QFrame):
         )
         if ok and nuevo_titulo.strip():
             data["titulo"] = nuevo_titulo.strip()
+            data["_sucio"] = True
             item.setData(Qt.ItemDataRole.UserRole, data)
             idx = self.lista_capitulos.row(item)
             self.lista_capitulos.update(self.lista_capitulos.model().index(idx, 0))
@@ -385,6 +390,7 @@ class SidebarManuscript(QFrame):
             return
         data = dict(item.data(Qt.ItemDataRole.UserRole) or {})
         data["tipo"] = tipo
+        data["_sucio"] = True
         item.setData(Qt.ItemDataRole.UserRole, data)
         self.lista_capitulos.viewport().update()
         if item == self.lista_capitulos.currentItem():
@@ -392,6 +398,13 @@ class SidebarManuscript(QFrame):
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
     def _on_filas_reordenadas(self, *args):
+        for i in range(self.lista_capitulos.count()):
+            it = self.lista_capitulos.item(i)
+            d = dict(it.data(Qt.ItemDataRole.UserRole) or {})
+            if d.get("orden") != i:
+                d["orden"] = i
+                d["_sucio"] = True
+                it.setData(Qt.ItemDataRole.UserRole, d)
         self.lista_capitulos.viewport().update()
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 

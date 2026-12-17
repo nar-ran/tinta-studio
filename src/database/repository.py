@@ -1,9 +1,21 @@
 import json
+import logging
 import sqlite3
 from pathlib import Path
 from typing import Dict, List, Tuple
+import uuid
 
-TINTA_APPLICATION_ID = 0x54494E54  # "TINT" = 1414090324
+from src.database.db import abrir_conexion
+from src.database.migraciones import (
+    APP_ID,
+    VERSION_ACTUAL,
+    aplicar_migraciones,
+    respaldar_antes_de_migrar,
+)
+
+logger = logging.getLogger(__name__)
+
+TINTA_APPLICATION_ID = APP_ID
 
 
 def validar_archivo_tinta(ruta_bd: str | Path) -> None:
@@ -12,73 +24,89 @@ def validar_archivo_tinta(ruta_bd: str | Path) -> None:
     if not ruta.exists():
         raise FileNotFoundError(f"El archivo no existe: {ruta}")
 
-    conn = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
-    try:
-        cursor = conn.cursor()
-        app_id = cursor.execute("PRAGMA application_id;").fetchone()[0]
+    with abrir_conexion(ruta, solo_lectura=True) as conn:
+        app_id = conn.execute("PRAGMA application_id;").fetchone()[0]
         if app_id == TINTA_APPLICATION_ID:
             return
         if app_id == 0:
             tablas = {
-                row[0]
-                for row in cursor.execute(
+                row["name"]
+                for row in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type='table';"
                 ).fetchall()
             }
             if {"proyecto", "documento"}.issubset(tablas):
                 return
         raise ValueError("Este archivo no es un proyecto de Tinta Studio.")
-    finally:
-        conn.close()
+
+
+def asegurar_migrado_bd(ruta_bd: str | Path) -> None:
+    """Respalda y migra el archivo .tinta si su user_version es menor a VERSION_ACTUAL."""
+    ruta = Path(ruta_bd).resolve()
+    with abrir_conexion(ruta, solo_lectura=True) as conn:
+        version = conn.execute("PRAGMA user_version;").fetchone()[0]
+    if version >= VERSION_ACTUAL:
+        return
+
+    try:
+        respaldar_antes_de_migrar(ruta)
+        with abrir_conexion(ruta) as conn:
+            aplicar_migraciones(conn)
+    except (sqlite3.OperationalError, PermissionError, OSError) as exc:
+        logger.warning("No se pudo migrar %s (posiblemente solo lectura): %s", ruta, exc)
+
+
+def cargar_metadatos_proyecto_bd(ruta_bd: str | Path) -> Dict[str, object]:
+    validar_archivo_tinta(ruta_bd)
+    with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
+        fila = conn.execute(
+            "SELECT id, titulo, autor, genero, meta_palabras FROM proyecto LIMIT 1;"
+        ).fetchone()
+    if not fila:
+        return {"id": "", "titulo": Path(ruta_bd).stem, "autor": "Anónimo", "genero": "Novela", "meta_palabras": 60000}
+    return {
+        "id": fila["id"],
+        "titulo": fila["titulo"] or Path(ruta_bd).stem,
+        "autor": fila["autor"] or "Anónimo",
+        "genero": fila["genero"] or "Novela",
+        "meta_palabras": fila["meta_palabras"] or 60000,
+    }
 
 
 def cargar_proyecto_bd(ruta_bd: str | Path) -> Tuple[List[dict], Dict[str, str]]:
     validar_archivo_tinta(ruta_bd)
-    ruta = Path(ruta_bd).resolve()
-    conn = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
-    try:
-        cursor = conn.cursor()
-        cols = {row[1] for row in cursor.execute("PRAGMA table_info(documento);").fetchall()}
+    asegurar_migrado_bd(ruta_bd)
+
+    with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(documento);").fetchall()}
         tiene_notas = "notas" in cols
+        tiene_eliminado = "eliminado_en" in cols
+
+        filtro = "WHERE eliminado_en IS NULL " if tiene_eliminado else ""
         select_sql = (
             "SELECT id, tipo, titulo, contenido, "
-            + ("notas, " if tiene_notas else "'', ")
-            + "orden FROM documento ORDER BY orden ASC, rowid ASC;"
+            + ("notas, " if tiene_notas else "'' AS notas, ")
+            + f"orden FROM documento {filtro}ORDER BY orden ASC, rowid ASC;"
         )
-        cursor.execute(select_sql)
-        filas_doc = cursor.fetchall()
-
-        cursor.execute("SELECT clave, valor FROM configuracion;")
-        configs = dict(cursor.fetchall())
-    finally:
-        conn.close()
+        filas_doc = conn.execute(select_sql).fetchall()
+        configs = {
+            row["clave"]: row["valor"]
+            for row in conn.execute("SELECT clave, valor FROM configuracion;").fetchall()
+        }
 
     documentos = []
-    for idx, (doc_id, tipo, titulo, contenido, notas, orden) in enumerate(filas_doc):
+    for idx, fila in enumerate(filas_doc):
         documentos.append({
-            "id": doc_id,
-            "tipo": tipo or "capitulo",
-            "titulo": titulo,
-            "contenido": contenido or "",
-            "notas": notas or "",
-            "orden": orden if orden is not None else idx,
+            "id": fila["id"],
+            "tipo": fila["tipo"] or "capitulo",
+            "titulo": fila["titulo"],
+            "contenido": fila["contenido"] or "",
+            "notas": fila["notas"] or "",
+            "orden": fila["orden"] if fila["orden"] is not None else idx,
+            "_sucio": False,
         })
 
     return documentos, configs
-
-
-def _asegurar_columnas_documento(cursor):
-    cols = {row[1] for row in cursor.execute("PRAGMA table_info(documento);").fetchall()}
-    if "notas" not in cols:
-        cursor.execute("ALTER TABLE documento ADD COLUMN notas TEXT DEFAULT '';")
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS recurso(
-            id TEXT PRIMARY KEY,
-            nombre TEXT NOT NULL,
-            mime TEXT,
-            datos BLOB NOT NULL
-        );
-    """)
 
 
 def guardar_proyecto_bd(
@@ -87,132 +115,124 @@ def guardar_proyecto_bd(
     ultimo_capitulo_id: str | None = None,
     configs_extra: Dict[str, str] | None = None,
 ) -> None:
-    conn = sqlite3.connect(str(ruta_bd))
-    cursor = conn.cursor()
-    _asegurar_columnas_documento(cursor)
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd) as conn:
+        cursor = conn.cursor()
 
-    ids_actuales = [cap["id"] for cap in capitulos]
-    if ids_actuales:
-        placeholders = ",".join("?" for _ in ids_actuales)
-        cursor.execute(
-            f"DELETE FROM documento WHERE tipo IN ('capitulo', 'prologo', 'epilogo') AND id NOT IN ({placeholders});",
-            ids_actuales
-        )
-    else:
-        cursor.execute("DELETE FROM documento WHERE tipo IN ('capitulo', 'prologo', 'epilogo');")
+        ids_actuales = [cap["id"] for cap in capitulos]
+        if ids_actuales:
+            placeholders = ",".join("?" for _ in ids_actuales)
+            cursor.execute(
+                f"""
+                UPDATE documento
+                SET eliminado_en = CURRENT_TIMESTAMP
+                WHERE tipo IN ('capitulo', 'prologo', 'epilogo')
+                  AND id NOT IN ({placeholders})
+                  AND eliminado_en IS NULL;
+                """,
+                ids_actuales,
+            )
+        else:
+            cursor.execute(
+                """
+                UPDATE documento
+                SET eliminado_en = CURRENT_TIMESTAMP
+                WHERE tipo IN ('capitulo', 'prologo', 'epilogo')
+                  AND eliminado_en IS NULL;
+                """
+            )
 
-    for cap in capitulos:
-        cursor.execute("""
-            INSERT INTO documento(id, tipo, titulo, contenido, notas, orden)
-            VALUES(?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                tipo = excluded.tipo,
-                titulo = excluded.titulo,
-                contenido = excluded.contenido,
-                notas = excluded.notas,
-                orden = excluded.orden;
-        """, (
-            cap["id"],
-            cap.get("tipo", "capitulo"),
-            cap["titulo"],
-            cap.get("contenido", ""),
-            cap.get("notas", ""),
-            cap.get("orden", 0),
-        ))
+        existentes = {
+            row["id"]
+            for row in cursor.execute("SELECT id FROM documento;").fetchall()
+        }
 
-    pares_config = {}
-    if ultimo_capitulo_id:
-        pares_config["ultimo_capitulo_abierto"] = ultimo_capitulo_id
-    if configs_extra:
-        pares_config.update(configs_extra)
+        for cap in capitulos:
+            if cap["id"] in existentes and not cap.get("_sucio", True):
+                continue
+            cursor.execute(
+                """
+                INSERT INTO documento(id, tipo, titulo, contenido, notas, orden, eliminado_en)
+                VALUES(?, ?, ?, ?, ?, ?, NULL)
+                ON CONFLICT(id) DO UPDATE SET
+                    tipo = excluded.tipo,
+                    titulo = excluded.titulo,
+                    contenido = excluded.contenido,
+                    notas = excluded.notas,
+                    orden = excluded.orden,
+                    eliminado_en = NULL;
+                """,
+                (
+                    cap["id"],
+                    cap.get("tipo", "capitulo"),
+                    cap["titulo"],
+                    cap.get("contenido", ""),
+                    cap.get("notas", ""),
+                    cap.get("orden", 0),
+                ),
+            )
+            cap["_sucio"] = False
 
-    for clave, valor in pares_config.items():
-        cursor.execute("""
-            INSERT INTO configuracion(clave, valor) VALUES(?, ?)
-            ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor;
-        """, (clave, str(valor)))
+        pares_config = {}
+        if ultimo_capitulo_id:
+            pares_config["ultimo_capitulo_abierto"] = ultimo_capitulo_id
+        if configs_extra:
+            pares_config.update(configs_extra)
 
-    conn.commit()
-    conn.close()
+        for clave, valor in pares_config.items():
+            cursor.execute(
+                """
+                INSERT INTO configuracion(clave, valor) VALUES(?, ?)
+                ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor;
+                """,
+                (clave, str(valor)),
+            )
+
+        conn.commit()
 
 
 def guardar_recurso_bd(ruta_bd: str | Path, recurso_id: str, nombre: str, mime: str, datos: bytes) -> None:
-    conn = sqlite3.connect(str(ruta_bd))
-    cursor = conn.cursor()
-    _asegurar_columnas_documento(cursor)
-    cursor.execute("""
-        INSERT INTO recurso(id, nombre, mime, datos) VALUES(?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET nombre = excluded.nombre, mime = excluded.mime, datos = excluded.datos;
-    """, (recurso_id, nombre, mime, sqlite3.Binary(datos)))
-    conn.commit()
-    conn.close()
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd) as conn:
+        conn.execute(
+            """
+            INSERT INTO recurso(id, nombre, mime, datos) VALUES(?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET nombre = excluded.nombre, mime = excluded.mime, datos = excluded.datos;
+            """,
+            (recurso_id, nombre, mime, sqlite3.Binary(datos)),
+        )
+        conn.commit()
 
 
 def cargar_recursos_bd(ruta_bd: str | Path) -> List[dict]:
     validar_archivo_tinta(ruta_bd)
-    ruta = Path(ruta_bd).resolve()
-    conn = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
-    try:
-        cursor = conn.cursor()
+    with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
         tablas = {
-            row[0]
-            for row in cursor.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+            row["name"]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
         }
         if "recurso" not in tablas:
             return []
-        filas = cursor.execute("SELECT id, nombre, mime, datos FROM recurso;").fetchall()
+        filas = conn.execute("SELECT id, nombre, mime, datos FROM recurso;").fetchall()
         return [
-            {"id": f[0], "nombre": f[1], "mime": f[2] or "", "datos": bytes(f[3])}
+            {
+                "id": f["id"],
+                "nombre": f["nombre"],
+                "mime": f["mime"] or "",
+                "datos": bytes(f["datos"]),
+            }
             for f in filas
         ]
-    finally:
-        conn.close()
-
-
-def _asegurar_tablas_grafo(cursor):
-    cursor.executescript("""
-        CREATE TABLE IF NOT EXISTS personajes(
-            id TEXT PRIMARY KEY,
-            nombre TEXT NOT NULL,
-            rol TEXT DEFAULT 'Aliado',
-            color TEXT DEFAULT 'green',
-            arquetipo TEXT DEFAULT '',
-            motivacion TEXT DEFAULT '',
-            miedo TEXT DEFAULT '',
-            primera_aparicion INTEGER DEFAULT 1,
-            estado_vital TEXT DEFAULT 'Vivo',
-            estados_json TEXT DEFAULT '{}',
-            notas TEXT DEFAULT '',
-            pos_x REAL,
-            pos_y REAL
-        );
-        CREATE TABLE IF NOT EXISTS relaciones_personajes(
-            origen_id TEXT NOT NULL,
-            destino_id TEXT NOT NULL,
-            tipo TEXT DEFAULT 'Alianza',
-            capitulo INTEGER DEFAULT 1,
-            fuerza INTEGER DEFAULT 2,
-            notas TEXT DEFAULT '',
-            PRIMARY KEY (origen_id, destino_id),
-            FOREIGN KEY (origen_id) REFERENCES personajes(id) ON DELETE CASCADE,
-            FOREIGN KEY (destino_id) REFERENCES personajes(id) ON DELETE CASCADE
-        );
-    """)
-    try:
-        cursor.execute("ALTER TABLE personajes ADD COLUMN estados_json TEXT DEFAULT '{}';")
-    except sqlite3.OperationalError:
-        pass
 
 
 def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
     validar_archivo_tinta(ruta_bd)
-    ruta = Path(ruta_bd).resolve()
-    conn = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
-    try:
-        cursor = conn.cursor()
+    asegurar_migrado_bd(ruta_bd)
+
+    with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
         tablas = {
-            row[0]
-            for row in cursor.execute(
+            row["name"]
+            for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table';"
             ).fetchall()
         }
@@ -220,106 +240,166 @@ def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
             return [], []
 
         cols_pj = {
-            row[1]
-            for row in cursor.execute("PRAGMA table_info(personajes);").fetchall()
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(personajes);").fetchall()
         }
         tiene_estados_json = "estados_json" in cols_pj
         select_cols = (
             "id, nombre, rol, color, arquetipo, motivacion, miedo, "
             "primera_aparicion, estado_vital, "
-            + ("estados_json, " if tiene_estados_json else "'{}', ")
+            + ("estados_json, " if tiene_estados_json else "'{}' AS estados_json, ")
             + "notas, pos_x, pos_y"
         )
-        cursor.execute(f"SELECT {select_cols} FROM personajes;")
         personajes = []
-        for fila in cursor.fetchall():
+        for fila in conn.execute(f"SELECT {select_cols} FROM personajes;").fetchall():
             estados_dict = {}
             try:
-                raw = json.loads(fila[9] or "{}")
+                raw = json.loads(fila["estados_json"] or "{}")
                 if isinstance(raw, dict):
-                    estados_dict = {int(k): v for k, v in raw.items()}
-            except Exception:
-                pass
+                    estados_dict = {str(k): v for k, v in raw.items()}
+            except (json.JSONDecodeError, TypeError):
+                logger.warning("estados_json inválido para personaje %s", fila["id"])
+
+            primera = fila["primera_aparicion"]
+            if primera is None or primera == "":
+                primera = 1
             personajes.append({
-                "id": fila[0],
-                "nombre": fila[1],
-                "rol": fila[2] or "Aliado",
-                "color": fila[3] or "green",
-                "arquetipo": fila[4] or "",
-                "motivacion": fila[5] or "",
-                "miedo": fila[6] or "",
-                "primera_aparicion": int(fila[7] or 1),
-                "estado_vital": fila[8] or "Vivo",
+                "id": fila["id"],
+                "nombre": fila["nombre"],
+                "rol": fila["rol"] or "Aliado",
+                "color": fila["color"] or "green",
+                "arquetipo": fila["arquetipo"] or "",
+                "motivacion": fila["motivacion"] or "",
+                "miedo": fila["miedo"] or "",
+                "primera_aparicion": primera,
+                "estado_vital": fila["estado_vital"] or "Vivo",
                 "estados_por_capitulo": estados_dict,
-                "notas": fila[10] or "",
-                "x": fila[11],
-                "y": fila[12],
+                "notas": fila["notas"] or "",
+                "x": fila["pos_x"],
+                "y": fila["pos_y"],
             })
 
         relaciones = []
         if "relaciones_personajes" in tablas:
-            cursor.execute("""
-                SELECT origen_id, destino_id, tipo, capitulo, fuerza, notas
-                FROM relaciones_personajes;
-            """)
-            for fila in cursor.fetchall():
+            cols_rel = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(relaciones_personajes);").fetchall()
+            }
+            tiene_id = "id" in cols_rel
+            tiene_cap_id = "capitulo_id" in cols_rel
+            sql_rel = (
+                "SELECT "
+                + ("id, " if tiene_id else "'' AS id, ")
+                + "origen_id, destino_id, tipo, capitulo, "
+                + ("capitulo_id, " if tiene_cap_id else "'' AS capitulo_id, ")
+                + "fuerza, notas FROM relaciones_personajes;"
+            )
+            for fila in conn.execute(sql_rel).fetchall():
                 relaciones.append({
-                    "origen": fila[0],
-                    "destino": fila[1],
-                    "tipo": fila[2] or "Alianza",
-                    "capitulo": int(fila[3] or 1),
-                    "fuerza": int(fila[4] or 2),
-                    "notas": fila[5] or "",
+                    "id": fila["id"] or uuid.uuid4().hex,
+                    "origen": fila["origen_id"],
+                    "destino": fila["destino_id"],
+                    "tipo": fila["tipo"] or "Alianza",
+                    "capitulo": int(fila["capitulo"] or 1),
+                    "capitulo_id": fila["capitulo_id"] or "",
+                    "fuerza": int(fila["fuerza"] or 2),
+                    "notas": fila["notas"] or "",
                 })
-    finally:
-        conn.close()
+
     return personajes, relaciones
 
 
 def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: List[dict]) -> None:
-    conn = sqlite3.connect(str(ruta_bd))
-    conn.execute("PRAGMA foreign_keys = ON;")
-    cursor = conn.cursor()
-    _asegurar_tablas_grafo(cursor)
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd) as conn:
+        cursor = conn.cursor()
 
-    cursor.execute("DELETE FROM relaciones_personajes;")
-    cursor.execute("DELETE FROM personajes;")
+        ids_pj = [p["id"] for p in personajes]
+        if ids_pj:
+            placeholders = ",".join("?" for _ in ids_pj)
+            cursor.execute(f"DELETE FROM personajes WHERE id NOT IN ({placeholders});", ids_pj)
+        else:
+            cursor.execute("DELETE FROM personajes;")
 
-    for p in personajes:
-        estados_json = json.dumps({str(k): v for k, v in (p.get("estados_por_capitulo") or {}).items()})
-        cursor.execute("""
-            INSERT INTO personajes(
-                id, nombre, rol, color, arquetipo, motivacion, miedo,
-                primera_aparicion, estado_vital, estados_json, notas, pos_x, pos_y
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?);
-        """, (
-            p["id"],
-            p["nombre"],
-            p.get("rol", "Aliado"),
-            p.get("color", "green"),
-            p.get("arquetipo", ""),
-            p.get("motivacion", ""),
-            p.get("miedo", ""),
-            int(p.get("primera_aparicion", 1)),
-            p.get("estado_vital", "Vivo"),
-            estados_json,
-            p.get("notas", ""),
-            p.get("x"),
-            p.get("y"),
-        ))
+        for p in personajes:
+            estados_json = json.dumps(
+                {str(k): v for k, v in (p.get("estados_por_capitulo") or {}).items()},
+                ensure_ascii=False,
+            )
+            cursor.execute(
+                """
+                INSERT INTO personajes(
+                    id, nombre, rol, color, arquetipo, motivacion, miedo,
+                    primera_aparicion, estado_vital, estados_json, notas, pos_x, pos_y
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET
+                    nombre = excluded.nombre,
+                    rol = excluded.rol,
+                    color = excluded.color,
+                    arquetipo = excluded.arquetipo,
+                    motivacion = excluded.motivacion,
+                    miedo = excluded.miedo,
+                    primera_aparicion = excluded.primera_aparicion,
+                    estado_vital = excluded.estado_vital,
+                    estados_json = excluded.estados_json,
+                    notas = excluded.notas,
+                    pos_x = excluded.pos_x,
+                    pos_y = excluded.pos_y;
+                """,
+                (
+                    p["id"],
+                    p["nombre"],
+                    p.get("rol", "Aliado"),
+                    p.get("color", "green"),
+                    p.get("arquetipo", ""),
+                    p.get("motivacion", ""),
+                    p.get("miedo", ""),
+                    str(p.get("primera_aparicion", 1)),
+                    p.get("estado_vital", "Vivo"),
+                    estados_json,
+                    p.get("notas", ""),
+                    p.get("x"),
+                    p.get("y"),
+                ),
+            )
 
-    for r in relaciones:
-        cursor.execute("""
-            INSERT INTO relaciones_personajes(origen_id, destino_id, tipo, capitulo, fuerza, notas)
-            VALUES(?,?,?,?,?,?);
-        """, (
-            r["origen"],
-            r["destino"],
-            r.get("tipo", "Alianza"),
-            int(r.get("capitulo", 1)),
-            int(r.get("fuerza", 2)),
-            r.get("notas", ""),
-        ))
+        ids_rel = [r.get("id") for r in relaciones if r.get("id")]
+        if ids_rel:
+            placeholders = ",".join("?" for _ in ids_rel)
+            cursor.execute(
+                f"DELETE FROM relaciones_personajes WHERE id NOT IN ({placeholders});",
+                ids_rel,
+            )
+        else:
+            cursor.execute("DELETE FROM relaciones_personajes;")
 
-    conn.commit()
-    conn.close()
+        for r in relaciones:
+            rel_id = r.get("id") or uuid.uuid4().hex
+            r["id"] = rel_id
+            cursor.execute(
+                """
+                INSERT INTO relaciones_personajes(
+                    id, origen_id, destino_id, tipo, capitulo, capitulo_id, fuerza, notas
+                ) VALUES(?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET
+                    origen_id = excluded.origen_id,
+                    destino_id = excluded.destino_id,
+                    tipo = excluded.tipo,
+                    capitulo = excluded.capitulo,
+                    capitulo_id = excluded.capitulo_id,
+                    fuerza = excluded.fuerza,
+                    notas = excluded.notas;
+                """,
+                (
+                    rel_id,
+                    r["origen"],
+                    r["destino"],
+                    r.get("tipo", "Alianza"),
+                    int(r.get("capitulo", 1)),
+                    r.get("capitulo_id", ""),
+                    int(r.get("fuerza", 2)),
+                    r.get("notas", ""),
+                ),
+            )
+
+        conn.commit()

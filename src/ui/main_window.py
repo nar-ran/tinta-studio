@@ -72,9 +72,11 @@ class MainWindow(QMainWindow):
         if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
             info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))
             titulo = info.get("titulo", Path(self.ruta_proyecto).stem)
+            self.autor_proyecto = info.get("autor", "Anónimo")
             self.meta_proyecto = info.get("meta", 60000)
             self.setWindowTitle(f"Tinta Studio — {titulo}")
         else:
+            self.autor_proyecto = "Anónimo"
             self.setWindowTitle("Tinta Studio")
 
     def _inicializar_ui(self):
@@ -565,9 +567,14 @@ class MainWindow(QMainWindow):
             info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))
             titulo_obra = info.get("titulo", Path(self.ruta_proyecto).stem)
 
+        autor_obra = getattr(self, "autor_proyecto", "")
+        if autor_obra == "Anónimo":
+            autor_obra = ""
+
         dlg = ExportDialog(
             titulo_obra=titulo_obra,
             capitulos=capitulos,
+            autor_defecto=autor_obra,
             tema=self.tema,
             parent=self
         )

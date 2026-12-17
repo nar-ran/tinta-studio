@@ -1,0 +1,245 @@
+import json
+import logging
+from pathlib import Path
+import shutil
+import sqlite3
+from typing import Callable, List, Optional, Tuple
+import uuid
+
+logger = logging.getLogger(__name__)
+
+APP_ID = 1414090324  # 'TINT'
+VERSION_ACTUAL = 6
+
+
+def _columnas_tabla(conn: sqlite3.Connection, tabla: str) -> set[str]:
+    filas = conn.execute(f"PRAGMA table_info({tabla});").fetchall()
+    return {fila["name"] for fila in filas}
+
+
+def _mig_1_esquema_base(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS proyecto(
+            id TEXT PRIMARY KEY,
+            titulo TEXT NOT NULL,
+            autor TEXT DEFAULT 'Anónimo',
+            genero TEXT,
+            meta_palabras INTEGER DEFAULT 60000,
+            creado_en DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS documento(
+            id TEXT PRIMARY KEY,
+            parent_id TEXT,
+            tipo TEXT DEFAULT 'capitulo',
+            titulo TEXT,
+            contenido TEXT DEFAULT '',
+            orden INTEGER DEFAULT 0,
+            FOREIGN KEY (parent_id) REFERENCES documento(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS configuracion(
+            clave TEXT PRIMARY KEY,
+            valor TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS personajes(
+            id TEXT PRIMARY KEY,
+            nombre TEXT NOT NULL,
+            rol TEXT DEFAULT 'Aliado',
+            color TEXT DEFAULT 'green',
+            arquetipo TEXT DEFAULT '',
+            motivacion TEXT DEFAULT '',
+            miedo TEXT DEFAULT '',
+            primera_aparicion INTEGER DEFAULT 1,
+            estado_vital TEXT DEFAULT 'Vivo',
+            estados_json TEXT DEFAULT '{}',
+            notas TEXT DEFAULT '',
+            pos_x REAL,
+            pos_y REAL
+        );
+
+        CREATE TABLE IF NOT EXISTS relaciones_personajes(
+            origen_id TEXT NOT NULL,
+            destino_id TEXT NOT NULL,
+            tipo TEXT DEFAULT 'Alianza',
+            capitulo INTEGER DEFAULT 1,
+            fuerza INTEGER DEFAULT 2,
+            notas TEXT DEFAULT '',
+            PRIMARY KEY (origen_id, destino_id),
+            FOREIGN KEY (origen_id) REFERENCES personajes(id) ON DELETE CASCADE,
+            FOREIGN KEY (destino_id) REFERENCES personajes(id) ON DELETE CASCADE
+        );
+        """
+    )
+
+
+def _mig_2_notas_papelera_recursos(conn: sqlite3.Connection) -> None:
+    cols_doc = _columnas_tabla(conn, "documento")
+    if "notas" not in cols_doc:
+        conn.execute("ALTER TABLE documento ADD COLUMN notas TEXT DEFAULT '';")
+    if "eliminado_en" not in cols_doc:
+        conn.execute("ALTER TABLE documento ADD COLUMN eliminado_en TEXT DEFAULT NULL;")
+
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS recurso(
+            id TEXT PRIMARY KEY,
+            nombre TEXT NOT NULL,
+            mime TEXT,
+            datos BLOB NOT NULL
+        );
+        """
+    )
+
+
+def _mig_3_idioma_correccion(conn: sqlite3.Connection) -> None:
+    existe_nueva = conn.execute(
+        "SELECT 1 FROM configuracion WHERE clave = 'idioma_correccion';"
+    ).fetchone()
+    if existe_nueva:
+        conn.execute("DELETE FROM configuracion WHERE clave = 'idioma_correcion';")
+    else:
+        conn.execute(
+            "UPDATE configuracion SET clave = 'idioma_correccion' WHERE clave = 'idioma_correcion';"
+        )
+
+
+def _mig_4_relaciones_multiples(conn: sqlite3.Connection) -> None:
+    cols_rel = _columnas_tabla(conn, "relaciones_personajes")
+    if "id" in cols_rel:
+        return
+
+    filas = conn.execute(
+        "SELECT origen_id, destino_id, tipo, capitulo, fuerza, notas FROM relaciones_personajes;"
+    ).fetchall()
+
+    conn.execute("DROP TABLE relaciones_personajes;")
+    conn.execute(
+        """
+        CREATE TABLE relaciones_personajes(
+            id TEXT PRIMARY KEY,
+            origen_id TEXT NOT NULL,
+            destino_id TEXT NOT NULL,
+            tipo TEXT DEFAULT 'Alianza',
+            capitulo INTEGER DEFAULT 1,
+            fuerza INTEGER DEFAULT 2,
+            notas TEXT DEFAULT '',
+            FOREIGN KEY (origen_id) REFERENCES personajes(id) ON DELETE CASCADE,
+            FOREIGN KEY (destino_id) REFERENCES personajes(id) ON DELETE CASCADE
+        );
+        """
+    )
+    for f in filas:
+        conn.execute(
+            """
+            INSERT INTO relaciones_personajes(id, origen_id, destino_id, tipo, capitulo, fuerza, notas)
+            VALUES (?, ?, ?, ?, ?, ?, ?);
+            """,
+            (
+                uuid.uuid4().hex,
+                f["origen_id"],
+                f["destino_id"],
+                f["tipo"],
+                f["capitulo"],
+                f["fuerza"],
+                f["notas"],
+            ),
+        )
+
+
+def _mig_5_ids_capitulo_en_grafo(conn: sqlite3.Connection) -> None:
+    docs = conn.execute(
+        "SELECT id FROM documento WHERE eliminado_en IS NULL ORDER BY orden ASC;"
+    ).fetchall()
+    mapa_pos_a_id = {idx + 1: d["id"] for idx, d in enumerate(docs)}
+
+    cols_rel = _columnas_tabla(conn, "relaciones_personajes")
+    if "capitulo_id" not in cols_rel:
+        conn.execute("ALTER TABLE relaciones_personajes ADD COLUMN capitulo_id TEXT DEFAULT '';")
+
+    rels = conn.execute("SELECT id, capitulo, capitulo_id FROM relaciones_personajes;").fetchall()
+    for r in rels:
+        if r["capitulo_id"]:
+            continue
+        pos = int(r["capitulo"] or 1)
+        cap_id = mapa_pos_a_id.get(pos, "")
+        if cap_id:
+            conn.execute(
+                "UPDATE relaciones_personajes SET capitulo_id = ? WHERE id = ?;",
+                (cap_id, r["id"]),
+            )
+
+    pjs = conn.execute("SELECT id, primera_aparicion, estados_json FROM personajes;").fetchall()
+    for pj in pjs:
+        primera_raw = pj["primera_aparicion"]
+        nueva_primera = primera_raw
+        if isinstance(primera_raw, int) or (isinstance(primera_raw, str) and primera_raw.isdigit()):
+            nueva_primera = mapa_pos_a_id.get(int(primera_raw), str(primera_raw))
+
+        estados_raw = pj["estados_json"] or "{}"
+        try:
+            estados = json.loads(estados_raw)
+        except json.JSONDecodeError:
+            estados = {}
+
+        nuevos_estados = {}
+        if isinstance(estados, dict):
+            for k, v in estados.items():
+                k_str = str(k)
+                if k_str.isdigit():
+                    nuevos_estados[mapa_pos_a_id.get(int(k_str), k_str)] = v
+                else:
+                    nuevos_estados[k_str] = v
+
+        conn.execute(
+            "UPDATE personajes SET primera_aparicion = ?, estados_json = ? WHERE id = ?;",
+            (nueva_primera, json.dumps(nuevos_estados, ensure_ascii=False), pj["id"]),
+        )
+
+
+def _mig_6_application_id(conn: sqlite3.Connection) -> None:
+    conn.execute(f"PRAGMA application_id = {APP_ID};")
+
+
+MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
+    (1, _mig_1_esquema_base),
+    (2, _mig_2_notas_papelera_recursos),
+    (3, _mig_3_idioma_correccion),
+    (4, _mig_4_relaciones_multiples),
+    (5, _mig_5_ids_capitulo_en_grafo),
+    (6, _mig_6_application_id),
+]
+
+
+def respaldar_antes_de_migrar(ruta: Path) -> Optional[Path]:
+    """Crea un respaldo automático si el archivo tiene una versión de esquema anterior."""
+    if not ruta.exists():
+        return None
+    conn = sqlite3.connect(ruta)
+    try:
+        version = conn.execute("PRAGMA user_version;").fetchone()[0]
+    finally:
+        conn.close()
+
+    if version >= VERSION_ACTUAL:
+        return None
+
+    respaldo = ruta.with_suffix(".tinta.pre_mig.bak")
+    shutil.copy2(ruta, respaldo)
+    logger.info("Respaldo previo a migración (v%s -> v%s) creado en: %s", version, VERSION_ACTUAL, respaldo)
+    return respaldo
+
+
+def aplicar_migraciones(conn: sqlite3.Connection) -> int:
+    """Aplica todas las migraciones pendientes según PRAGMA user_version."""
+    version_actual = conn.execute("PRAGMA user_version;").fetchone()[0]
+    for version, fn in MIGRACIONES:
+        if version > version_actual:
+            logger.info("Aplicando migración v%s", version)
+            fn(conn)
+            conn.execute(f"PRAGMA user_version = {version};")
+            conn.commit()
+            version_actual = version
+    return version_actual

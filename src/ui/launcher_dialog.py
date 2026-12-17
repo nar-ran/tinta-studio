@@ -2,11 +2,11 @@ import logging
 import os
 from pathlib import Path
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QMessageBox, QWidget, QHBoxLayout, 
+    QDialog, QFileDialog, QMessageBox, QWidget, QHBoxLayout,
     QVBoxLayout, QLabel, QPushButton, QProgressBar, QListWidgetItem,
-    QFrame, QSizePolicy
+    QFrame, QSizePolicy, QLineEdit
 )
-from PySide6.QtCore import Signal, Qt, QSize
+from PySide6.QtCore import Signal, Qt, QSize, QStandardPaths
 from PySide6.QtGui import QCursor
 
 from src.ui.ui_launcher_dialog import Ui_LauncherDialog
@@ -17,7 +17,8 @@ from src.core.theme_manager import (
     obtener_estilo_lanzador, obtener_estilo_tarjeta, obtener_paleta, TEMAS
 )
 from src.core.history_manager import (
-    cargar_historial, registrar_proyecto, quitar_de_historial, obtener_info_archivo_tinta
+    cargar_historial, registrar_proyecto, quitar_de_historial,
+    obtener_info_archivo_tinta, formatear_fecha_corta
 )
 from src.core.icon_manager import obtener_icono, obtener_pixmap, obtener_icono_app
 
@@ -75,7 +76,7 @@ class TarjetaProyectoReciente(QFrame):
         self.genero = datos.get("genero", "Novela")
         self.palabras = datos.get("palabras", 0)
         self.meta = datos.get("meta", 60000)
-        self.fecha = datos.get("fecha", "Reciente")
+        self.fecha = formatear_fecha_corta(datos.get("fecha", ""))
         self.tema = tema
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
@@ -178,7 +179,15 @@ class LauncherDialog(QDialog):
         self.ui.combo_genero.clear()
         self.ui.combo_genero.addItems(list(self.generos_con_metas.keys()))
 
-        carpeta_default = Path.home() / "Documents" / "Tinta Studio"
+        self.input_autor = QLineEdit()
+        self.input_autor.setObjectName("input_autor")
+        self.input_autor.setPlaceholderText("Autor o seudónimo (opcional)")
+        layout_form = self.ui.input_titulo.parentWidget().layout()
+        idx_titulo = layout_form.indexOf(self.ui.input_titulo)
+        if idx_titulo >= 0:
+            layout_form.insertWidget(idx_titulo + 1, self.input_autor)
+
+        carpeta_default = self._carpeta_documentos() / "Tinta Studio"
         self.ui.input_ruta.setText(str(carpeta_default))
 
         self.ui.btn_examinar.setText("Abrir otro archivo .db")
@@ -297,6 +306,10 @@ class LauncherDialog(QDialog):
         self.accept()
         return True
 
+    def _carpeta_documentos(self) -> Path:
+        ubicacion = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        return Path(ubicacion) if ubicacion else (Path.home() / "Documents")
+
     def on_examinar_carpeta(self):
         carpeta = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta para el proyecto")
         if carpeta:
@@ -306,7 +319,7 @@ class LauncherDialog(QDialog):
         archivo, _ = QFileDialog.getOpenFileName(
             self,
             "Abrir proyecto existente",
-            str(Path.home() / "Documents"),
+            str(self._carpeta_documentos()),
             "Proyectos Tinta Studio (*.tinta)"
         )
         if archivo:
@@ -348,11 +361,13 @@ class LauncherDialog(QDialog):
             return
 
         genero_nombre = genero_seleccionado.split("(")[0].strip()
+        autor = self.input_autor.text().strip() or "Anónimo"
 
         try:
             crear_nuevo_proyecto(
                 ruta_archivo=ruta_archivo,
                 titulo_novela=titulo,
+                autor=autor,
                 genero=genero_nombre,
                 meta=meta
             )
