@@ -1,5 +1,5 @@
+from datetime import datetime
 from pathlib import Path
-import sqlite3
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton,
     QComboBox, QToolButton, QFileDialog
@@ -11,6 +11,7 @@ from src.core.icon_manager import obtener_icono_app
 from src.core.theme_manager import obtener_estilo_ventana_principal
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
 from src.database.connection import crear_nuevo_proyecto
+from src.database.repository import cargar_proyecto_bd, guardar_proyecto_bd
 from src.ui.dialogs import PageSetupDialog
 from src.ui.widgets import (
     TopBar, SidebarManuscript, EditorCanvas, SidebarInspector, StatusBar
@@ -101,6 +102,8 @@ class MainWindow(QMainWindow):
 
         QShortcut(QKeySequence.StandardKey.Save, self, activated=self.guardar_proyecto)
         QShortcut(QKeySequence("Ctrl+Shift+S"), self, activated=self.guardar_proyecto_como)
+        QShortcut(QKeySequence.StandardKey.Find, self, activated=lambda: self.editor_canvas.abrir_busqueda(False))
+        QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.editor_canvas.abrir_busqueda(True))
 
         self.sidebar_izq.capitulo_seleccionado.connect(self._on_capitulo_seleccionado)
         self.sidebar_izq.capitulos_actualizados.connect(self._on_capitulos_actualizados)
@@ -120,6 +123,7 @@ class MainWindow(QMainWindow):
         self.top_bar.insertar_raya.connect(self.editor_canvas.insertar_raya)
         self.top_bar.insertar_salto_pagina.connect(self.editor_canvas.insertar_salto_pagina)
         self.top_bar.insertar_imagen.connect(self.editor_canvas.insertar_imagen_dialogo)
+        self.top_bar.buscar.connect(lambda: self.editor_canvas.abrir_busqueda(False))
 
         self.editor_canvas.formato_actual_cambiado.connect(self._on_formato_editor_cambiado)
         self.editor_canvas.conteo_palabras_actualizado.connect(self._on_conteo_palabras)
@@ -136,13 +140,7 @@ class MainWindow(QMainWindow):
 
         try:
             from src.ui.widgets.sidebar_manuscript import a_romano
-            conn = sqlite3.connect(self.ruta_proyecto)
-            cursor = conn.cursor()
-            cursor.execute("SELECT id, titulo, contenido, orden FROM documento ORDER BY orden ASC, rowid ASC;")
-            filas = cursor.fetchall()
-            cursor.execute("SELECT clave, valor FROM configuracion;")
-            configs = dict(cursor.fetchall())
-            conn.close()
+            docs, configs = cargar_proyecto_bd(self.ruta_proyecto)
 
             ultimo_id = configs.get("ultimo_capitulo_abierto")
             cfg_pagina = {
@@ -158,21 +156,20 @@ class MainWindow(QMainWindow):
             }
             self.editor_canvas.configurar_pagina(cfg_pagina)
 
-            if filas:
+            if docs:
                 capitulos = []
                 idx_seleccionar = 0
-                for idx, fila in enumerate(filas):
-                    doc_id, doc_titulo, doc_contenido, doc_orden = fila
-                    if ultimo_id and doc_id == ultimo_id:
+                for idx, doc in enumerate(docs):
+                    if ultimo_id and doc["id"] == ultimo_id:
                         idx_seleccionar = idx
-                    doc_palabras = self._contar_palabras_contenido(doc_contenido)
+                    doc_palabras = self._contar_palabras_contenido(doc["contenido"])
                     capitulos.append({
-                        "id": doc_id,
-                        "num": f"Cap. {a_romano(idx + 1)}" if not str(doc_titulo).lower().startswith("prólogo") else "Prólogo",
-                        "titulo": doc_titulo,
-                        "contenido": doc_contenido or "",
+                        "id": doc["id"],
+                        "num": f"Cap. {a_romano(idx + 1)}" if not str(doc["titulo"]).lower().startswith("prólogo") else "Prólogo",
+                        "titulo": doc["titulo"],
+                        "contenido": doc["contenido"],
                         "palabras": doc_palabras,
-                        "orden": doc_orden if doc_orden is not None else idx
+                        "orden": doc["orden"]
                     })
                 self.sidebar_izq.cargar_capitulos(capitulos, seleccionar_indice=idx_seleccionar)
             else:
@@ -281,56 +278,27 @@ class MainWindow(QMainWindow):
             return False
         try:
             self._sincronizar_contenido_editor()
-            conn = sqlite3.connect(self.ruta_proyecto)
-            cursor = conn.cursor()
             capitulos = self.sidebar_izq.obtener_todos_los_capitulos()
-            ids_actuales = [cap["id"] for cap in capitulos]
-
-            if ids_actuales:
-                placeholders = ",".join("?" for _ in ids_actuales)
-                cursor.execute(
-                    f"DELETE FROM documento WHERE tipo = 'capitulo' AND id NOT IN ({placeholders});",
-                    ids_actuales
-                )
-            else:
-                cursor.execute("DELETE FROM documento WHERE tipo = 'capitulo';")
-
-            for cap in capitulos:
-                cursor.execute("""
-                    INSERT INTO documento(id, tipo, titulo, contenido, orden)
-                    VALUES(?, 'capitulo', ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET
-                        titulo = excluded.titulo,
-                        contenido = excluded.contenido,
-                        orden = excluded.orden;
-                """, (cap["id"], cap["titulo"], cap.get("contenido", ""), cap.get("orden", 0)))
-
             cap_actual = self.sidebar_izq.obtener_capitulo_actual()
-            if cap_actual and cap_actual.get("id"):
-                cursor.execute("""
-                    INSERT INTO configuracion(clave, valor) VALUES('ultimo_capitulo_abierto', ?)
-                    ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor;
-                """, (cap_actual["id"],))
-
+            ultimo_id = cap_actual.get("id") if cap_actual else None
             cfg_p = self.editor_canvas.config_pagina
-            for clave_cfg, val_cfg in [
-                ("pagina_tamano", cfg_p["tamano"]),
-                ("pagina_ancho_mm", str(cfg_p["ancho_mm"])),
-                ("pagina_alto_mm", str(cfg_p["alto_mm"])),
-                ("pagina_orientacion", cfg_p["orientacion"]),
-                ("pagina_margen_preset", cfg_p["margen_preset"]),
-                ("pagina_margen_sup_mm", str(cfg_p["margen_sup_mm"])),
-                ("pagina_margen_inf_mm", str(cfg_p["margen_inf_mm"])),
-                ("pagina_margen_izq_mm", str(cfg_p["margen_izq_mm"])),
-                ("pagina_margen_der_mm", str(cfg_p["margen_der_mm"])),
-            ]:
-                cursor.execute("""
-                    INSERT INTO configuracion(clave, valor) VALUES(?, ?)
-                    ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor;
-                """, (clave_cfg, val_cfg))
 
-            conn.commit()
-            conn.close()
+            guardar_proyecto_bd(
+                ruta_bd=self.ruta_proyecto,
+                capitulos=capitulos,
+                ultimo_capitulo_id=ultimo_id,
+                configs_extra={
+                    "pagina_tamano": cfg_p["tamano"],
+                    "pagina_ancho_mm": str(cfg_p["ancho_mm"]),
+                    "pagina_alto_mm": str(cfg_p["alto_mm"]),
+                    "pagina_orientacion": cfg_p["orientacion"],
+                    "pagina_margen_preset": cfg_p["margen_preset"],
+                    "pagina_margen_sup_mm": str(cfg_p["margen_sup_mm"]),
+                    "pagina_margen_inf_mm": str(cfg_p["margen_inf_mm"]),
+                    "pagina_margen_izq_mm": str(cfg_p["margen_izq_mm"]),
+                    "pagina_margen_der_mm": str(cfg_p["margen_der_mm"]),
+                }
+            )
 
             info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))
             registrar_proyecto(
@@ -342,7 +310,8 @@ class MainWindow(QMainWindow):
             )
 
             self._cambios_pendientes = False
-            self.barra_estado.actualizar_estado_guardado(True)
+            hora_actual = datetime.now().strftime("%H:%M:%S")
+            self.barra_estado.actualizar_estado_guardado(True, hora=hora_actual)
             return True
         except Exception:
             return False

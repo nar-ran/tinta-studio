@@ -4,12 +4,13 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Signal, Qt, QSizeF
 from PySide6.QtGui import (
-    QFont, QTextCharFormat, QTextBlockFormat, QTextFormat,
+    QFont, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
     QPainter, QColor, QPen, QKeySequence, QShortcut
 )
 
 from src.core.theme_manager import obtener_paleta
 from src.ui.dialogs.page_setup_dialog import FORMATOS_BASE, MARGENES_BASE, mm_a_px
+from src.ui.widgets.search_overlay import SearchOverlay
 
 
 class PaginatedTextEdit(QTextEdit):
@@ -189,7 +190,159 @@ class EditorCanvas(QFrame):
         QShortcut(QKeySequence("Ctrl+Return"), self.editor_texto, activated=self.insertar_salto_pagina)
         QShortcut(QKeySequence("Ctrl+Enter"), self.editor_texto, activated=self.insertar_salto_pagina)
 
+        self._coincidencias_busqueda = []
+        self._indice_busqueda = -1
+        self.search_overlay = SearchOverlay(tema=self.tema, parent=self)
+        self.search_overlay.hide()
+        self.search_overlay.buscar_cambiado.connect(self._actualizar_busqueda)
+        self.search_overlay.siguiente_solicitado.connect(self.ir_siguiente_coincidencia)
+        self.search_overlay.anterior_solicitado.connect(self.ir_anterior_coincidencia)
+        self.search_overlay.reemplazar_solicitado.connect(self.reemplazar_actual)
+        self.search_overlay.reemplazar_todo_solicitado.connect(self.reemplazar_todo)
+        self.search_overlay.cerrar_solicitado.connect(self.cerrar_busqueda)
+
         self.configurar_pagina(self.config_pagina)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._posicionar_busqueda()
+
+    def _posicionar_busqueda(self):
+        if hasattr(self, "search_overlay"):
+            x = max(12, self.width() - self.search_overlay.width() - 18)
+            self.search_overlay.move(x, 14)
+            self.search_overlay.raise_()
+
+    def abrir_busqueda(self, con_reemplazo: bool = False):
+        texto_sel = self.editor_texto.textCursor().selectedText()
+        if texto_sel and "\u2029" not in texto_sel and "\n" not in texto_sel:
+            self.search_overlay.input_buscar.setText(texto_sel)
+
+        self.search_overlay.set_modo_reemplazo(con_reemplazo)
+        self._posicionar_busqueda()
+        self.search_overlay.show()
+        self.search_overlay.raise_()
+
+        if con_reemplazo and self.search_overlay.obtener_texto_busqueda():
+            self.search_overlay.input_reemplazar.setFocus()
+            self.search_overlay.input_reemplazar.selectAll()
+        else:
+            self.search_overlay.input_buscar.setFocus()
+            self.search_overlay.input_buscar.selectAll()
+
+        self._actualizar_busqueda()
+
+    def cerrar_busqueda(self):
+        self.search_overlay.hide()
+        self._coincidencias_busqueda = []
+        self._indice_busqueda = -1
+        self.editor_texto.setExtraSelections([])
+        self.editor_texto.setFocus()
+
+    def _obtener_flags_busqueda(self) -> QTextDocument.FindFlag:
+        mayus, completas = self.search_overlay.obtener_opciones()
+        flags = QTextDocument.FindFlag(0)
+        if mayus:
+            flags |= QTextDocument.FindFlag.FindCaseSensitively
+        if completas:
+            flags |= QTextDocument.FindFlag.FindWholeWords
+        return flags
+
+    def _actualizar_busqueda(self, conservar_indice: bool = False):
+        if not self.search_overlay.isVisible():
+            return
+
+        termino = self.search_overlay.obtener_texto_busqueda()
+        self._coincidencias_busqueda = []
+
+        if not termino:
+            self._indice_busqueda = -1
+            self.editor_texto.setExtraSelections([])
+            self.search_overlay.actualizar_contador(0, 0)
+            return
+
+        doc = self.editor_texto.document()
+        flags = self._obtener_flags_busqueda()
+        cursor = doc.find(termino, 0, flags)
+        while not cursor.isNull():
+            self._coincidencias_busqueda.append(cursor)
+            cursor = doc.find(termino, cursor, flags)
+
+        total = len(self._coincidencias_busqueda)
+        if total == 0:
+            self._indice_busqueda = -1
+            self.editor_texto.setExtraSelections([])
+            self.search_overlay.actualizar_contador(0, 0)
+            return
+
+        if not conservar_indice or self._indice_busqueda < 0 or self._indice_busqueda >= total:
+            self._indice_busqueda = 0
+
+        self._resaltar_coincidencias()
+        self._enfocar_coincidencia_actual()
+
+    def _resaltar_coincidencias(self):
+        selecciones = []
+        for idx, cur in enumerate(self._coincidencias_busqueda):
+            extra = QTextEdit.ExtraSelection()
+            extra.cursor = cur
+            fmt = QTextCharFormat()
+            if idx == self._indice_busqueda:
+                fmt.setBackground(QColor(229, 192, 123, 215))
+                fmt.setForeground(QColor(31, 27, 23))
+            else:
+                fmt.setBackground(QColor(229, 192, 123, 95))
+            extra.format = fmt
+            selecciones.append(extra)
+        self.editor_texto.setExtraSelections(selecciones)
+
+    def _enfocar_coincidencia_actual(self):
+        total = len(self._coincidencias_busqueda)
+        if total == 0 or self._indice_busqueda < 0:
+            self.search_overlay.actualizar_contador(0, 0)
+            return
+
+        self.search_overlay.actualizar_contador(self._indice_busqueda + 1, total)
+        cur = self._coincidencias_busqueda[self._indice_busqueda]
+        rect = self.editor_texto.cursorRect(cur)
+        pos_en_scroll = self.editor_texto.mapTo(self.scroll_area.widget(), rect.center())
+        self.scroll_area.ensureVisible(pos_en_scroll.x(), pos_en_scroll.y(), 20, 90)
+
+    def ir_siguiente_coincidencia(self):
+        total = len(self._coincidencias_busqueda)
+        if total == 0:
+            return
+        self._indice_busqueda = (self._indice_busqueda + 1) % total
+        self._resaltar_coincidencias()
+        self._enfocar_coincidencia_actual()
+
+    def ir_anterior_coincidencia(self):
+        total = len(self._coincidencias_busqueda)
+        if total == 0:
+            return
+        self._indice_busqueda = (self._indice_busqueda - 1) % total
+        self._resaltar_coincidencias()
+        self._enfocar_coincidencia_actual()
+
+    def reemplazar_actual(self, reemplazo: str):
+        total = len(self._coincidencias_busqueda)
+        if total == 0 or self._indice_busqueda < 0:
+            return
+        cur = self._coincidencias_busqueda[self._indice_busqueda]
+        cur.insertText(reemplazo)
+        self._actualizar_busqueda(conservar_indice=True)
+
+    def reemplazar_todo(self, reemplazo: str):
+        if not self._coincidencias_busqueda:
+            return
+        edit_cur = self.editor_texto.textCursor()
+        edit_cur.beginEditBlock()
+        try:
+            for cur in reversed(self._coincidencias_busqueda):
+                cur.insertText(reemplazo)
+        finally:
+            edit_cur.endEditBlock()
+        self._actualizar_busqueda(conservar_indice=False)
 
     def configurar_pagina(self, config: dict):
         tamano = config.get("tamano", "A4")
@@ -376,6 +529,8 @@ class EditorCanvas(QFrame):
             self.editor_texto.setPlainText(contenido or "")
         self.editor_texto._aplicar_margenes()
         self.editor_texto._ajustar_altura()
+        if self.search_overlay.isVisible():
+            self._actualizar_busqueda()
 
     def cargar_documento(self, titulo: str, contenido: str):
         self.lbl_titulo_capitulo.setText(titulo)

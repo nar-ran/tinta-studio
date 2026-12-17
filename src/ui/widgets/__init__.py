@@ -3,3 +3,4 @@ from .sidebar_manuscript import SidebarManuscript
 from .editor_canvas import EditorCanvas
 from .sidebar_inspector import SidebarInspector
 from .status_bar import StatusBar
+from .search_overlay import SearchOverlay

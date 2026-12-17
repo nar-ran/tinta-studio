@@ -127,10 +127,11 @@ class StatusBar(QFrame):
     def actualizar_sprint(self, tiempo_str: str, palabras: int, meta: int):
         self.lbl_sprint_texto.setText(f"Sprint {tiempo_str} · {palabras}/{meta}")
 
-    def actualizar_estado_guardado(self, guardado: bool):
+    def actualizar_estado_guardado(self, guardado: bool, hora: str = None):
         if guardado:
             self.icon_guardado.setPixmap(obtener_icono("ph.check-circle", color=self.paleta["green"], tamano=13).pixmap(13, 13))
-            self.lbl_guardado_texto.setText("Guardado OK")
+            texto = f"Guardado OK · {hora}" if hora else "Guardado OK"
+            self.lbl_guardado_texto.setText(texto)
         else:
             self.icon_guardado.setPixmap(obtener_icono("ph.circle", color=self.paleta["muted"], tamano=13).pixmap(13, 13))
             self.lbl_guardado_texto.setText("Sin guardar")
