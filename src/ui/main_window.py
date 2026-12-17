@@ -11,6 +11,7 @@ from src.core.icon_manager import obtener_icono_app
 from src.core.theme_manager import obtener_estilo_ventana_principal
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
 from src.database.connection import crear_nuevo_proyecto
+from src.ui.dialogs import PageSetupDialog
 from src.ui.widgets import (
     TopBar, SidebarManuscript, EditorCanvas, SidebarInspector, StatusBar
 )
@@ -96,6 +97,7 @@ class MainWindow(QMainWindow):
         self.top_bar.toggle_zen.connect(self._toggle_zen)
         self.top_bar.guardar_solicitado.connect(self.guardar_proyecto)
         self.top_bar.guardar_como_solicitado.connect(self.guardar_proyecto_como)
+        self.top_bar.configuracion_pagina_solicitada.connect(self._abrir_configuracion_pagina)
 
         QShortcut(QKeySequence.StandardKey.Save, self, activated=self.guardar_proyecto)
         QShortcut(QKeySequence("Ctrl+Shift+S"), self, activated=self.guardar_proyecto_como)
@@ -121,6 +123,7 @@ class MainWindow(QMainWindow):
 
         self.editor_canvas.formato_actual_cambiado.connect(self._on_formato_editor_cambiado)
         self.editor_canvas.conteo_palabras_actualizado.connect(self._on_conteo_palabras)
+        self.editor_canvas.paginacion_cambiada.connect(self._on_paginacion_cambiada)
 
     def _cargar_datos_proyecto(self):
         if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
@@ -137,11 +140,23 @@ class MainWindow(QMainWindow):
             cursor = conn.cursor()
             cursor.execute("SELECT id, titulo, contenido, orden FROM documento ORDER BY orden ASC, rowid ASC;")
             filas = cursor.fetchall()
-            cursor.execute("SELECT valor FROM configuracion WHERE clave = 'ultimo_capitulo_abierto' LIMIT 1;")
-            fila_ultimo = cursor.fetchone()
+            cursor.execute("SELECT clave, valor FROM configuracion;")
+            configs = dict(cursor.fetchall())
             conn.close()
 
-            ultimo_id = fila_ultimo[0] if fila_ultimo else None
+            ultimo_id = configs.get("ultimo_capitulo_abierto")
+            cfg_pagina = {
+                "tamano": configs.get("pagina_tamano", "A4"),
+                "ancho_mm": int(configs.get("pagina_ancho_mm", 210)),
+                "alto_mm": int(configs.get("pagina_alto_mm", 297)),
+                "orientacion": configs.get("pagina_orientacion", "vertical"),
+                "margen_preset": configs.get("pagina_margen_preset", "Normal"),
+                "margen_sup_mm": int(configs.get("pagina_margen_sup_mm", 16)),
+                "margen_inf_mm": int(configs.get("pagina_margen_inf_mm", 16)),
+                "margen_izq_mm": int(configs.get("pagina_margen_izq_mm", 16)),
+                "margen_der_mm": int(configs.get("pagina_margen_der_mm", 16)),
+            }
+            self.editor_canvas.configurar_pagina(cfg_pagina)
 
             if filas:
                 capitulos = []
@@ -188,9 +203,19 @@ class MainWindow(QMainWindow):
         self._bloqueo_edicion_capitulo = False
 
         self._actualizar_estadisticas()
+        ed = self.editor_canvas.editor_texto
+        self._on_paginacion_cambiada(
+            ed._pagina_actual_previa,
+            max(1, ed.document().pageCount())
+        )
 
     def _on_capitulos_actualizados(self, capitulos: list):
         self._actualizar_estadisticas()
+        ed = self.editor_canvas.editor_texto
+        self._on_paginacion_cambiada(
+            ed._pagina_actual_previa,
+            max(1, ed.document().pageCount())
+        )
         self._marcar_sin_guardar()
 
     def _marcar_sin_guardar(self):
@@ -287,6 +312,23 @@ class MainWindow(QMainWindow):
                     ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor;
                 """, (cap_actual["id"],))
 
+            cfg_p = self.editor_canvas.config_pagina
+            for clave_cfg, val_cfg in [
+                ("pagina_tamano", cfg_p["tamano"]),
+                ("pagina_ancho_mm", str(cfg_p["ancho_mm"])),
+                ("pagina_alto_mm", str(cfg_p["alto_mm"])),
+                ("pagina_orientacion", cfg_p["orientacion"]),
+                ("pagina_margen_preset", cfg_p["margen_preset"]),
+                ("pagina_margen_sup_mm", str(cfg_p["margen_sup_mm"])),
+                ("pagina_margen_inf_mm", str(cfg_p["margen_inf_mm"])),
+                ("pagina_margen_izq_mm", str(cfg_p["margen_izq_mm"])),
+                ("pagina_margen_der_mm", str(cfg_p["margen_der_mm"])),
+            ]:
+                cursor.execute("""
+                    INSERT INTO configuracion(clave, valor) VALUES(?, ?)
+                    ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor;
+                """, (clave_cfg, val_cfg))
+
             conn.commit()
             conn.close()
 
@@ -304,6 +346,28 @@ class MainWindow(QMainWindow):
             return True
         except Exception:
             return False
+
+    def _on_paginacion_cambiada(self, pag_actual: int, total_paginas: int):
+        self.barra_estado.actualizar_paginacion(
+            pag_actual,
+            total_paginas,
+            formato=self.editor_canvas.pagina_tamano
+        )
+
+    def _abrir_configuracion_pagina(self):
+        dlg = PageSetupDialog(
+            config_actual=self.editor_canvas.config_pagina,
+            tema=self.tema,
+            parent=self
+        )
+        if dlg.exec():
+            cfg = dlg.obtener_configuracion()
+            self.editor_canvas.configurar_pagina(cfg)
+            self._on_paginacion_cambiada(
+                self.editor_canvas.editor_texto._pagina_actual_previa,
+                max(1, self.editor_canvas.editor_texto.document().pageCount())
+            )
+            self._marcar_sin_guardar()
 
     def _on_formato_editor_cambiado(self, datos: dict):
         self.top_bar.sincronizar_formato(datos)
@@ -349,6 +413,11 @@ class MainWindow(QMainWindow):
         self._sincronizar_contenido_editor()
         self.sidebar_izq.actualizar_palabras_capitulo_actual(palabras)
         self._actualizar_estadisticas()
+        ed = self.editor_canvas.editor_texto
+        self._on_paginacion_cambiada(
+            ed._pagina_actual_previa,
+            max(1, ed.document().pageCount())
+        )
         self._marcar_sin_guardar()
 
     def closeEvent(self, event):

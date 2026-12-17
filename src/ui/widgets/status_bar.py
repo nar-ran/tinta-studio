@@ -106,9 +106,11 @@ class StatusBar(QFrame):
         self.lbl_capitulo.setText(f"{self.capitulo_nombre} · {str_cap} palabras")
         self.lbl_total.setText(f"Total: {str_tot} palabras")
 
-        pag_actual = max(1, round(capitulo_palabras / 280)) if capitulo_palabras > 0 else 1
-        pag_total = max(1, round(total_palabras / 280)) if total_palabras > 0 else 1
-        self.lbl_paginas.setText(f"Pág. ≈ {pag_actual} de {pag_total}")
+    def actualizar_paginacion(self, pag_actual: int, total_paginas: int, formato: str = None):
+        texto = f"Pág. {pag_actual} de {total_paginas}"
+        if formato:
+            texto += f" ({formato})"
+        self.lbl_paginas.setText(texto)
 
     def actualizar_tipografia(self, fuente: str = None, tamano: int = None):
         if fuente:

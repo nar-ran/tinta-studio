@@ -33,6 +33,7 @@ class TopBar(QFrame):
     digitalizar_ocr = Signal()
     exportar_manuscrito = Signal()
     abrir_temas = Signal()
+    configuracion_pagina_solicitada = Signal()
     guardar_solicitado = Signal()
     guardar_como_solicitado = Signal()
     herramientas_literarias = Signal()
@@ -174,6 +175,10 @@ class TopBar(QFrame):
         act_temas = QAction(obtener_icono("ph.palette", color=self.paleta["text"], tamano=14), "Temas…", self)
         act_temas.triggered.connect(self.abrir_temas.emit)
         menu.addAction(act_temas)
+
+        act_config_pagina = QAction(obtener_icono("ph.file-dotted", color=self.paleta["text"], tamano=14), "Configuración de página…", self)
+        act_config_pagina.triggered.connect(self.configuracion_pagina_solicitada.emit)
+        menu.addAction(act_config_pagina)
 
         act_plugins = QAction(obtener_icono("ri.quill-pen-line", color=self.paleta["text"], tamano=14), "Herramientas literarias…", self)
         act_plugins.triggered.connect(self.herramientas_literarias.emit)
