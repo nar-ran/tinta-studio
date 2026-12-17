@@ -2,7 +2,7 @@ from datetime import datetime
 from pathlib import Path
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton,
-    QComboBox, QToolButton, QFileDialog
+    QComboBox, QToolButton, QFileDialog, QMessageBox
 )
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCursor, QTextDocument, QKeySequence, QShortcut
@@ -12,7 +12,7 @@ from src.core.theme_manager import obtener_estilo_ventana_principal
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
 from src.database.connection import crear_nuevo_proyecto
 from src.database.repository import cargar_proyecto_bd, guardar_proyecto_bd
-from src.ui.dialogs import PageSetupDialog
+from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog
 from src.ui.widgets import (
     TopBar, SidebarManuscript, EditorCanvas, SidebarInspector, StatusBar
 )
@@ -26,6 +26,7 @@ class MainWindow(QMainWindow):
         self.meta_proyecto = 60000
         self.es_modo_zen = False
         self._cambios_pendientes = False
+        self.carpeta_respaldos = None
 
         self._timer_autoguardado = QTimer(self)
         self._timer_autoguardado.setSingleShot(True)
@@ -98,10 +99,13 @@ class MainWindow(QMainWindow):
         self.top_bar.toggle_zen.connect(self._toggle_zen)
         self.top_bar.guardar_solicitado.connect(self.guardar_proyecto)
         self.top_bar.guardar_como_solicitado.connect(self.guardar_proyecto_como)
+        self.top_bar.respaldos_solicitado.connect(self._abrir_respaldos)
+        self.top_bar.exportar_manuscrito.connect(self._abrir_exportar)
         self.top_bar.configuracion_pagina_solicitada.connect(self._abrir_configuracion_pagina)
 
         QShortcut(QKeySequence.StandardKey.Save, self, activated=self.guardar_proyecto)
         QShortcut(QKeySequence("Ctrl+Shift+S"), self, activated=self.guardar_proyecto_como)
+        QShortcut(QKeySequence("Ctrl+Shift+E"), self, activated=self._abrir_exportar)
         QShortcut(QKeySequence.StandardKey.Find, self, activated=lambda: self.editor_canvas.abrir_busqueda(False))
         QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.editor_canvas.abrir_busqueda(True))
 
@@ -143,6 +147,7 @@ class MainWindow(QMainWindow):
             docs, configs = cargar_proyecto_bd(self.ruta_proyecto)
 
             ultimo_id = configs.get("ultimo_capitulo_abierto")
+            self.carpeta_respaldos = configs.get("carpeta_respaldos") or None
             cfg_pagina = {
                 "tamano": configs.get("pagina_tamano", "A4"),
                 "ancho_mm": int(configs.get("pagina_ancho_mm", 210)),
@@ -297,6 +302,7 @@ class MainWindow(QMainWindow):
                     "pagina_margen_inf_mm": str(cfg_p["margen_inf_mm"]),
                     "pagina_margen_izq_mm": str(cfg_p["margen_izq_mm"]),
                     "pagina_margen_der_mm": str(cfg_p["margen_der_mm"]),
+                    **({"carpeta_respaldos": self.carpeta_respaldos} if self.carpeta_respaldos else {}),
                 }
             )
 
@@ -322,6 +328,47 @@ class MainWindow(QMainWindow):
             total_paginas,
             formato=self.editor_canvas.pagina_tamano
         )
+
+    def _abrir_respaldos(self):
+        if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
+            res = QMessageBox.question(
+                self,
+                "Respaldos",
+                "Para crear un respaldo primero debes guardar el proyecto en un archivo .tinta.\n¿Deseas guardarlo ahora?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes
+            )
+            if res != QMessageBox.StandardButton.Yes or not self.guardar_proyecto():
+                return
+
+        dlg = BackupDialog(
+            ruta_proyecto=self.ruta_proyecto,
+            carpeta_respaldos=self.carpeta_respaldos,
+            antes_de_respaldar=self.guardar_proyecto,
+            tema=self.tema,
+            parent=self
+        )
+        dlg.exec()
+        nueva_carpeta = dlg.obtener_carpeta_destino()
+        if nueva_carpeta != self.carpeta_respaldos:
+            self.carpeta_respaldos = nueva_carpeta
+            self._guardar_en_bd()
+
+    def _abrir_exportar(self):
+        self._sincronizar_contenido_editor()
+        capitulos = self.sidebar_izq.obtener_todos_los_capitulos()
+        titulo_obra = "Manuscrito"
+        if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+            info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))
+            titulo_obra = info.get("titulo", Path(self.ruta_proyecto).stem)
+
+        dlg = ExportDialog(
+            titulo_obra=titulo_obra,
+            capitulos=capitulos,
+            tema=self.tema,
+            parent=self
+        )
+        dlg.exec()
 
     def _abrir_configuracion_pagina(self):
         dlg = PageSetupDialog(

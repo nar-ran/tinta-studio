@@ -36,6 +36,7 @@ class TopBar(QFrame):
     configuracion_pagina_solicitada = Signal()
     guardar_solicitado = Signal()
     guardar_como_solicitado = Signal()
+    respaldos_solicitado = Signal()
     herramientas_literarias = Signal()
     generador_nombres = Signal()
 
@@ -159,6 +160,12 @@ class TopBar(QFrame):
         act_guardar_como.setShortcut("Ctrl+Shift+S")
         act_guardar_como.triggered.connect(self.guardar_como_solicitado.emit)
         menu.addAction(act_guardar_como)
+
+        menu.addSeparator()
+
+        act_respaldos = QAction(obtener_icono("ph.shield-check", color=self.paleta["green"], tamano=14), "Respaldos…", self)
+        act_respaldos.triggered.connect(self.respaldos_solicitado.emit)
+        menu.addAction(act_respaldos)
 
     def _poblar_menu_herramientas(self, menu: QMenu):
         act_ocr = QAction(obtener_icono("mdi6.line-scan", color=self.paleta["text"], tamano=14), "Digitalizar cuaderno (OCR)…", self)

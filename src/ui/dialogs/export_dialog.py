@@ -1,0 +1,547 @@
+from html import escape
+from pathlib import Path
+from typing import List
+from PySide6.QtWidgets import (
+    QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QComboBox,
+    QPushButton, QFrame, QListWidget, QListWidgetItem, QCheckBox,
+    QLineEdit, QFileDialog, QMessageBox, QGraphicsDropShadowEffect
+)
+from PySide6.QtCore import Qt, QSize
+from PySide6.QtGui import QCursor, QColor
+
+from src.core.export_docx import exportar_a_docx, html_a_parrafos
+from src.core.export_epub import exportar_a_epub
+from src.core.icon_manager import obtener_icono
+from src.core.theme_manager import obtener_paleta
+
+
+class ExportDialog(QDialog):
+    def __init__(
+        self,
+        titulo_obra: str,
+        capitulos: List[dict],
+        autor_defecto: str = "",
+        tema: str = "pergamino",
+        parent=None
+    ):
+        super().__init__(parent)
+        self.setObjectName("ExportDialog")
+        self.titulo_obra = titulo_obra or "Manuscrito"
+        self.capitulos = capitulos or []
+        self.autor_defecto = autor_defecto
+        self.tema = tema
+        self.paleta = obtener_paleta(tema)
+
+        self.setWindowTitle("Exportar manuscrito")
+        self.setFixedWidth(920)
+        self.setModal(True)
+
+        self._inicializar_ui()
+        self._aplicar_estilo()
+        self._cargar_capitulos()
+        self._actualizar_resumen_y_vista_previa()
+
+    def _inicializar_ui(self):
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+
+        # Cabecera estilo mockup
+        header = QFrame()
+        header.setObjectName("export_header")
+        header.setFixedHeight(44)
+        h_layout = QHBoxLayout(header)
+        h_layout.setContentsMargins(18, 0, 12, 0)
+        h_layout.setSpacing(10)
+
+        lbl_ic = QLabel()
+        lbl_ic.setPixmap(obtener_icono("ph.file-text", color=self.paleta["gold"], tamano=16).pixmap(16, 16))
+        h_layout.addWidget(lbl_ic)
+
+        lbl_titulo = QLabel("EXPORTAR MANUSCRITO")
+        lbl_titulo.setObjectName("export_header_titulo")
+        h_layout.addWidget(lbl_titulo)
+        h_layout.addStretch(1)
+        raiz.addWidget(header)
+
+        # Cuerpo: 2 columnas (configuración a la izquierda, vista previa a la derecha)
+        cuerpo = QFrame()
+        cuerpo_layout = QHBoxLayout(cuerpo)
+        cuerpo_layout.setContentsMargins(22, 18, 22, 18)
+        cuerpo_layout.setSpacing(24)
+
+        # --- Columna Izquierda ---
+        col_izq = QVBoxLayout()
+        col_izq.setSpacing(14)
+
+        # Formato de salida
+        fila_fmt = QGridLayout()
+        fila_fmt.setColumnMinimumWidth(0, 130)
+        fila_fmt.setHorizontalSpacing(12)
+
+        lbl_fmt = QLabel("Formato de salida")
+        lbl_fmt.setObjectName("export_label")
+        fila_fmt.addWidget(lbl_fmt, 0, 0)
+
+        self.combo_formato = QComboBox()
+        self.combo_formato.setFixedHeight(32)
+        self.combo_formato.addItem("Word (.docx) · manuscrito editorial", "docx")
+        self.combo_formato.addItem("ePub (.epub) · libro electrónico", "epub")
+        self.combo_formato.currentIndexChanged.connect(self._on_formato_cambiado)
+        fila_fmt.addWidget(self.combo_formato, 0, 1)
+        col_izq.addLayout(fila_fmt)
+
+        # Estándar editorial
+        lbl_estandar = QLabel("ESTÁNDAR EDITORIAL")
+        lbl_estandar.setObjectName("export_seccion_titulo")
+        col_izq.addWidget(lbl_estandar)
+
+        grid_est = QGridLayout()
+        grid_est.setColumnMinimumWidth(0, 130)
+        grid_est.setHorizontalSpacing(12)
+        grid_est.setVerticalSpacing(8)
+
+        lbl_tip = QLabel("Tipografía")
+        lbl_tip.setObjectName("export_label")
+        self.combo_tipografia = QComboBox()
+        self.combo_tipografia.setFixedHeight(30)
+        self.combo_tipografia.addItem("Estilos del manuscrito (tal como está escrito)", None)
+        self.combo_tipografia.addItem("Times New Roman (12 pt)", "Times New Roman")
+        self.combo_tipografia.addItem("Courier New (12 pt)", "Courier New")
+        self.combo_tipografia.currentIndexChanged.connect(self._actualizar_resumen_y_vista_previa)
+        grid_est.addWidget(lbl_tip, 0, 0)
+        grid_est.addWidget(self.combo_tipografia, 0, 1)
+
+        lbl_lh = QLabel("Interlineado")
+        lbl_lh.setObjectName("export_label")
+        self.combo_interlineado = QComboBox()
+        self.combo_interlineado.setFixedHeight(30)
+        self.combo_interlineado.addItem("Estilos del manuscrito (1.6)", None)
+        self.combo_interlineado.addItem("Doble (2.0) · exigido en certámenes", 2.0)
+        self.combo_interlineado.addItem("1.5 líneas", 1.5)
+        self.combo_interlineado.currentIndexChanged.connect(self._actualizar_resumen_y_vista_previa)
+        grid_est.addWidget(lbl_lh, 1, 0)
+        grid_est.addWidget(self.combo_interlineado, 1, 1)
+
+        lbl_mar = QLabel("Márgenes")
+        lbl_mar.setObjectName("export_label")
+        self.combo_margenes = QComboBox()
+        self.combo_margenes.setFixedHeight(30)
+        self.combo_margenes.addItem("2.54 cm en los 4 lados (1 pulg.)", 2.54)
+        self.combo_margenes.addItem("2.00 cm en los 4 lados", 2.0)
+        grid_est.addWidget(lbl_mar, 2, 0)
+        grid_est.addWidget(self.combo_margenes, 2, 1)
+
+        lbl_san = QLabel("Sangría de párrafo")
+        lbl_san.setObjectName("export_label")
+        self.combo_sangria = QComboBox()
+        self.combo_sangria.setFixedHeight(30)
+        self.combo_sangria.addItem("1.27 cm (primera línea)", 1.27)
+        self.combo_sangria.addItem("Sin sangría", 0.0)
+        self.combo_sangria.currentIndexChanged.connect(self._actualizar_resumen_y_vista_previa)
+        grid_est.addWidget(lbl_san, 3, 0)
+        grid_est.addWidget(self.combo_sangria, 3, 1)
+
+        col_izq.addLayout(grid_est)
+
+        # Capítulos a incluir
+        fila_cap_hdr = QHBoxLayout()
+        lbl_caps = QLabel("CAPÍTULOS A INCLUIR")
+        lbl_caps.setObjectName("export_seccion_titulo")
+        fila_cap_hdr.addWidget(lbl_caps)
+
+        fila_cap_hdr.addStretch(1)
+
+        self.btn_marcar_todos = QPushButton("Marcar todos")
+        self.btn_marcar_todos.setObjectName("export_btn_link")
+        self.btn_marcar_todos.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_marcar_todos.clicked.connect(lambda: self._marcar_todos(True))
+        fila_cap_hdr.addWidget(self.btn_marcar_todos)
+
+        self.btn_desmarcar_todos = QPushButton("Desmarcar todos")
+        self.btn_desmarcar_todos.setObjectName("export_btn_link")
+        self.btn_desmarcar_todos.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_desmarcar_todos.clicked.connect(lambda: self._marcar_todos(False))
+        fila_cap_hdr.addWidget(self.btn_desmarcar_todos)
+
+        self.lbl_resumen_caps = QLabel("0 de 0 seleccionados")
+        self.lbl_resumen_caps.setObjectName("export_resumen_caps")
+        fila_cap_hdr.addWidget(self.lbl_resumen_caps)
+        col_izq.addLayout(fila_cap_hdr)
+
+        self.lista_capitulos = QListWidget()
+        self.lista_capitulos.setObjectName("lista_capitulos_exportar")
+        self.lista_capitulos.setFixedHeight(145)
+        self.lista_capitulos.itemChanged.connect(lambda _: self._actualizar_resumen_y_vista_previa())
+        col_izq.addWidget(self.lista_capitulos)
+
+        # Opciones adicionales
+        lbl_opc = QLabel("OPCIONES ADICIONALES")
+        lbl_opc.setObjectName("export_seccion_titulo")
+        col_izq.addWidget(lbl_opc)
+
+        self.chk_portada = QCheckBox("Incluir portada formal (título y seudónimo)")
+        self.chk_portada.setChecked(True)
+        self.chk_portada.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.chk_portada.toggled.connect(self._on_portada_toggled)
+        col_izq.addWidget(self.chk_portada)
+
+        fila_seu = QHBoxLayout()
+        fila_seu.setContentsMargins(22, 0, 0, 0)
+        lbl_seu = QLabel("Seudónimo / Autor")
+        lbl_seu.setObjectName("export_label")
+        fila_seu.addWidget(lbl_seu)
+        self.input_seudonimo = QLineEdit(self.autor_defecto)
+        self.input_seudonimo.setObjectName("export_input")
+        self.input_seudonimo.setPlaceholderText("Nombre o seudónimo para certámenes…")
+        self.input_seudonimo.setFixedHeight(28)
+        fila_seu.addWidget(self.input_seudonimo, 1)
+        col_izq.addLayout(fila_seu)
+
+        self.chk_numeracion = QCheckBox("Numerar páginas y encabezado con título de la obra")
+        self.chk_numeracion.setChecked(True)
+        self.chk_numeracion.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.chk_numeracion.toggled.connect(self._actualizar_resumen_y_vista_previa)
+        col_izq.addWidget(self.chk_numeracion)
+
+        cuerpo_layout.addLayout(col_izq, 1)
+
+        # --- Columna Derecha: Vista previa ---
+        col_der = QVBoxLayout()
+        col_der.setSpacing(10)
+
+        lbl_prev_hdr = QLabel("VISTA PREVIA · PÁGINA 1")
+        lbl_prev_hdr.setObjectName("export_seccion_titulo")
+        col_der.addWidget(lbl_prev_hdr)
+
+        self.preview_hoja = QFrame()
+        self.preview_hoja.setObjectName("export_preview_hoja")
+        self.preview_hoja.setFixedSize(310, 415)
+
+        sombra = QGraphicsDropShadowEffect(self.preview_hoja)
+        sombra.setBlurRadius(24)
+        sombra.setOffset(0, 6)
+        sombra.setColor(QColor(0, 0, 0, 50))
+        self.preview_hoja.setGraphicsEffect(sombra)
+
+        prev_layout = QVBoxLayout(self.preview_hoja)
+        prev_layout.setContentsMargins(32, 30, 32, 24)
+        prev_layout.setSpacing(10)
+
+        self.lbl_prev_cap = QLabel("")
+        self.lbl_prev_cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_prev_cap.setWordWrap(True)
+        prev_layout.addWidget(self.lbl_prev_cap)
+
+        self.lbl_prev_cuerpo = QLabel("")
+        self.lbl_prev_cuerpo.setAlignment(Qt.AlignmentFlag.AlignJustify | Qt.AlignmentFlag.AlignTop)
+        self.lbl_prev_cuerpo.setWordWrap(True)
+        self.lbl_prev_cuerpo.setTextFormat(Qt.TextFormat.RichText)
+        prev_layout.addWidget(self.lbl_prev_cuerpo, 1)
+
+        self.lbl_prev_pie = QLabel("")
+        self.lbl_prev_pie.setAlignment(Qt.AlignmentFlag.AlignRight)
+        prev_layout.addWidget(self.lbl_prev_pie)
+
+        col_der.addWidget(self.preview_hoja)
+        col_der.addStretch(1)
+        cuerpo_layout.addLayout(col_der)
+
+        raiz.addWidget(cuerpo, 1)
+
+        # Footer
+        footer = QFrame()
+        footer.setObjectName("export_footer")
+        f_layout = QHBoxLayout(footer)
+        f_layout.setContentsMargins(22, 12, 22, 12)
+
+        self.btn_cancelar = QPushButton("Cancelar")
+        self.btn_cancelar.setObjectName("btn_dialog_cancelar")
+        self.btn_cancelar.setFixedHeight(34)
+        self.btn_cancelar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_cancelar.clicked.connect(self.reject)
+        f_layout.addWidget(self.btn_cancelar)
+
+        f_layout.addStretch(1)
+
+        self.btn_exportar = QPushButton("Generar archivo Word (.docx)")
+        self.btn_exportar.setObjectName("btn_exportar")
+        self.btn_exportar.setFixedHeight(34)
+        self.btn_exportar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_exportar.setIcon(obtener_icono("ph.file-text", color=self.paleta["on"], tamano=15))
+        self.btn_exportar.setIconSize(QSize(15, 15))
+        self.btn_exportar.clicked.connect(self._ejecutar_exportacion)
+        f_layout.addWidget(self.btn_exportar)
+
+        raiz.addWidget(footer)
+
+    def _cargar_capitulos(self):
+        self.lista_capitulos.blockSignals(True)
+        self.lista_capitulos.clear()
+        for cap in self.capitulos:
+            num = cap.get("num", "")
+            titulo = cap.get("titulo", "Sin título")
+            palabras = cap.get("palabras", 0)
+            etiqueta = f"{num} · {titulo}" if num else titulo
+            etiqueta += f"   ({palabras:,} pal.)".replace(",", ".")
+
+            item = QListWidgetItem(etiqueta, self.lista_capitulos)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if palabras > 0 or len(self.capitulos) == 1 else Qt.CheckState.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, cap)
+        self.lista_capitulos.blockSignals(False)
+
+    def _marcar_todos(self, marcar: bool):
+        estado = Qt.CheckState.Checked if marcar else Qt.CheckState.Unchecked
+        self.lista_capitulos.blockSignals(True)
+        for i in range(self.lista_capitulos.count()):
+            self.lista_capitulos.item(i).setCheckState(estado)
+        self.lista_capitulos.blockSignals(False)
+        self._actualizar_resumen_y_vista_previa()
+
+    def _on_portada_toggled(self, activo: bool):
+        self.input_seudonimo.setEnabled(activo)
+        self._actualizar_resumen_y_vista_previa()
+
+    def _on_formato_cambiado(self):
+        fmt = self.combo_formato.currentData()
+        if fmt == "epub":
+            self.btn_exportar.setText("Generar libro electrónico (.epub)")
+            self.btn_exportar.setIcon(obtener_icono("ph.book-bookmark", color=self.paleta["on"], tamano=15))
+            self.chk_numeracion.setEnabled(False)
+        else:
+            self.btn_exportar.setText("Generar archivo Word (.docx)")
+            self.btn_exportar.setIcon(obtener_icono("ph.file-text", color=self.paleta["on"], tamano=15))
+            self.chk_numeracion.setEnabled(True)
+        self._actualizar_resumen_y_vista_previa()
+
+    def obtener_capitulos_seleccionados(self) -> List[dict]:
+        seleccionados = []
+        for i in range(self.lista_capitulos.count()):
+            item = self.lista_capitulos.item(i)
+            if item.checkState() == Qt.CheckState.Checked:
+                cap = item.data(Qt.ItemDataRole.UserRole)
+                if cap:
+                    seleccionados.append(cap)
+        return seleccionados
+
+    def _actualizar_resumen_y_vista_previa(self):
+        total = self.lista_capitulos.count()
+        seleccionados = self.obtener_capitulos_seleccionados()
+        self.lbl_resumen_caps.setText(f"{len(seleccionados)} de {total} seleccionados")
+
+        fuente = self.combo_tipografia.currentData() or "Georgia"
+        lh = self.combo_interlineado.currentData() or 1.6
+        sangria = self.combo_sangria.currentData()
+        sangria_px = 18 if (sangria is None or sangria > 0) else 0
+
+        bloques_html = ""
+        if seleccionados:
+            cap0 = seleccionados[0]
+            num = cap0.get("num", "")
+            titulo = cap0.get("titulo", "")
+            encabezado = f"{num}: {titulo}".upper() if num else titulo.upper()
+            parrafos = html_a_parrafos(cap0.get("contenido", ""))[:3]
+            line_h_pct = int(lh * 100)
+            if parrafos:
+                for p in parrafos:
+                    frags = []
+                    for seg in p.segmentos:
+                        t_seg = escape(seg.texto)
+                        if seg.negrita:
+                            t_seg = f"<b>{t_seg}</b>"
+                        if seg.cursiva:
+                            t_seg = f"<i>{t_seg}</i>"
+                        if seg.subrayado:
+                            t_seg = f"<u>{t_seg}</u>"
+                        frags.append(t_seg)
+                    bloques_html += (
+                        f"<p style='text-align:{p.alineacion}; text-indent:{sangria_px}px; "
+                        f"line-height:{line_h_pct}%; margin:0 0 6px 0;'>{''.join(frags)[:260]}</p>"
+                    )
+            else:
+                bloques_html = "<p>Este capítulo aún no contiene texto.</p>"
+        else:
+            encabezado = "SIN CAPÍTULOS SELECCIONADOS"
+            bloques_html = "<p>Marca al menos un capítulo para previsualizar el formato editorial.</p>"
+
+        self.lbl_prev_cap.setStyleSheet(
+            f"font-family: '{fuente}'; font-size: 10px; font-weight: bold; color: #222222; letter-spacing: 1px;"
+        )
+        self.lbl_prev_cap.setText(encabezado)
+
+        self.lbl_prev_cuerpo.setStyleSheet(f"font-family: '{fuente}'; font-size: 9px; color: #222222;")
+        self.lbl_prev_cuerpo.setText(bloques_html)
+
+        if self.chk_numeracion.isChecked() and self.combo_formato.currentData() == "docx":
+            self.lbl_prev_pie.setStyleSheet(f"font-family: '{fuente}'; font-size: 8px; color: #666666;")
+            self.lbl_prev_pie.setText(f"{self.titulo_obra} · 1")
+        else:
+            self.lbl_prev_pie.setText("")
+
+    def _ejecutar_exportacion(self):
+        seleccionados = self.obtener_capitulos_seleccionados()
+        if not seleccionados:
+            QMessageBox.warning(self, "Exportar manuscrito", "Selecciona al menos un capítulo para exportar.")
+            return
+
+        fmt = self.combo_formato.currentData()
+        ext = "epub" if fmt == "epub" else "docx"
+        filtro = "Libro electrónico (*.epub)" if fmt == "epub" else "Documento Word (*.docx)"
+        nombre_sugerido = f"{self.titulo_obra}.{ext}".replace(" ", "_")
+
+        ruta, _ = QFileDialog.getSaveFileName(self, "Exportar manuscrito", nombre_sugerido, filtro)
+        if not ruta:
+            return
+
+        tipografia = self.combo_tipografia.currentData()
+        lh_val = self.combo_interlineado.currentData()
+        interlineado = float(lh_val) if lh_val is not None else None
+        margen_cm = float(self.combo_margenes.currentData() or 2.54)
+        sangria_cm = float(self.combo_sangria.currentData() if self.combo_sangria.currentData() is not None else 1.27)
+        incluir_portada = self.chk_portada.isChecked()
+        seudonimo = self.input_seudonimo.text()
+        numerar = self.chk_numeracion.isChecked()
+
+        try:
+            if fmt == "epub":
+                archivo_final = exportar_a_epub(
+                    ruta_salida=ruta,
+                    titulo_obra=self.titulo_obra,
+                    capitulos=seleccionados,
+                    tipografia=tipografia,
+                    interlineado=interlineado,
+                    sangria_cm=sangria_cm,
+                    incluir_portada=incluir_portada,
+                    seudonimo=seudonimo,
+                )
+            else:
+                archivo_final = exportar_a_docx(
+                    ruta_salida=ruta,
+                    titulo_obra=self.titulo_obra,
+                    capitulos=seleccionados,
+                    tipografia=tipografia,
+                    interlineado=interlineado,
+                    margen_cm=margen_cm,
+                    sangria_cm=sangria_cm,
+                    incluir_portada=incluir_portada,
+                    seudonimo=seudonimo,
+                    numerar_paginas=numerar,
+                )
+            QMessageBox.information(
+                self,
+                "Exportación completada",
+                f"Manuscrito exportado con éxito en:\n{archivo_final}"
+            )
+            self.accept()
+        except Exception as e:
+            QMessageBox.critical(self, "Error al exportar", f"No se pudo generar el archivo:\n{e}")
+
+    def _aplicar_estilo(self):
+        t = self.paleta
+        self.setStyleSheet(f"""
+            QDialog {{
+                background-color: {t['bg']};
+                color: {t['text']};
+                font-family: 'Segoe UI', system-ui, sans-serif;
+            }}
+            #export_header, #export_footer {{
+                background-color: {t['panel']};
+                border-bottom: 1px solid {t['line']};
+            }}
+            #export_footer {{
+                border-bottom: none;
+                border-top: 1px solid {t['line']};
+            }}
+            #export_header_titulo {{
+                font-size: 12px;
+                font-weight: 600;
+                letter-spacing: 1px;
+                color: {t['head']};
+            }}
+            #export_seccion_titulo {{
+                font-size: 11px;
+                font-weight: 600;
+                letter-spacing: 1px;
+                color: {t['muted']};
+            }}
+            #export_label, #export_resumen_caps {{
+                font-size: 12px;
+                color: {t['muted']};
+            }}
+            QComboBox, #export_input {{
+                background-color: {t['panel']};
+                border: 1px solid {t['line']};
+                border-radius: 4px;
+                padding: 0 10px;
+                color: {t['head']};
+                font-size: 12.5px;
+            }}
+            QComboBox:hover, #export_input:focus {{
+                border-color: {t['gold']};
+            }}
+            QComboBox QAbstractItemView {{
+                background-color: {t['panel']};
+                border: 1px solid {t['line']};
+                color: {t['text']};
+                selection-background-color: {t['hover']};
+                selection-color: {t['head']};
+            }}
+            #lista_capitulos_exportar {{
+                background-color: {t['panel']};
+                border: 1px solid {t['line']};
+                border-radius: 4px;
+                padding: 4px;
+                color: {t['text']};
+                font-size: 12.5px;
+            }}
+            #lista_capitulos_exportar::item {{
+                padding: 5px 8px;
+                border-radius: 3px;
+            }}
+            #lista_capitulos_exportar::item:hover {{
+                background-color: {t['hover']};
+            }}
+            QCheckBox {{
+                font-size: 12.5px;
+                color: {t['text']};
+                spacing: 6px;
+            }}
+            #export_btn_link {{
+                background: transparent;
+                border: none;
+                color: {t['blue']};
+                font-size: 11.5px;
+                padding: 2px 4px;
+            }}
+            #export_btn_link:hover {{
+                text-decoration: underline;
+            }}
+            #export_preview_hoja {{
+                background-color: #FFFFFF;
+                border-radius: 2px;
+            }}
+            #btn_dialog_cancelar {{
+                background-color: transparent;
+                border: 1px solid {t['line']};
+                border-radius: 4px;
+                padding: 0 16px;
+                color: {t['text']};
+                font-size: 13px;
+            }}
+            #btn_dialog_cancelar:hover {{
+                background-color: {t['hover']};
+            }}
+            #btn_exportar {{
+                background-color: {t['gold']};
+                border: none;
+                border-radius: 4px;
+                padding: 0 18px;
+                color: {t['on']};
+                font-size: 13px;
+                font-weight: 600;
+            }}
+            #btn_exportar:hover {{
+                background-color: {t['gold_hover']};
+            }}
+        """)
