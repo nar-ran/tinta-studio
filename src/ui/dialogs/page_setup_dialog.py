@@ -13,7 +13,7 @@ from src.core.pagina import (
     mm_a_px,
     obtener_todos_los_formatos,
 )
-from src.core.theme_manager import obtener_paleta, obtener_estilo_dialogos
+from src.core.theme_manager import obtener_paleta
 
 
 class PageSetupDialog(QDialog):

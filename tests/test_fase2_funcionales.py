@@ -1,19 +1,16 @@
-import uuid
-from PySide6.QtCore import Qt, QPointF
-from PySide6.QtGui import QTextBlockFormat, QTextFormat, QImage, QColor, QKeyEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextFormat, QImage, QColor
 
 from src.core.texto import contar_palabras
 from src.database.connection import crear_nuevo_proyecto
 from src.database.repository import (
     cargar_proyecto_bd,
-    guardar_proyecto_bd,
     guardar_recurso_bd,
     cargar_recursos_bd,
 )
 from src.ui.main_window import MainWindow
 from src.ui.widgets.character_graph_view import CharacterGraphView
-from src.ui.widgets.editor_canvas import EditorCanvas, PROP_CITA, PROP_SEPARADOR
+from src.ui.widgets.editor_canvas import EditorCanvas, PROP_CITA
 from src.ui.widgets.sidebar_manuscript import SidebarManuscript
 
 

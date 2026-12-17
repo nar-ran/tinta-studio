@@ -28,7 +28,7 @@ def _parrafos_a_xhtml(
     mapa_recursos_href = mapa_recursos_href or {}
     lista_abierta = None
 
-    def _cerrar_lista():
+    def _cerrar_lista() -> None:
         nonlocal lista_abierta
         if lista_abierta == "ul":
             bloques.append("</ul>")

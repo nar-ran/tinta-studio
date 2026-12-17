@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Callable, Optional
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,

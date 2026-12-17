@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QComboBox, QPushButton, QCheckBox, QLabel, QLineEdit, QFileDialog,
     QListWidget, QMessageBox
 )
-from PySide6.QtCore import Qt, Signal, QSettings
+from PySide6.QtCore import Signal, QSettings
 
 from src.core.backup_service import (
     crear_respaldo,

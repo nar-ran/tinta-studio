@@ -8,7 +8,7 @@ from src.database.migraciones import aplicar_migraciones
 logger = logging.getLogger(__name__)
 
 
-def crear_nuevo_proyecto(ruta_archivo: Path, titulo_novela: str, autor: str = 'Anónimo', genero: str = 'General', meta: int = 60000):
+def crear_nuevo_proyecto(ruta_archivo: Path, titulo_novela: str, autor: str = 'Anónimo', genero: str = 'General', meta: int = 60000) -> Path:
     if not str(ruta_archivo).endswith(".tinta"):
         ruta_archivo = ruta_archivo.with_suffix(".tinta")
 

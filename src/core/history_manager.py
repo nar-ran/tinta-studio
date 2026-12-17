@@ -61,7 +61,7 @@ def cargar_historial() -> List[Dict[str, Any]]:
         return []
 
 
-def guardar_lista_completa(lista: List[Dict[str, Any]]):
+def guardar_lista_completa(lista: List[Dict[str, Any]]) -> None:
     tmp_path = None
     try:
         RUTA_HISTORIAL.parent.mkdir(parents=True, exist_ok=True)
@@ -85,7 +85,7 @@ def guardar_lista_completa(lista: List[Dict[str, Any]]):
                 pass
 
 
-def registrar_proyecto(titulo: str, ruta: str, genero: str = "Novela", palabras: int = 0, meta: int = 60000, **kwargs):
+def registrar_proyecto(titulo: str, ruta: str, genero: str = "Novela", palabras: int = 0, meta: int = 60000, **kwargs) -> None:
     ruta_str = str(Path(ruta).resolve())
     recientes = cargar_historial()
 
@@ -104,7 +104,7 @@ def registrar_proyecto(titulo: str, ruta: str, genero: str = "Novela", palabras:
     guardar_lista_completa(recientes[:8])
 
 
-def quitar_de_historial(ruta: str):
+def quitar_de_historial(ruta: str) -> None:
     ruta_str = str(Path(ruta).resolve())
     recientes = cargar_historial()
     filtrados = [r for r in recientes if r.get("ruta") != ruta_str]

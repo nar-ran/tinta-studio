@@ -190,7 +190,7 @@ class CursorManoFilter(QObject):
 
     _TIPOS = (QPushButton, QToolButton, QComboBox)
 
-    def eventFilter(self, obj, event):
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if event.type() == QEvent.Type.Show and isinstance(obj, self._TIPOS):
             obj.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
             obj.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))

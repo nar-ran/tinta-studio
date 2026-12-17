@@ -12,7 +12,7 @@ from PySide6.QtGui import (
     QPainter, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor
 )
 
-from src.core.theme_manager import obtener_paleta, ThemeManager, fuente_interfaz
+from src.core.theme_manager import obtener_paleta, ThemeManager
 from src.core.texto import contar_palabras
 from src.core.pagina import FORMATOS_BASE, MARGENES_BASE, mm_a_px
 from src.ui.widgets.search_overlay import SearchOverlay

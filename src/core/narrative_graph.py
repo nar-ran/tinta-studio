@@ -28,10 +28,10 @@ class NarrativeGraph:
         self.grafo = nx.MultiDiGraph()
         self._orden_capitulos: List[str] = []
 
-    def limpiar(self):
+    def limpiar(self) -> None:
         self.grafo.clear()
 
-    def establecer_orden_capitulos(self, capitulos_ids: List[str]):
+    def establecer_orden_capitulos(self, capitulos_ids: List[str]) -> None:
         self._orden_capitulos = [cid for cid in (capitulos_ids or []) if cid]
 
     def pos_capitulo(self, ref, respaldo: int = 1) -> int:
@@ -65,7 +65,7 @@ class NarrativeGraph:
         notas: str = "",
         x: Optional[float] = None,
         y: Optional[float] = None,
-    ):
+    ) -> None:
         estados = {}
         if isinstance(estados_por_capitulo, dict):
             for k, v in estados_por_capitulo.items():
@@ -90,7 +90,7 @@ class NarrativeGraph:
             y=y,
         )
 
-    def establecer_estado_en_capitulo(self, id_personaje: str, capitulo_o_id, estado: str):
+    def establecer_estado_en_capitulo(self, id_personaje: str, capitulo_o_id, estado: str) -> None:
         if id_personaje not in self.grafo:
             return
         nodo = self.grafo.nodes[id_personaje]
@@ -126,13 +126,13 @@ class NarrativeGraph:
 
         return nodo.get("estado_vital", "Vivo"), pos_aparicion
 
-    def actualizar_personaje(self, id_personaje: str, **campos):
+    def actualizar_personaje(self, id_personaje: str, **campos) -> None:
         if id_personaje not in self.grafo:
             return
         for clave, valor in campos.items():
             self.grafo.nodes[id_personaje][clave] = valor
 
-    def eliminar_personaje(self, id_personaje: str):
+    def eliminar_personaje(self, id_personaje: str) -> None:
         if id_personaje in self.grafo:
             self.grafo.remove_node(id_personaje)
 
@@ -146,7 +146,7 @@ class NarrativeGraph:
         notas: str = "",
         id: Optional[str] = None,
         capitulo_id: str = "",
-    ):
+    ) -> None:
         if origen not in self.grafo or destino not in self.grafo or origen == destino:
             return
         rel_id = id or uuid.uuid4().hex
@@ -165,7 +165,7 @@ class NarrativeGraph:
             notas=notas,
         )
 
-    def eliminar_relacion(self, origen: str, destino: str, rel_id: Optional[str] = None):
+    def eliminar_relacion(self, origen: str, destino: str, rel_id: Optional[str] = None) -> None:
         if not self.grafo.has_edge(origen, destino):
             return
         if rel_id is not None and self.grafo.has_edge(origen, destino, key=rel_id):
@@ -258,7 +258,7 @@ class NarrativeGraph:
         conexiones.sort(key=lambda c: c["capitulo"])
         return conexiones
 
-    def calcular_layout(self, ancho: float = 760.0, alto: float = 480.0):
+    def calcular_layout(self, ancho: float = 760.0, alto: float = 480.0) -> None:
         nodos_sin_pos = [
             nid for nid, d in self.grafo.nodes(data=True)
             if d.get("x") is None or d.get("y") is None

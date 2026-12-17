@@ -1,5 +1,4 @@
 import logging
-import sqlite3
 from pathlib import Path
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QMessageBox, QWidget, QHBoxLayout,

@@ -39,11 +39,11 @@ def obtener_icono(nombre: str, color: str = None, tamano: int = 20) -> QIcon:
         id_libreria = nombre_limpio
     else:
         id_libreria = MAPA_ICONOS.get(nombre_limpio, f"fa6s.{nombre_limpio}")
-    
+
     opciones = {}
     if color:
         opciones["color"] = color
-    
+
     try:
         return qta.icon(id_libreria, **opciones)
     except (KeyError, ValueError, RuntimeError):

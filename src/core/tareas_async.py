@@ -18,7 +18,7 @@ class TareaRunnable(QRunnable):
         self.signals = _WorkerSignals()
         self.cancelada = False
 
-    def run(self):
+    def run(self) -> None:
         if self.cancelada:
             return
         try:

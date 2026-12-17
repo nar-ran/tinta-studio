@@ -4,7 +4,6 @@ from src.core.tareas_async import TareaRunnable
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
 from src.ui.widgets.character_graph_view import CharacterGraphView
-from src.ui.widgets.editor_canvas import EditorCanvas
 
 
 def test_5_1_debounce_conteo_y_no_html_en_cada_tecla(qtbot, tmp_path):

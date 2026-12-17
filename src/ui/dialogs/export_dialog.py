@@ -1,5 +1,4 @@
 from html import escape
-from pathlib import Path
 from typing import List
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QComboBox,

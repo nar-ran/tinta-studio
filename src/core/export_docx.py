@@ -71,7 +71,7 @@ class _SegmentoHTMLParser(HTMLParser):
             return m.group(1)
         return "left"
 
-    def _cerrar_parrafo_actual(self):
+    def _cerrar_parrafo_actual(self) -> None:
         if self._segmentos_actuales:
             texto_unido = "".join(s.texto for s in self._segmentos_actuales).strip()
             tipo = self._tipo_bloque_actual
@@ -88,7 +88,7 @@ class _SegmentoHTMLParser(HTMLParser):
         self._alineacion_actual = "left"
         self._tipo_bloque_actual = "normal"
 
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: str, attrs: list) -> None:
         t = tag.lower()
         if t in ("head", "style", "script"):
             self._en_ignorado = True
@@ -188,7 +188,7 @@ class _SegmentoHTMLParser(HTMLParser):
 
         self._pila.append(nuevo)
 
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag: str) -> None:
         t = tag.lower()
         if t in ("head", "style", "script"):
             self._en_ignorado = False
@@ -210,7 +210,7 @@ class _SegmentoHTMLParser(HTMLParser):
         if t in ("p", "div", "h1", "h2", "h3", "li", "blockquote"):
             self._cerrar_parrafo_actual()
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if self._en_ignorado or not data:
             return
         if data in ("\n", "\r\n", "\r"):
@@ -267,7 +267,7 @@ def _fijar_fuente_run(run, fuente: str) -> None:
     rFonts.set(qn("w:cs"), fuente)
 
 
-def _agregar_numero_pagina(run):
+def _agregar_numero_pagina(run) -> None:
     fld_char_begin = parse_xml(r'<w:fldChar %s w:fldCharType="begin"/>' % nsdecls("w"))
     instr_text = parse_xml(r'<w:instrText %s xml:space="preserve"> PAGE </w:instrText>' % nsdecls("w"))
     fld_char_separate = parse_xml(r'<w:fldChar %s w:fldCharType="separate"/>' % nsdecls("w"))

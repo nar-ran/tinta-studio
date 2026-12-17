@@ -1,4 +1,3 @@
-from pathlib import Path
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.launcher_dialog import LauncherDialog
 from src.ui.main_window import MainWindow

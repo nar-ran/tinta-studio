@@ -15,7 +15,6 @@ from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.launcher_dialog import TarjetaProyectoReciente
 from src.ui.main_window import MainWindow
 from src.ui.widgets.search_overlay import SearchOverlay
-from src.ui.widgets.sidebar_manuscript import SidebarManuscript
 
 
 def test_7_2_hoja_papel_clara_con_texto_oscuro_en_tema_tinta(qtbot, tmp_path):

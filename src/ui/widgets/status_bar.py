@@ -90,10 +90,10 @@ class StatusBar(QFrame):
     def actualizar_conteo(self, capitulo_palabras: int, total_palabras: int, capitulo_nombre: str = None):
         if capitulo_nombre:
             self.capitulo_nombre = capitulo_nombre
-        
+
         str_cap = f"{capitulo_palabras:,}".replace(",", ".")
         str_tot = f"{total_palabras:,}".replace(",", ".")
-        
+
         self.lbl_capitulo.setText(f"{self.capitulo_nombre} · {str_cap} palabras")
         self.lbl_total.setText(f"Total: {str_tot} palabras")
 

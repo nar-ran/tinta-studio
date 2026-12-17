@@ -1,6 +1,6 @@
 from datetime import date
 from PySide6.QtWidgets import (
-    QFrame, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar, QTextEdit,
+    QFrame, QVBoxLayout, QLabel, QProgressBar, QTextEdit,
     QScrollArea, QWidget, QPushButton
 )
 from PySide6.QtCore import Qt, Signal, QSignalBlocker, QSettings

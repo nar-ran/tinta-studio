@@ -1,4 +1,3 @@
-from pathlib import Path
 import sys
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
@@ -480,7 +479,7 @@ class TopBar(QFrame):
         btn._icon_checked = obtener_icono(id_icono, color=self.paleta["gold"], tamano=16)
         btn.setIcon(btn._icon_normal)
         btn.setIconSize(QSize(16, 16))
-        
+
         def on_toggled(activo: bool):
             btn.setIcon(btn._icon_checked if activo else btn._icon_normal)
             self.formato_cambiado.emit(clave_formato, activo)

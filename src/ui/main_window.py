@@ -6,9 +6,8 @@ import sqlite3
 import tempfile
 import uuid
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton,
-    QComboBox, QToolButton, QFileDialog, QMessageBox, QStackedWidget,
-    QApplication, QInputDialog, QSplitter
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QFileDialog, QMessageBox, QStackedWidget,
+    QApplication, QSplitter
 )
 from PySide6.QtCore import Qt, QTimer, QSettings
 from PySide6.QtGui import QTextDocument, QKeySequence, QAction
@@ -16,12 +15,11 @@ from PySide6.QtGui import QTextDocument, QKeySequence, QAction
 from src.core.icon_manager import obtener_icono_app
 from src.core.literary_analysis import franja_horaria_actual
 from src.core.modelo import CursorManoFilter, ProyectoService
-from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager, TEMAS
+from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
 from src.core.texto import contar_palabras
 from src.database.connection import crear_nuevo_proyecto
-from src.database.db import abrir_conexion
-from src.database.repository import cargar_diario_bd, guardar_recurso_bd, registrar_diario_bd
+from src.database.repository import cargar_diario_bd, registrar_diario_bd
 from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog
 from src.ui.dialogs.ocr_dialog import OCRDialog
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
