@@ -546,7 +546,8 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
     }}
 
     #sidebar_header {{
-        border-bottom: 1px solid {t['line']};
+        background: transparent;
+        border: none;
     }}
 
     #sidebar_header_titulo {{
@@ -560,8 +561,9 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
         background-color: transparent;
         border: 1px solid {t['line']};
         border-radius: 4px;
-        padding: 3px 8px;
-        font-size: 11px;
+        padding: 0 8px;
+        height: 24px;
+        font-size: 11.5px;
         color: {t['blue']};
     }}
 
@@ -573,21 +575,35 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
         background: transparent;
         border: none;
         outline: none;
-        padding: 6px;
+        padding: 0 6px;
     }}
 
     #lista_capitulos::item {{
-        background-color: transparent;
-        border-radius: 4px;
-        padding: 6px 8px;
-        color: {t['text']};
-        margin-bottom: 2px;
+        background: transparent;
+        border: none;
+        padding: 0px;
     }}
 
-    #lista_capitulos::item:selected {{
-        background-color: {t['hover']};
-        color: {t['head']};
-        border-left: 2px solid {t['gold']};
+    #lista_capitulos QScrollBar:vertical {{
+        background: transparent;
+        width: 6px;
+        margin: 0px;
+    }}
+
+    #lista_capitulos QScrollBar::handle:vertical {{
+        background: {t['line']};
+        min-height: 20px;
+        border-radius: 3px;
+    }}
+
+    #lista_capitulos QScrollBar::handle:vertical:hover {{
+        background: {t['dim']};
+    }}
+
+    #lista_capitulos QScrollBar::add-line:vertical,
+    #lista_capitulos QScrollBar::sub-line:vertical {{
+        height: 0px;
+        background: none;
     }}
 
     #editor_canvas_container {{

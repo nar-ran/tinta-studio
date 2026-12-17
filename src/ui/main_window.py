@@ -1,13 +1,16 @@
 from pathlib import Path
+import sqlite3
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton, QComboBox, QToolButton
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton,
+    QComboBox, QToolButton, QFileDialog
 )
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QCursor
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCursor, QTextDocument, QKeySequence, QShortcut
 
 from src.core.icon_manager import obtener_icono_app
 from src.core.theme_manager import obtener_estilo_ventana_principal
-from src.core.history_manager import obtener_info_archivo_tinta
+from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
+from src.database.connection import crear_nuevo_proyecto
 from src.ui.widgets import (
     TopBar, SidebarManuscript, EditorCanvas, SidebarInspector, StatusBar
 )
@@ -20,6 +23,12 @@ class MainWindow(QMainWindow):
         self.tema = tema
         self.meta_proyecto = 60000
         self.es_modo_zen = False
+        self._cambios_pendientes = False
+
+        self._timer_autoguardado = QTimer(self)
+        self._timer_autoguardado.setSingleShot(True)
+        self._timer_autoguardado.setInterval(2000)
+        self._timer_autoguardado.timeout.connect(self._ejecutar_autoguardado)
 
         self.resize(1280, 800)
         self.setMinimumSize(960, 600)
@@ -79,12 +88,20 @@ class MainWindow(QMainWindow):
 
         self.setCentralWidget(contenedor_central)
 
-        self.sidebar_der.actualizar_metricas(0, self.meta_proyecto)
+        self._cargar_datos_proyecto()
 
     def _conectar_senales(self):
         self.top_bar.toggle_sidebar_izq.connect(self._toggle_sidebar_izq)
         self.top_bar.toggle_sidebar_der.connect(self._toggle_sidebar_der)
         self.top_bar.toggle_zen.connect(self._toggle_zen)
+        self.top_bar.guardar_solicitado.connect(self.guardar_proyecto)
+        self.top_bar.guardar_como_solicitado.connect(self.guardar_proyecto_como)
+
+        QShortcut(QKeySequence.StandardKey.Save, self, activated=self.guardar_proyecto)
+        QShortcut(QKeySequence("Ctrl+Shift+S"), self, activated=self.guardar_proyecto_como)
+
+        self.sidebar_izq.capitulo_seleccionado.connect(self._on_capitulo_seleccionado)
+        self.sidebar_izq.capitulos_actualizados.connect(self._on_capitulos_actualizados)
 
         self.top_bar.deshacer.connect(self.editor_canvas.deshacer)
         self.top_bar.rehacer.connect(self.editor_canvas.rehacer)
@@ -105,8 +122,188 @@ class MainWindow(QMainWindow):
         self.editor_canvas.formato_actual_cambiado.connect(self._on_formato_editor_cambiado)
         self.editor_canvas.conteo_palabras_actualizado.connect(self._on_conteo_palabras)
 
+    def _cargar_datos_proyecto(self):
+        if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
+            self.sidebar_izq.cargar_capitulos(None, seleccionar_indice=1)
+            cap = self.sidebar_izq.obtener_capitulo_actual()
+            self._on_capitulo_seleccionado(cap)
+            self._cambios_pendientes = False
+            self.barra_estado.actualizar_estado_guardado(True)
+            return
+
+        try:
+            from src.ui.widgets.sidebar_manuscript import a_romano
+            conn = sqlite3.connect(self.ruta_proyecto)
+            cursor = conn.cursor()
+            cursor.execute("SELECT id, titulo, contenido, orden FROM documento ORDER BY orden ASC, rowid ASC;")
+            filas = cursor.fetchall()
+            cursor.execute("SELECT valor FROM configuracion WHERE clave = 'ultimo_capitulo_abierto' LIMIT 1;")
+            fila_ultimo = cursor.fetchone()
+            conn.close()
+
+            ultimo_id = fila_ultimo[0] if fila_ultimo else None
+
+            if filas:
+                capitulos = []
+                idx_seleccionar = 0
+                for idx, fila in enumerate(filas):
+                    doc_id, doc_titulo, doc_contenido, doc_orden = fila
+                    if ultimo_id and doc_id == ultimo_id:
+                        idx_seleccionar = idx
+                    doc_palabras = self._contar_palabras_contenido(doc_contenido)
+                    capitulos.append({
+                        "id": doc_id,
+                        "num": f"Cap. {a_romano(idx + 1)}" if not str(doc_titulo).lower().startswith("prólogo") else "Prólogo",
+                        "titulo": doc_titulo,
+                        "contenido": doc_contenido or "",
+                        "palabras": doc_palabras,
+                        "orden": doc_orden if doc_orden is not None else idx
+                    })
+                self.sidebar_izq.cargar_capitulos(capitulos, seleccionar_indice=idx_seleccionar)
+            else:
+                self.sidebar_izq.cargar_capitulos(None, seleccionar_indice=1)
+        except Exception:
+            self.sidebar_izq.cargar_capitulos(None, seleccionar_indice=1)
+
+        cap = self.sidebar_izq.obtener_capitulo_actual()
+        self._on_capitulo_seleccionado(cap)
+        self._cambios_pendientes = False
+        self.barra_estado.actualizar_estado_guardado(True)
+
     def _aplicar_tema(self):
         self.setStyleSheet(obtener_estilo_ventana_principal(self.tema))
+
+    def _on_capitulo_seleccionado(self, cap: dict):
+        if not cap:
+            return
+        num = cap.get("num", "")
+        titulo = cap.get("titulo", "")
+        contenido = cap.get("contenido", "")
+
+        encabezado = f"{num}: {titulo}".upper() if num else titulo.upper()
+        self.editor_canvas.lbl_titulo_capitulo.setText(encabezado)
+
+        self._bloqueo_edicion_capitulo = True
+        self.editor_canvas.establecer_contenido(contenido)
+        self._bloqueo_edicion_capitulo = False
+
+        self._actualizar_estadisticas()
+
+    def _on_capitulos_actualizados(self, capitulos: list):
+        self._actualizar_estadisticas()
+        self._marcar_sin_guardar()
+
+    def _marcar_sin_guardar(self):
+        self._cambios_pendientes = True
+        self.barra_estado.actualizar_estado_guardado(False)
+        if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+            self._timer_autoguardado.start()
+
+    def _ejecutar_autoguardado(self):
+        if self._cambios_pendientes and self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+            self._guardar_en_bd()
+
+    def guardar_proyecto(self) -> bool:
+        self._timer_autoguardado.stop()
+        if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+            return self._guardar_en_bd()
+        return self.guardar_proyecto_como()
+
+    def guardar_proyecto_como(self) -> bool:
+        self._timer_autoguardado.stop()
+        ruta, _ = QFileDialog.getSaveFileName(
+            self,
+            "Guardar proyecto de Tinta Studio",
+            "",
+            "Proyectos Tinta Studio (*.tinta)"
+        )
+        if not ruta:
+            return False
+
+        ruta_path = Path(ruta)
+        if ruta_path.suffix.lower() != ".tinta":
+            ruta_path = ruta_path.with_suffix(".tinta")
+
+        if not ruta_path.exists():
+            crear_nuevo_proyecto(ruta_path, ruta_path.stem)
+
+        self.ruta_proyecto = str(ruta_path)
+        self._configurar_titulo()
+        return self._guardar_en_bd()
+
+    def _actualizar_estadisticas(self):
+        cap = self.sidebar_izq.obtener_capitulo_actual()
+        cap_num = cap.get("num", "Cap. I") if cap else "Cap. I"
+        cap_palabras = cap.get("palabras", 0) if cap else 0
+        total_palabras = self.sidebar_izq.obtener_total_palabras()
+
+        self.barra_estado.actualizar_conteo(
+            capitulo_palabras=cap_palabras,
+            total_palabras=total_palabras,
+            capitulo_nombre=cap_num
+        )
+        self.sidebar_der.actualizar_metricas(total_palabras, self.meta_proyecto)
+
+    def _sincronizar_contenido_editor(self):
+        editor = self.editor_canvas.editor_texto
+        texto_plano = editor.toPlainText()
+        html_actual = editor.toHtml()
+        contenido = html_actual if texto_plano.strip() or "<img" in html_actual or "<hr" in html_actual else ""
+        self.sidebar_izq.actualizar_contenido_capitulo_actual(contenido)
+
+    def _guardar_en_bd(self) -> bool:
+        if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
+            return False
+        try:
+            self._sincronizar_contenido_editor()
+            conn = sqlite3.connect(self.ruta_proyecto)
+            cursor = conn.cursor()
+            capitulos = self.sidebar_izq.obtener_todos_los_capitulos()
+            ids_actuales = [cap["id"] for cap in capitulos]
+
+            if ids_actuales:
+                placeholders = ",".join("?" for _ in ids_actuales)
+                cursor.execute(
+                    f"DELETE FROM documento WHERE tipo = 'capitulo' AND id NOT IN ({placeholders});",
+                    ids_actuales
+                )
+            else:
+                cursor.execute("DELETE FROM documento WHERE tipo = 'capitulo';")
+
+            for cap in capitulos:
+                cursor.execute("""
+                    INSERT INTO documento(id, tipo, titulo, contenido, orden)
+                    VALUES(?, 'capitulo', ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        titulo = excluded.titulo,
+                        contenido = excluded.contenido,
+                        orden = excluded.orden;
+                """, (cap["id"], cap["titulo"], cap.get("contenido", ""), cap.get("orden", 0)))
+
+            cap_actual = self.sidebar_izq.obtener_capitulo_actual()
+            if cap_actual and cap_actual.get("id"):
+                cursor.execute("""
+                    INSERT INTO configuracion(clave, valor) VALUES('ultimo_capitulo_abierto', ?)
+                    ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor;
+                """, (cap_actual["id"],))
+
+            conn.commit()
+            conn.close()
+
+            info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))
+            registrar_proyecto(
+                titulo=info.get("titulo", Path(self.ruta_proyecto).stem),
+                ruta=self.ruta_proyecto,
+                genero=info.get("genero", "Novela"),
+                palabras=self.sidebar_izq.obtener_total_palabras(),
+                meta=info.get("meta", self.meta_proyecto)
+            )
+
+            self._cambios_pendientes = False
+            self.barra_estado.actualizar_estado_guardado(True)
+            return True
+        except Exception:
+            return False
 
     def _on_formato_editor_cambiado(self, datos: dict):
         self.top_bar.sincronizar_formato(datos)
@@ -135,9 +332,30 @@ class MainWindow(QMainWindow):
                 self.sidebar_der.show()
             self.top_bar.set_modo_zen(False)
 
+    def _contar_palabras_contenido(self, contenido: str) -> int:
+        if not contenido:
+            return 0
+        if Qt.mightBeRichText(contenido):
+            doc = QTextDocument()
+            doc.setHtml(contenido)
+            texto = doc.toPlainText()
+        else:
+            texto = contenido
+        return len(texto.split()) if texto.strip() else 0
+
     def _on_conteo_palabras(self, palabras: int):
-        self.barra_estado.actualizar_conteo(palabras, palabras)
-        self.sidebar_der.actualizar_metricas(palabras, self.meta_proyecto)
+        if getattr(self, "_bloqueo_edicion_capitulo", False):
+            return
+        self._sincronizar_contenido_editor()
+        self.sidebar_izq.actualizar_palabras_capitulo_actual(palabras)
+        self._actualizar_estadisticas()
+        self._marcar_sin_guardar()
+
+    def closeEvent(self, event):
+        self._timer_autoguardado.stop()
+        if self._cambios_pendientes and self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+            self._guardar_en_bd()
+        super().closeEvent(event)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_F11:

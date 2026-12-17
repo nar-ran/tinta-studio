@@ -181,6 +181,12 @@ class EditorCanvas(QFrame):
             self.editor_texto.insertHtml(f'<img src="{ruta}" style="max-width:100%;" /><br/>')
             self.editor_texto.setFocus()
 
+    def establecer_contenido(self, contenido: str):
+        if contenido and Qt.mightBeRichText(contenido):
+            self.editor_texto.setHtml(contenido)
+        else:
+            self.editor_texto.setPlainText(contenido or "")
+
     def cargar_documento(self, titulo: str, contenido: str):
         self.lbl_titulo_capitulo.setText(titulo)
-        self.editor_texto.setPlainText(contenido)
+        self.establecer_contenido(contenido)

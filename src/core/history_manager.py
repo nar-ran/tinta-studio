@@ -1,4 +1,6 @@
+import html
 import json
+import re
 import sqlite3
 from pathlib import Path
 from datetime import datetime
@@ -79,7 +81,13 @@ def obtener_info_archivo_tinta(ruta_archivo: Path) -> Dict[str, Any]:
 
         cursor.execute("SELECT contenido FROM documento;")
         filas_doc = cursor.fetchall()
-        total_palabras = sum(len(txt[0].split()) for txt in filas_doc if txt and txt[0])
+        total_palabras = 0
+        for txt in filas_doc:
+            if txt and txt[0]:
+                limpio = re.sub(r"<(head|style)[^>]*>.*?</\1>", " ", txt[0], flags=re.IGNORECASE | re.DOTALL)
+                limpio = re.sub(r"<[^>]+>", " ", limpio)
+                limpio = html.unescape(limpio)
+                total_palabras += len(limpio.split())
         info["palabras"] = total_palabras
 
         conn.close()

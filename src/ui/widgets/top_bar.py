@@ -33,6 +33,8 @@ class TopBar(QFrame):
     digitalizar_ocr = Signal()
     exportar_manuscrito = Signal()
     abrir_temas = Signal()
+    guardar_solicitado = Signal()
+    guardar_como_solicitado = Signal()
     herramientas_literarias = Signal()
     generador_nombres = Signal()
 
@@ -63,6 +65,7 @@ class TopBar(QFrame):
         layout.setSpacing(2)
 
         self.btn_menu_archivo = self._crear_boton_menu("Archivo")
+        self._poblar_menu_archivo(self.btn_menu_archivo.menu())
         self.btn_menu_editar = self._crear_boton_menu("Editar")
         self.btn_menu_ver = self._crear_boton_menu("Ver")
         self.btn_menu_insertar = self._crear_boton_menu("Insertar")
@@ -144,6 +147,17 @@ class TopBar(QFrame):
         menu = QMenu(btn)
         btn.setMenu(menu)
         return btn
+
+    def _poblar_menu_archivo(self, menu: QMenu):
+        act_guardar = QAction(obtener_icono("ph.floppy-disk", color=self.paleta["text"], tamano=14), "Guardar", self)
+        act_guardar.setShortcut("Ctrl+S")
+        act_guardar.triggered.connect(self.guardar_solicitado.emit)
+        menu.addAction(act_guardar)
+
+        act_guardar_como = QAction(obtener_icono("ph.file-arrow-down", color=self.paleta["text"], tamano=14), "Guardar como…", self)
+        act_guardar_como.setShortcut("Ctrl+Shift+S")
+        act_guardar_como.triggered.connect(self.guardar_como_solicitado.emit)
+        menu.addAction(act_guardar_como)
 
     def _poblar_menu_herramientas(self, menu: QMenu):
         act_ocr = QAction(obtener_icono("mdi6.line-scan", color=self.paleta["text"], tamano=14), "Digitalizar cuaderno (OCR)…", self)
