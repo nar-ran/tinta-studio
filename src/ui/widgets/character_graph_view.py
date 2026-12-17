@@ -15,8 +15,8 @@ from PySide6.QtGui import (
 
 from src.core.icon_manager import obtener_icono
 from src.core.narrative_graph import NarrativeGraph, ROLES_COLOR, TIPOS_RELACION
-from src.core.theme_manager import obtener_paleta
-from src.ui.widgets.sidebar_manuscript import a_romano
+from src.core.texto import a_romano
+from src.core.theme_manager import obtener_paleta, obtener_estilo_dialogos
 
 
 class _PersonajeDialog(QDialog):
@@ -92,21 +92,7 @@ class _PersonajeDialog(QDialog):
 
         layout.addLayout(fila_btns)
 
-        t = self.paleta
-        self.setStyleSheet(f"""
-            QDialog {{ background-color: {t['bg']}; color: {t['text']}; font-family: 'Segoe UI', sans-serif; }}
-            QLineEdit, QComboBox, QSpinBox, QTextEdit {{
-                background-color: {t['panel']}; border: 1px solid {t['line']};
-                border-radius: 4px; padding: 4px 8px; color: {t['head']};
-            }}
-            QPushButton {{
-                background: transparent; border: 1px solid {t['line']}; border-radius: 4px;
-                padding: 6px 14px; color: {t['text']};
-            }}
-            QPushButton:hover {{ background-color: {t['hover']}; }}
-            #btn_primario {{ background-color: {t['gold']}; border: none; color: {t['on']}; font-weight: 600; }}
-            #btn_peligro {{ border-color: {t['red']}; color: {t['red']}; }}
-        """)
+        self.setStyleSheet(obtener_estilo_dialogos(tema))
 
     def _on_eliminar(self):
         self.eliminar_solicitado = True
@@ -217,21 +203,7 @@ class _RelacionDialog(QDialog):
         fila_btns.addWidget(btn_ok)
         layout.addLayout(fila_btns)
 
-        t = self.paleta
-        self.setStyleSheet(f"""
-            QDialog {{ background-color: {t['bg']}; color: {t['text']}; font-family: 'Segoe UI', sans-serif; }}
-            QComboBox, QSpinBox {{
-                background-color: {t['panel']}; border: 1px solid {t['line']};
-                border-radius: 4px; padding: 4px 8px; color: {t['head']};
-            }}
-            QPushButton {{
-                background: transparent; border: 1px solid {t['line']}; border-radius: 4px;
-                padding: 6px 14px; color: {t['text']};
-            }}
-            QPushButton:hover {{ background-color: {t['hover']}; }}
-            #btn_primario {{ background-color: {t['gold']}; border: none; color: {t['on']}; font-weight: 600; }}
-            #btn_peligro {{ border-color: {t['red']}; color: {t['red']}; }}
-        """)
+        self.setStyleSheet(obtener_estilo_dialogos(tema))
 
     def _on_eliminar(self):
         self.eliminar_solicitado = True
@@ -455,9 +427,9 @@ class NodoPersonajeItem(QGraphicsItem):
 
         # Fondo del círculo y borde de rol
         if self.seleccionado:
-            fondo_nodo = QColor("#EFE6D5") if self.paleta.get("id") == "pergamino" else QColor(self.paleta["hover"])
+            fondo_nodo = QColor(self.paleta["hover"])
         else:
-            fondo_nodo = QColor("#FAF7F0") if self.paleta.get("id") == "pergamino" else QColor(self.paleta["panel"])
+            fondo_nodo = QColor(self.paleta.get("paper", self.paleta["panel"]))
         painter.setBrush(fondo_nodo)
         painter.setPen(QPen(color_rol, 2.2))
         painter.drawEllipse(circ_rect)

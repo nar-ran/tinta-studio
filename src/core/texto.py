@@ -35,3 +35,20 @@ def contar_palabras(texto: str) -> int:
             if _RE_PALABRA_REAL.search(token):
                 total += 1
     return total
+
+
+def a_romano(num: int) -> str:
+    """Convierte un entero positivo a numeración romana."""
+    if num <= 0:
+        return str(num)
+    valores = [
+        (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+        (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+        (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+    ]
+    res = ""
+    for val, sim in valores:
+        while num >= val:
+            res += sim
+            num -= val
+    return res

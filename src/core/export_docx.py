@@ -77,8 +77,6 @@ class _SegmentoHTMLParser(HTMLParser):
 
         if t in ("p", "div", "h1", "h2", "h3", "blockquote"):
             self._alineacion_actual = self._extraer_alineacion(attrs_dict)
-            if t in ("h1", "h2") and self._alineacion_actual == "left":
-                self._alineacion_actual = "left"
 
         if t == "br":
             self.parrafos.append(ParrafoExtraido(self._alineacion_actual, self._segmentos_actuales))

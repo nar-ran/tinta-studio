@@ -50,7 +50,7 @@ def test_2_2_numeracion_dinamica_prologo_y_reordenamiento(qtbot, tmp_path):
     assert sidebar.obtener_etiqueta_capitulo(3) == "Epílogo"
 
     # Al cambiar el segundo capítulo a prólogo, el tercero pasa a ser Cap. I
-    sidebar._cambiar_tipo_item(sidebar.lista_capitulos.item(1), "prologo")
+    sidebar._cambiar_tipo_fila(1, "prologo")
     assert sidebar.obtener_etiqueta_capitulo(1) == "Prólogo"
     assert sidebar.obtener_etiqueta_capitulo(2) == "Cap. I"
 

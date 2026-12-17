@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Signal, Qt, QSize, QSignalBlocker
 from PySide6.QtGui import QCursor, QAction
 from src.core.icon_manager import obtener_icono
-from src.core.theme_manager import obtener_paleta
+from src.core.theme_manager import obtener_paleta, ThemeManager
 
 
 class TopBar(QFrame):
@@ -57,6 +57,16 @@ class TopBar(QFrame):
 
         layout.addWidget(self.fila_superior)
         layout.addWidget(self.fila_herramientas)
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def mostrar_herramientas(self, visible: bool) -> None:
+        self.fila_herramientas.setVisible(visible)
+
+    def _al_cambiar_tema(self, paleta: dict) -> None:
+        self.tema = paleta.get("id", self.tema)
+        self.paleta = dict(paleta)
+        self.set_modo_zen(self.btn_zen.isChecked())
+        self._cambiar_modo("manuscrito" if self.btn_modo_manuscrito.isChecked() else "personajes")
 
     def _crear_fila_superior(self) -> QFrame:
         frame = QFrame()

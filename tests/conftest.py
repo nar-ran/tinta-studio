@@ -15,7 +15,7 @@ def aislar_home_usuario(tmp_path, monkeypatch):
     import src.core.history_manager as hm
     monkeypatch.setattr(hm, "RUTA_HISTORIAL", home_falso / ".tinta_studio" / "recientes.json")
 
-    import src.ui.dialogs.page_setup_dialog as psd
-    monkeypatch.setattr(psd, "RUTA_FORMATOS_USUARIO", home_falso / ".tinta_studio" / "formatos_pagina.json")
+    import src.core.pagina as pg
+    monkeypatch.setattr(pg, "RUTA_FORMATOS_USUARIO", home_falso / ".tinta_studio" / "formatos_pagina.json")
 
     return home_falso

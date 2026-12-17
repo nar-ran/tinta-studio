@@ -7,20 +7,20 @@ import tempfile
 import uuid
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton,
-    QComboBox, QToolButton, QFileDialog, QMessageBox, QStackedWidget
+    QComboBox, QToolButton, QFileDialog, QMessageBox, QStackedWidget,
+    QApplication, QInputDialog
 )
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCursor, QTextDocument, QKeySequence, QAction
+from PySide6.QtGui import QTextDocument, QKeySequence, QAction
 
 from src.core.icon_manager import obtener_icono_app
-from src.core.theme_manager import obtener_estilo_ventana_principal
+from src.core.modelo import CursorManoFilter, ProyectoService
+from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager, TEMAS
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
 from src.core.texto import contar_palabras
 from src.database.connection import crear_nuevo_proyecto
-from src.database.repository import (
-    cargar_proyecto_bd, guardar_proyecto_bd, cargar_grafo_bd, guardar_grafo_bd,
-    cargar_recursos_bd, guardar_recurso_bd,
-)
+from src.database.db import abrir_conexion
+from src.database.repository import guardar_recurso_bd
 from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog
 from src.ui.widgets import (
     TopBar, SidebarManuscript, EditorCanvas, SidebarInspector, StatusBar, CharacterGraphView
@@ -33,16 +33,18 @@ class MainWindow(QMainWindow):
     def __init__(self, ruta_proyecto: str = None, tema: str = "pergamino", parent=None):
         super().__init__(parent)
         self.ruta_proyecto = ruta_proyecto
-        self.tema = tema
+        self.tema = tema or ThemeManager.instancia().tema_actual()
         self.meta_proyecto = 60000
         self.es_modo_zen = False
         self._cambios_pendientes = False
+        self._bloqueo_edicion_capitulo = False
         self.carpeta_respaldos = None
         self.carga_exitosa = True
         self._fuente_defecto = "Georgia"
         self._tamano_defecto = 13
         self._interlineado_defecto = 1.5
         self._recursos_proyecto: list[dict] = []
+        self.servicio_proyecto = ProyectoService(self)
 
         self._timer_autoguardado = QTimer(self)
         self._timer_autoguardado.setSingleShot(True)
@@ -58,15 +60,10 @@ class MainWindow(QMainWindow):
         self._conectar_senales()
         self._aplicar_tema()
 
-        for btn in self.findChildren(QPushButton):
-            btn.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-            btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        for tb in self.findChildren(QToolButton):
-            tb.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-            tb.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        for cb in self.findChildren(QComboBox):
-            cb.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-            cb.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self._filtro_cursor = CursorManoFilter(self)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self._filtro_cursor)
 
     def _configurar_titulo(self):
         if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
@@ -127,7 +124,9 @@ class MainWindow(QMainWindow):
         self.top_bar.respaldos_solicitado.connect(self._abrir_respaldos)
         self.top_bar.exportar_manuscrito.connect(self._abrir_exportar)
         self.top_bar.configuracion_pagina_solicitada.connect(self._abrir_configuracion_pagina)
+        self.top_bar.abrir_temas.connect(self._abrir_selector_temas)
         self.top_bar.acerca_de_solicitado.connect(self._mostrar_acerca_de)
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
         self._registrar_atajos_centrales()
 
@@ -207,53 +206,25 @@ class MainWindow(QMainWindow):
             return
 
         try:
-            docs, configs = cargar_proyecto_bd(self.ruta_proyecto)
-            self._recursos_proyecto = cargar_recursos_bd(self.ruta_proyecto)
+            proyecto = self.servicio_proyecto.cargar(self.ruta_proyecto)
+            self._recursos_proyecto = proyecto.recursos
             self.editor_canvas.registrar_recursos(self._recursos_proyecto)
 
-            ultimo_id = configs.get("ultimo_capitulo_abierto")
-            self.carpeta_respaldos = configs.get("carpeta_respaldos") or None
-            self._fuente_defecto = configs.get("fuente", "Georgia") or "Georgia"
-            try:
-                self._tamano_defecto = int(configs.get("tamano_fuente", 13))
-            except ValueError:
-                self._tamano_defecto = 13
-            try:
-                self._interlineado_defecto = float(configs.get("interlineado", 1.5))
-            except ValueError:
-                self._interlineado_defecto = 1.5
+            ultimo_id = proyecto.ultimo_capitulo_abierto
+            self.carpeta_respaldos = proyecto.carpeta_respaldos
+            self._fuente_defecto = proyecto.fuente
+            self._tamano_defecto = proyecto.tamano_fuente
+            self._interlineado_defecto = proyecto.interlineado
             self._aplicar_tipografia_proyecto(self._fuente_defecto, self._tamano_defecto, self._interlineado_defecto)
+            self.editor_canvas.configurar_pagina(proyecto.pagina.a_dict())
 
-            cfg_pagina = {
-                "tamano": configs.get("pagina_tamano", "A4"),
-                "ancho_mm": int(configs.get("pagina_ancho_mm", 210)),
-                "alto_mm": int(configs.get("pagina_alto_mm", 297)),
-                "orientacion": configs.get("pagina_orientacion", "vertical"),
-                "margen_preset": configs.get("pagina_margen_preset", "Normal"),
-                "margen_sup_mm": int(configs.get("pagina_margen_sup_mm", 16)),
-                "margen_inf_mm": int(configs.get("pagina_margen_inf_mm", 16)),
-                "margen_izq_mm": int(configs.get("pagina_margen_izq_mm", 16)),
-                "margen_der_mm": int(configs.get("pagina_margen_der_mm", 16)),
-            }
-            self.editor_canvas.configurar_pagina(cfg_pagina)
-
-            if docs:
-                capitulos = []
+            if proyecto.capitulos:
                 idx_seleccionar = 0
-                for idx, doc in enumerate(docs):
-                    if ultimo_id and doc["id"] == ultimo_id:
+                for idx, cap_obj in enumerate(proyecto.capitulos):
+                    if ultimo_id and cap_obj.id == ultimo_id:
                         idx_seleccionar = idx
-                    doc_palabras = self._contar_palabras_contenido(doc["contenido"])
-                    capitulos.append({
-                        "id": doc["id"],
-                        "tipo": doc.get("tipo") or ("prologo" if str(doc["titulo"]).lower().startswith("prólogo") else "capitulo"),
-                        "titulo": doc["titulo"],
-                        "contenido": doc["contenido"],
-                        "notas": doc.get("notas", ""),
-                        "palabras": doc_palabras,
-                        "orden": doc["orden"]
-                    })
-                self.sidebar_izq.cargar_capitulos(capitulos, seleccionar_indice=idx_seleccionar)
+                    cap_obj.palabras = self._contar_palabras_contenido(cap_obj.contenido)
+                self.sidebar_izq.cargar_capitulos(proyecto.capitulos, seleccionar_indice=idx_seleccionar)
             else:
                 cap_inicial = [{
                     "id": str(uuid.uuid4()),
@@ -266,8 +237,8 @@ class MainWindow(QMainWindow):
                 }]
                 self.sidebar_izq.cargar_capitulos(cap_inicial, seleccionar_indice=0)
 
-            pjs, rels = cargar_grafo_bd(self.ruta_proyecto)
-        except Exception as e:
+            pjs, rels = proyecto.personajes, proyecto.relaciones
+        except (sqlite3.Error, OSError, ValueError) as e:
             logger.exception("Error al cargar el proyecto: %s", self.ruta_proyecto)
             QMessageBox.critical(self, "Error al abrir proyecto", f"No se pudo abrir el archivo de proyecto:\n{e}")
             self.carga_exitosa = False
@@ -290,6 +261,18 @@ class MainWindow(QMainWindow):
     def _aplicar_tema(self):
         self.setStyleSheet(obtener_estilo_ventana_principal(self.tema))
 
+    def _al_cambiar_tema(self, paleta: dict):
+        self.tema = paleta.get("id", self.tema)
+        self._aplicar_tema()
+
+    def _abrir_selector_temas(self):
+        claves = list(TEMAS.keys())
+        nombres = [TEMAS[k]["nombre"] for k in claves]
+        idx_actual = claves.index(self.tema) if self.tema in claves else 0
+        elegido, ok = QInputDialog.getItem(self, "Temas", "Selecciona un tema visual:", nombres, idx_actual, False)
+        if ok and elegido in nombres:
+            ThemeManager.instancia().establecer_tema(claves[nombres.index(elegido)])
+
     def _on_capitulo_seleccionado(self, cap: dict):
         if not cap:
             return
@@ -310,10 +293,9 @@ class MainWindow(QMainWindow):
 
         self.sidebar_der.establecer_notas(cap.get("notas", ""))
         self._actualizar_estadisticas()
-        ed = self.editor_canvas.editor_texto
         self._on_paginacion_cambiada(
-            ed._pagina_actual_previa,
-            max(1, ed.document().pageCount())
+            self.editor_canvas.pagina_actual(),
+            self.editor_canvas.total_paginas(),
         )
 
     def _on_capitulos_actualizados(self, capitulos: list):
@@ -322,12 +304,11 @@ class MainWindow(QMainWindow):
             etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
             titulo = cap.get("titulo", "")
             encabezado = f"{etiqueta}: {titulo}".upper() if etiqueta else titulo.upper()
-            self.editor_canvas.lbl_titulo_capitulo.setText(encabezado)
+            self.editor_canvas.establecer_titulo_capitulo(encabezado)
         self._actualizar_estadisticas()
-        ed = self.editor_canvas.editor_texto
         self._on_paginacion_cambiada(
-            ed._pagina_actual_previa,
-            max(1, ed.document().pageCount())
+            self.editor_canvas.pagina_actual(),
+            self.editor_canvas.total_paginas(),
         )
         self._marcar_sin_guardar()
 
@@ -454,9 +435,11 @@ class MainWindow(QMainWindow):
         ultimo_id = cap_actual.get("id") if cap_actual else None
         cfg_p = self.editor_canvas.config_pagina
 
-        guardar_proyecto_bd(
+        self.servicio_proyecto.guardar(
             ruta_bd=ruta_bd,
             capitulos=capitulos,
+            personajes=self.vista_personajes.grafo.obtener_todos_los_personajes(),
+            relaciones=self.vista_personajes.grafo.obtener_todas_las_relaciones(),
             ultimo_capitulo_id=ultimo_id,
             configs_extra={
                 "fuente": self._fuente_defecto,
@@ -472,16 +455,7 @@ class MainWindow(QMainWindow):
                 "pagina_margen_izq_mm": str(cfg_p["margen_izq_mm"]),
                 "pagina_margen_der_mm": str(cfg_p["margen_der_mm"]),
                 **({"carpeta_respaldos": self.carpeta_respaldos} if self.carpeta_respaldos else {}),
-            }
-        )
-
-        for rec_id, (nombre, mime, datos) in self.editor_canvas._recursos_cache.items():
-            guardar_recurso_bd(ruta_bd, rec_id, nombre, mime, datos)
-
-        guardar_grafo_bd(
-            ruta_bd=ruta_bd,
-            personajes=self.vista_personajes.grafo.obtener_todos_los_personajes(),
-            relaciones=self.vista_personajes.grafo.obtener_todas_las_relaciones(),
+            },
         )
 
     def _registrar_en_historial(self) -> None:
@@ -518,14 +492,14 @@ class MainWindow(QMainWindow):
         if modo == "personajes":
             self.vista_personajes.actualizar_capitulos_info(self.sidebar_izq.obtener_todos_los_capitulos())
             self.stack_vistas.setCurrentWidget(self.vista_personajes)
-            self.top_bar.fila_herramientas.hide()
+            self.top_bar.mostrar_herramientas(False)
             self.barra_estado.hide()
             self.vista_personajes.refrescar_grafo()
         else:
             self.stack_vistas.setCurrentWidget(self.cuerpo)
             self.barra_estado.show()
             if not self.es_modo_zen:
-                self.top_bar.fila_herramientas.show()
+                self.top_bar.mostrar_herramientas(True)
 
     def _on_paginacion_cambiada(self, pag_actual: int, total_paginas: int):
         self.barra_estado.actualizar_paginacion(
@@ -590,8 +564,8 @@ class MainWindow(QMainWindow):
             cfg = dlg.obtener_configuracion()
             self.editor_canvas.configurar_pagina(cfg)
             self._on_paginacion_cambiada(
-                self.editor_canvas.editor_texto._pagina_actual_previa,
-                max(1, self.editor_canvas.editor_texto.document().pageCount())
+                self.editor_canvas.pagina_actual(),
+                self.editor_canvas.total_paginas(),
             )
             self._marcar_sin_guardar()
 
@@ -634,15 +608,14 @@ class MainWindow(QMainWindow):
         return contar_palabras(texto)
 
     def _on_conteo_palabras(self, palabras: int):
-        if getattr(self, "_bloqueo_edicion_capitulo", False):
+        if self._bloqueo_edicion_capitulo:
             return
         self._sincronizar_contenido_editor()
         self.sidebar_izq.actualizar_palabras_capitulo_actual(palabras)
         self._actualizar_estadisticas()
-        ed = self.editor_canvas.editor_texto
         self._on_paginacion_cambiada(
-            ed._pagina_actual_previa,
-            max(1, ed.document().pageCount())
+            self.editor_canvas.pagina_actual(),
+            self.editor_canvas.total_paginas(),
         )
         self._marcar_sin_guardar()
 
@@ -683,31 +656,3 @@ class MainWindow(QMainWindow):
             event.accept()
             return
         super().keyPressEvent(event)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        import sys
-        if sys.platform == "win32":
-            try:
-                import ctypes
-                from src.core.icon_manager import RUTA_ICONO_ICO
-                if RUTA_ICONO_ICO.exists():
-                    hwnd = int(self.winId())
-                    hicon_big = ctypes.windll.user32.LoadImageW(None, str(RUTA_ICONO_ICO), 1, 32, 32, 0x0010)
-                    hicon_small = ctypes.windll.user32.LoadImageW(None, str(RUTA_ICONO_ICO), 1, 16, 16, 0x0010)
-                    if hicon_big:
-                        ctypes.windll.user32.SendMessageW(hwnd, 0x0080, 1, hicon_big)
-                    if hicon_small:
-                        ctypes.windll.user32.SendMessageW(hwnd, 0x0080, 0, hicon_small)
-            except Exception:
-                pass
-
-
-if __name__ == "__main__":
-    import sys
-    from PySide6.QtWidgets import QApplication
-
-    app = QApplication(sys.argv)
-    ventana = MainWindow()
-    ventana.show()
-    sys.exit(app.exec())

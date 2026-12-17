@@ -1,10 +1,10 @@
 import logging
-import os
+import sqlite3
 from pathlib import Path
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QMessageBox, QWidget, QHBoxLayout,
     QVBoxLayout, QLabel, QPushButton, QProgressBar, QListWidgetItem,
-    QFrame, QSizePolicy, QLineEdit
+    QFrame, QSizePolicy, QLineEdit, QApplication
 )
 from PySide6.QtCore import Signal, Qt, QSize, QStandardPaths
 from PySide6.QtGui import QCursor
@@ -12,6 +12,7 @@ from PySide6.QtGui import QCursor
 from src.ui.ui_launcher_dialog import Ui_LauncherDialog
 from src.database.connection import crear_nuevo_proyecto
 from src.database.repository import validar_archivo_tinta
+from src.core.modelo import CursorManoFilter
 from src.core.texto import nombre_archivo_seguro
 from src.core.theme_manager import (
     obtener_estilo_lanzador, obtener_estilo_tarjeta, obtener_paleta, TEMAS
@@ -166,9 +167,10 @@ class LauncherDialog(QDialog):
         self.crear_banner_aviso()
         self.aplicar_tema(self.tema)
 
-        for btn in self.findChildren(QPushButton):
-            btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.ui.combo_genero.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self._filtro_cursor = CursorManoFilter(self)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self._filtro_cursor)
 
         self.generos_con_metas = {
             "Novela fantástica (meta: 80.000)": 80000,
@@ -387,40 +389,3 @@ class LauncherDialog(QDialog):
         self.ruta_proyecto = str(ruta_archivo)
         self.proyecto_seleccionado.emit(str(ruta_archivo))
         self.accept()
-
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        import sys
-        if sys.platform == "win32":
-            try:
-                import ctypes
-                from src.core.icon_manager import RUTA_ICONO_ICO
-                if RUTA_ICONO_ICO.exists():
-                    hwnd = int(self.winId())
-                    hicon_big = ctypes.windll.user32.LoadImageW(None, str(RUTA_ICONO_ICO), 1, 32, 32, 0x0010)
-                    hicon_small = ctypes.windll.user32.LoadImageW(None, str(RUTA_ICONO_ICO), 1, 16, 16, 0x0010)
-                    if hicon_big:
-                        ctypes.windll.user32.SendMessageW(hwnd, 0x0080, 1, hicon_big)
-                    if hicon_small:
-                        ctypes.windll.user32.SendMessageW(hwnd, 0x0080, 0, hicon_small)
-            except Exception:
-                pass
-
-
-if __name__ == "__main__":
-    import sys
-    import ctypes
-    from PySide6.QtWidgets import QApplication
-
-    if sys.platform == "win32":
-        try:
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("tinta.studio.desktop.1.0")
-        except Exception:
-            pass
-
-    app = QApplication(sys.argv)
-    app.setWindowIcon(obtener_icono_app())
-    dialogo = LauncherDialog()
-    dialogo.show()
-    sys.exit(app.exec())

@@ -4,9 +4,20 @@ Centraliza las paletas de color y estilos de la aplicación
 """
 
 from pathlib import Path
-from typing import Dict, Any
+from typing import Dict, Any, Optional
+from PySide6.QtCore import QObject, QSettings, Signal
+from PySide6.QtGui import QFontDatabase
 
 RUTA_CHEVRON = (Path(__file__).resolve().parent.parent.parent / "assets" / "icons" / "chevron-down.svg").as_posix()
+
+
+def fuente_interfaz() -> str:
+    """Devuelve la fuente de interfaz del sistema operativo."""
+    try:
+        fam = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
+        return fam or "sans-serif"
+    except RuntimeError:
+        return "sans-serif"
 
 TEMAS: Dict[str, Dict[str, Any]] = {
     "tinta": {
@@ -95,27 +106,54 @@ TEMAS: Dict[str, Dict[str, Any]] = {
     }
 }
 
-PAPELES = {
-    "marfil": "#FDFBF7",
-    "blanco": "#FFFFFF",
-    "sepia": "#F4ECD8"
-}
-
-
 def obtener_paleta(nombre_tema: str = "pergamino") -> Dict[str, Any]:
-    """Retorna el diccionario de colores para el tema solicitado."""
-    return TEMAS.get(nombre_tema, TEMAS["pergamino"])
+    """Retorna una copia del diccionario de colores para el tema solicitado."""
+    base = TEMAS.get(nombre_tema, TEMAS["pergamino"])
+    return dict(base)
+
+
+class ThemeManager(QObject):
+    """Gestor global de temas con persistencia en QSettings y notificación en caliente."""
+
+    tema_cambiado = Signal(dict)
+    _instancia: Optional["ThemeManager"] = None
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._settings = QSettings("Tinta Studio", "TintaStudio")
+        guardado = str(self._settings.value("tema", "pergamino"))
+        self._tema = guardado if guardado in TEMAS else "pergamino"
+
+    @classmethod
+    def instancia(cls) -> "ThemeManager":
+        if cls._instancia is None:
+            cls._instancia = cls()
+        return cls._instancia
+
+    def tema_actual(self) -> str:
+        return self._tema
+
+    def paleta_actual(self) -> Dict[str, Any]:
+        return obtener_paleta(self._tema)
+
+    def establecer_tema(self, nombre_tema: str) -> None:
+        if nombre_tema not in TEMAS:
+            return
+        self._tema = nombre_tema
+        self._settings.setValue("tema", nombre_tema)
+        self.tema_cambiado.emit(obtener_paleta(nombre_tema))
 
 
 def obtener_estilo_lanzador(nombre_tema: str = "pergamino") -> str:
     """Genera la hoja de estilos QSS para el LauncherDialog según el tema."""
     t = obtener_paleta(nombre_tema)
-    
+    ui_font = fuente_interfaz()
+
     return f"""
     QDialog {{
         background-color: {t['bg']};
         color: {t['text']};
-        font-family: 'Segoe UI', system-ui, sans-serif;
+        font-family: '{ui_font}', sans-serif;
     }}
 
     #frame_header {{
@@ -152,7 +190,6 @@ def obtener_estilo_lanzador(nombre_tema: str = "pergamino") -> str:
         font-weight: 600;
         letter-spacing: 1px;
         color: {t['muted']};
-        text-transform: uppercase;
     }}
 
     #label_titulo, #label_genero, #label_ruta {{
@@ -719,5 +756,48 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
         font-size: 11.5px;
         color: {t['green']};
         font-weight: 500;
+    }}
+    """
+
+
+def obtener_estilo_dialogos(nombre_tema: str = "pergamino") -> str:
+    """Hoja de estilos centralizada para los diálogos modales de la aplicación."""
+    t = obtener_paleta(nombre_tema)
+    ui_font = fuente_interfaz()
+    return f"""
+    QDialog {{
+        background-color: {t['bg']};
+        color: {t['text']};
+        font-family: '{ui_font}', sans-serif;
+    }}
+    QLineEdit, QComboBox, QSpinBox, QTextEdit {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        padding: 4px 8px;
+        color: {t['head']};
+    }}
+    QPushButton {{
+        background: transparent;
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        padding: 6px 14px;
+        color: {t['text']};
+    }}
+    QPushButton:hover {{
+        background-color: {t['hover']};
+    }}
+    #btn_primario {{
+        background-color: {t['gold']};
+        border: none;
+        color: {t['on']};
+        font-weight: 600;
+    }}
+    #btn_primario:hover {{
+        background-color: {t['gold_hover']};
+    }}
+    #btn_peligro {{
+        border-color: {t['red']};
+        color: {t['red']};
     }}
     """

@@ -12,9 +12,9 @@ from PySide6.QtGui import (
     QPainter, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor
 )
 
-from src.core.theme_manager import obtener_paleta
+from src.core.theme_manager import obtener_paleta, ThemeManager, fuente_interfaz
 from src.core.texto import contar_palabras
-from src.ui.dialogs.page_setup_dialog import FORMATOS_BASE, MARGENES_BASE, mm_a_px
+from src.core.pagina import FORMATOS_BASE, MARGENES_BASE, mm_a_px
 from src.ui.widgets.search_overlay import SearchOverlay
 
 PROP_CITA = QTextFormat.Property.UserProperty + 1
@@ -166,7 +166,6 @@ class PaginatedTextEdit(QTextEdit):
 
 
 class EditorCanvas(QFrame):
-    texto_cambiado = Signal(str)
     conteo_palabras_actualizado = Signal(int)
     formato_actual_cambiado = Signal(dict)
     paginacion_cambiada = Signal(int, int)
@@ -263,6 +262,7 @@ class EditorCanvas(QFrame):
         self.search_overlay.cerrar_solicitado.connect(self.cerrar_busqueda)
 
         self.configurar_pagina(self.config_pagina)
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -344,15 +344,22 @@ class EditorCanvas(QFrame):
 
     def _resaltar_coincidencias(self):
         selecciones = []
+        paleta = obtener_paleta(self.tema)
+        c_gold = QColor(paleta["gold"])
+        c_on = QColor(paleta["on"])
         for idx, cur in enumerate(self._coincidencias_busqueda):
             extra = QTextEdit.ExtraSelection()
             extra.cursor = cur
             fmt = QTextCharFormat()
             if idx == self._indice_busqueda:
-                fmt.setBackground(QColor(229, 192, 123, 215))
-                fmt.setForeground(QColor(31, 27, 23))
+                bg = QColor(c_gold)
+                bg.setAlpha(215)
+                fmt.setBackground(bg)
+                fmt.setForeground(c_on)
             else:
-                fmt.setBackground(QColor(229, 192, 123, 95))
+                bg = QColor(c_gold)
+                bg.setAlpha(95)
+                fmt.setBackground(bg)
             extra.format = fmt
             selecciones.append(extra)
         self.editor_texto.setExtraSelections(selecciones)
@@ -452,7 +459,6 @@ class EditorCanvas(QFrame):
     def _on_texto_cambiado(self):
         texto = self.editor_texto.toPlainText()
         palabras = contar_palabras(texto)
-        self.texto_cambiado.emit(texto)
         self.conteo_palabras_actualizado.emit(palabras)
 
     def _on_posicion_cursor_cambiada(self):
@@ -772,6 +778,15 @@ class EditorCanvas(QFrame):
         if self.search_overlay.isVisible():
             self._actualizar_busqueda()
 
-    def cargar_documento(self, titulo: str, contenido: str):
+    def establecer_titulo_capitulo(self, titulo: str) -> None:
         self.lbl_titulo_capitulo.setText(titulo)
-        self.establecer_contenido(contenido)
+
+    def pagina_actual(self) -> int:
+        return self.editor_texto._pagina_actual_previa
+
+    def total_paginas(self) -> int:
+        return max(1, self.editor_texto.document().pageCount())
+
+    def _al_cambiar_tema(self, paleta: dict) -> None:
+        self.tema = paleta.get("id", self.tema)
+        self.editor_texto.actualizar_tema(self.tema)

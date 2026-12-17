@@ -1,31 +1,134 @@
 import uuid
+from typing import List
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QListWidget, QListWidgetItem, QStyledItemDelegate, QStyle,
+    QListView, QStyledItemDelegate, QStyle,
     QAbstractItemView, QMenu, QInputDialog, QMessageBox
 )
-from PySide6.QtCore import Signal, Qt, QSize, QRect, QRectF
+from PySide6.QtCore import (
+    Signal, Qt, QSize, QRect, QRectF, QAbstractListModel,
+    QModelIndex, QMimeData, QByteArray
+)
 from PySide6.QtGui import (
-    QPainter, QColor, QFont, QFontMetrics, QCursor, QKeySequence, QShortcut, QAction
+    QPainter, QColor, QFont, QFontMetrics, QCursor, QKeySequence, QShortcut
 )
 
-from src.core.theme_manager import obtener_paleta
+from src.core.modelo import Capitulo
+from src.core.texto import a_romano
+from src.core.theme_manager import obtener_paleta, fuente_interfaz, ThemeManager
 from src.core.icon_manager import obtener_icono
 
 
-def a_romano(n: int) -> str:
-    if n <= 0:
-        return ""
-    val = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
-    syb = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
-    res = ""
-    i = 0
-    while n > 0:
-        for _ in range(n // val[i]):
-            res += syb[i]
-            n -= val[i]
-        i += 1
-    return res
+class CapituloListModel(QAbstractListModel):
+    """Modelo Qt sobre la lista de Capitulo para QListView con soporte de reordenamiento."""
+
+    MIME_TIPO = "application/x-tinta-capitulo-row"
+
+    def __init__(self, capitulos: List[Capitulo] | None = None, parent=None):
+        super().__init__(parent)
+        self._capitulos: List[Capitulo] = list(capitulos or [])
+
+    def rowCount(self, parent=QModelIndex()) -> int:
+        if parent.isValid():
+            return 0
+        return len(self._capitulos)
+
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
+        if not index.isValid() or not (0 <= index.row() < len(self._capitulos)):
+            return None
+        cap = self._capitulos[index.row()]
+        if role == Qt.ItemDataRole.DisplayRole:
+            return cap.titulo
+        if role == Qt.ItemDataRole.UserRole:
+            return cap.a_dict()
+        return None
+
+    def capitulo_en(self, row: int) -> Capitulo | None:
+        if 0 <= row < len(self._capitulos):
+            return self._capitulos[row]
+        return None
+
+    def todos(self) -> List[Capitulo]:
+        for idx, cap in enumerate(self._capitulos):
+            cap.orden = idx
+        return self._capitulos
+
+    def establecer_capitulos(self, capitulos: List[Capitulo]):
+        self.beginResetModel()
+        self._capitulos = list(capitulos)
+        self.endResetModel()
+
+    def insertar_capitulo(self, row: int, cap: Capitulo):
+        row = max(0, min(row, len(self._capitulos)))
+        self.beginInsertRows(QModelIndex(), row, row)
+        self._capitulos.insert(row, cap)
+        self.endInsertRows()
+
+    def remover_capitulo(self, row: int) -> Capitulo | None:
+        if not (0 <= row < len(self._capitulos)):
+            return None
+        self.beginRemoveRows(QModelIndex(), row, row)
+        cap = self._capitulos.pop(row)
+        self.endRemoveRows()
+        return cap
+
+    def notificar_cambio(self, row: int):
+        if 0 <= row < len(self._capitulos):
+            idx = self.index(row, 0)
+            self.dataChanged.emit(idx, idx)
+
+    def flags(self, index: QModelIndex) -> Qt.ItemFlag:
+        base = super().flags(index)
+        if index.isValid():
+            return base | Qt.ItemFlag.ItemIsDragEnabled
+        return base | Qt.ItemFlag.ItemIsDropEnabled
+
+    def supportedDropActions(self) -> Qt.DropAction:
+        return Qt.DropAction.MoveAction
+
+    def mimeTypes(self) -> List[str]:
+        return [self.MIME_TIPO]
+
+    def mimeData(self, indexes: List[QModelIndex]) -> QMimeData:
+        mime = QMimeData()
+        if indexes:
+            mime.setData(self.MIME_TIPO, QByteArray(str(indexes[0].row()).encode("utf-8")))
+        return mime
+
+    def dropMimeData(self, data: QMimeData, action: Qt.DropAction, row: int, column: int, parent: QModelIndex) -> bool:
+        if action != Qt.DropAction.MoveAction or not data.hasFormat(self.MIME_TIPO):
+            return False
+        try:
+            origen = int(bytes(data.data(self.MIME_TIPO)).decode("utf-8"))
+        except ValueError:
+            return False
+        if row == -1:
+            destino = parent.row() if parent.isValid() else len(self._capitulos)
+        else:
+            destino = row
+        if origen == destino or origen + 1 == destino:
+            return False
+        if not (0 <= origen < len(self._capitulos)):
+            return False
+
+        self.beginMoveRows(QModelIndex(), origen, origen, QModelIndex(), destino)
+        cap = self._capitulos.pop(origen)
+        if destino > origen:
+            destino -= 1
+        self._capitulos.insert(destino, cap)
+        self.endMoveRows()
+
+        for i, c in enumerate(self._capitulos):
+            if c.orden != i:
+                c.orden = i
+                c._sucio = True
+        return True
+
+
+class _CapituloListView(QListView):
+    def count(self) -> int:
+        m = self.model()
+        return m.rowCount() if m is not None else 0
 
 
 class ChapterDelegate(QStyledItemDelegate):
@@ -87,8 +190,9 @@ class ChapterDelegate(QStyledItemDelegate):
         icon_rect = QRect(card_rect.left() + 7, card_rect.top() + (card_rect.height() - 14) // 2, 14, 14)
         self.icon_drag.paint(painter, icon_rect)
 
+        ui_fam = fuente_interfaz()
         str_words = f"{words:,} pal.".replace(",", ".")
-        font_words = QFont("Segoe UI", 9)
+        font_words = QFont(ui_fam, 9)
         painter.setFont(font_words)
         fm_words = QFontMetrics(font_words)
         words_w = fm_words.horizontalAdvance(str_words)
@@ -100,7 +204,7 @@ class ChapterDelegate(QStyledItemDelegate):
         text_right = words_rect.left() - 6
         text_w = max(10, text_right - text_left)
 
-        font_num = QFont("Segoe UI", 8)
+        font_num = QFont(ui_fam, 8)
         font_num.setWeight(QFont.Weight.Medium)
         painter.setFont(font_num)
         painter.setPen(QColor(self.paleta["muted"]))
@@ -120,7 +224,6 @@ class ChapterDelegate(QStyledItemDelegate):
 class SidebarManuscript(QFrame):
     capitulo_seleccionado = Signal(dict)
     capitulos_actualizados = Signal(list)
-    nuevo_capitulo_solicitado = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -162,8 +265,10 @@ class SidebarManuscript(QFrame):
 
         layout.addWidget(header)
 
-        self.lista_capitulos = QListWidget()
+        self.modelo = CapituloListModel(parent=self)
+        self.lista_capitulos = _CapituloListView()
         self.lista_capitulos.setObjectName("lista_capitulos")
+        self.lista_capitulos.setModel(self.modelo)
         self.lista_capitulos.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.lista_capitulos.setMouseTracking(True)
         self.lista_capitulos.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -176,9 +281,9 @@ class SidebarManuscript(QFrame):
         self.delegate = ChapterDelegate(tema=self.tema, parent=self.lista_capitulos)
         self.lista_capitulos.setItemDelegate(self.delegate)
 
-        self.lista_capitulos.currentRowChanged.connect(self._on_fila_cambiada)
-        self.lista_capitulos.itemDoubleClicked.connect(lambda item: self.renombrar_capitulo_item(item))
-        self.lista_capitulos.model().rowsMoved.connect(self._on_filas_reordenadas)
+        self.lista_capitulos.selectionModel().currentRowChanged.connect(self._on_indice_cambiado)
+        self.lista_capitulos.doubleClicked.connect(lambda idx: self.renombrar_capitulo_fila(idx.row()))
+        self.modelo.rowsMoved.connect(self._on_filas_reordenadas)
 
         self.lista_capitulos.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.lista_capitulos.customContextMenuRequested.connect(self._mostrar_menu_contextual)
@@ -189,172 +294,158 @@ class SidebarManuscript(QFrame):
         QShortcut(QKeySequence("F2"), self, activated=self.renombrar_capitulo_seleccionado)
         QShortcut(QKeySequence.StandardKey.Delete, self, activated=self.eliminar_capitulo_seleccionado)
 
-        self._papelera: list = []
+        self._papelera: List[Capitulo] = []
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def _al_cambiar_tema(self, paleta: dict):
+        self.tema = paleta.get("id", self.tema)
+        self.paleta = dict(paleta)
+        self.btn_nuevo.setIcon(obtener_icono("ph.plus", color=self.paleta["blue"], tamano=12))
+        self.delegate.actualizar_tema(self.tema)
+        self.lista_capitulos.viewport().update()
+
+    def _fila_actual(self) -> int:
+        idx = self.lista_capitulos.currentIndex()
+        return idx.row() if idx.isValid() else -1
+
+    def _seleccionar_fila(self, row: int):
+        if 0 <= row < self.modelo.rowCount():
+            self.lista_capitulos.setCurrentIndex(self.modelo.index(row, 0))
 
     def cargar_capitulos(self, capitulos: list, seleccionar_indice: int = 0):
         self._bloquear_senal_seleccion = True
-        self.lista_capitulos.clear()
-        lista = capitulos or []
-
-        for cap in lista:
-            item = QListWidgetItem(self.lista_capitulos)
-            item.setData(Qt.ItemDataRole.UserRole, cap)
-
+        lista_objs = [
+            c if isinstance(c, Capitulo) else Capitulo.desde_dict(c)
+            for c in (capitulos or [])
+        ]
+        self.modelo.establecer_capitulos(lista_objs)
         self._bloquear_senal_seleccion = False
 
-        if self.lista_capitulos.count() > 0:
-            idx = max(0, min(seleccionar_indice, self.lista_capitulos.count() - 1))
-            self.lista_capitulos.setCurrentRow(idx)
+        if self.modelo.rowCount() > 0:
+            idx = max(0, min(seleccionar_indice, self.modelo.rowCount() - 1))
+            self._seleccionar_fila(idx)
 
     def obtener_capitulo_actual(self) -> dict:
-        item = self.lista_capitulos.currentItem()
-        if item:
-            return item.data(Qt.ItemDataRole.UserRole) or {}
-        return {}
+        cap = self.modelo.capitulo_en(self._fila_actual())
+        return cap.a_dict() if cap else {}
 
     def obtener_todos_los_capitulos(self) -> list:
-        capitulos = []
-        for i in range(self.lista_capitulos.count()):
-            item = self.lista_capitulos.item(i)
-            data = item.data(Qt.ItemDataRole.UserRole)
-            if data:
-                data["orden"] = i
-                capitulos.append(data)
-        return capitulos
+        return [c.a_dict() for c in self.modelo.todos()]
 
     def obtener_total_palabras(self) -> int:
-        total = 0
-        for i in range(self.lista_capitulos.count()):
-            item = self.lista_capitulos.item(i)
-            data = item.data(Qt.ItemDataRole.UserRole) or {}
-            total += data.get("palabras", 0)
-        return total
+        return sum(c.palabras for c in self.modelo._capitulos)
 
     def actualizar_palabras_capitulo_actual(self, palabras: int):
-        item = self.lista_capitulos.currentItem()
-        if not item:
-            return
-        data = item.data(Qt.ItemDataRole.UserRole) or {}
-        if data.get("palabras") != palabras:
-            data["palabras"] = palabras
-            item.setData(Qt.ItemDataRole.UserRole, data)
-            idx = self.lista_capitulos.row(item)
-            self.lista_capitulos.update(self.lista_capitulos.model().index(idx, 0))
+        row = self._fila_actual()
+        cap = self.modelo.capitulo_en(row)
+        if cap and cap.palabras != palabras:
+            cap.palabras = palabras
+            self.modelo.notificar_cambio(row)
 
     def obtener_etiqueta_capitulo(self, row: int) -> str:
-        if row < 0 or row >= self.lista_capitulos.count():
+        if row < 0 or row >= self.modelo.rowCount():
             return "Cap. I"
-        idx = self.lista_capitulos.model().index(row, 0)
-        return self.delegate._etiqueta_para_index(idx)
+        return self.delegate._etiqueta_para_index(self.modelo.index(row, 0))
 
     def obtener_etiqueta_actual(self) -> str:
-        return self.obtener_etiqueta_capitulo(self.lista_capitulos.currentRow())
+        return self.obtener_etiqueta_capitulo(self._fila_actual())
 
     def actualizar_notas_capitulo_actual(self, notas: str):
-        item = self.lista_capitulos.currentItem()
-        if not item:
-            return
-        data = item.data(Qt.ItemDataRole.UserRole) or {}
-        if data.get("notas") != notas:
-            data["notas"] = notas
-            data["_sucio"] = True
-            item.setData(Qt.ItemDataRole.UserRole, data)
+        row = self._fila_actual()
+        cap = self.modelo.capitulo_en(row)
+        if cap and cap.notas != notas:
+            cap.notas = notas
+            cap._sucio = True
 
     def actualizar_contenido_capitulo_actual(self, contenido: str):
-        item = self.lista_capitulos.currentItem()
-        if not item:
-            return
-        data = item.data(Qt.ItemDataRole.UserRole) or {}
-        if data.get("contenido") != contenido:
-            data["contenido"] = contenido
-            data["_sucio"] = True
-            item.setData(Qt.ItemDataRole.UserRole, data)
+        row = self._fila_actual()
+        cap = self.modelo.capitulo_en(row)
+        if cap and cap.contenido != contenido:
+            cap.contenido = contenido
+            cap._sucio = True
 
     def agregar_nuevo_capitulo(self):
-        count = self.lista_capitulos.count()
-        nuevo_cap = {
-            "id": str(uuid.uuid4()),
-            "tipo": "capitulo",
-            "titulo": "Nuevo capítulo",
-            "contenido": "",
-            "notas": "",
-            "palabras": 0,
-            "orden": count
-        }
-
-        item = QListWidgetItem(self.lista_capitulos)
-        item.setData(Qt.ItemDataRole.UserRole, nuevo_cap)
-        self.lista_capitulos.setCurrentItem(item)
+        count = self.modelo.rowCount()
+        nuevo_cap = Capitulo(
+            id=str(uuid.uuid4()),
+            tipo="capitulo",
+            titulo="Nuevo capítulo",
+            contenido="",
+            notas="",
+            palabras=0,
+            orden=count,
+            _sucio=True,
+        )
+        self.modelo.insertar_capitulo(count, nuevo_cap)
+        self._seleccionar_fila(count)
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
-    def renombrar_capitulo_item(self, item: QListWidgetItem):
-        if not item:
+    def renombrar_capitulo_fila(self, row: int):
+        cap = self.modelo.capitulo_en(row)
+        if not cap:
             return
-        data = item.data(Qt.ItemDataRole.UserRole) or {}
-        titulo_actual = data.get("titulo", "")
         nuevo_titulo, ok = QInputDialog.getText(
-            self, "Renombrar capítulo", "Título del capítulo:", text=titulo_actual
+            self, "Renombrar capítulo", "Título del capítulo:", text=cap.titulo
         )
         if ok and nuevo_titulo.strip():
-            data["titulo"] = nuevo_titulo.strip()
-            data["_sucio"] = True
-            item.setData(Qt.ItemDataRole.UserRole, data)
-            idx = self.lista_capitulos.row(item)
-            self.lista_capitulos.update(self.lista_capitulos.model().index(idx, 0))
-            if item == self.lista_capitulos.currentItem():
-                self.capitulo_seleccionado.emit(data)
+            cap.titulo = nuevo_titulo.strip()
+            cap._sucio = True
+            self.modelo.notificar_cambio(row)
+            if row == self._fila_actual():
+                self.capitulo_seleccionado.emit(cap.a_dict())
             self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
     def renombrar_capitulo_seleccionado(self):
-        self.renombrar_capitulo_item(self.lista_capitulos.currentItem())
+        self.renombrar_capitulo_fila(self._fila_actual())
 
     def duplicar_capitulo_seleccionado(self):
-        item = self.lista_capitulos.currentItem()
-        if not item:
+        row = self._fila_actual()
+        cap = self.modelo.capitulo_en(row)
+        if not cap:
             return
-        data = dict(item.data(Qt.ItemDataRole.UserRole) or {})
-        row = self.lista_capitulos.row(item)
-        data["id"] = str(uuid.uuid4())
-        data["titulo"] = f"{data.get('titulo', '')} (copia)"
-        
-        nuevo_item = QListWidgetItem()
-        nuevo_item.setData(Qt.ItemDataRole.UserRole, data)
-        self.lista_capitulos.insertItem(row + 1, nuevo_item)
-        self.lista_capitulos.setCurrentItem(nuevo_item)
+        copia = Capitulo(
+            id=str(uuid.uuid4()),
+            tipo=cap.tipo,
+            titulo=f"{cap.titulo} (copia)",
+            contenido=cap.contenido,
+            notas=cap.notas,
+            palabras=cap.palabras,
+            orden=row + 1,
+            _sucio=True,
+        )
+        self.modelo.insertar_capitulo(row + 1, copia)
+        self._seleccionar_fila(row + 1)
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
     def eliminar_capitulo_seleccionado(self):
-        item = self.lista_capitulos.currentItem()
-        if not item:
+        row = self._fila_actual()
+        cap = self.modelo.capitulo_en(row)
+        if not cap:
             return
-        if self.lista_capitulos.count() <= 1:
+        if self.modelo.rowCount() <= 1:
             QMessageBox.information(self, "Capítulos", "El manuscrito debe tener al menos un capítulo.")
             return
 
-        data = dict(item.data(Qt.ItemDataRole.UserRole) or {})
-        palabras = data.get("palabras", 0)
-        titulo = data.get("titulo", "este capítulo")
-
         detalle = (
-            f"¿Deseas enviar «{titulo}» a la papelera?\nTiene {palabras:,} palabras.".replace(",", ".")
-            if palabras > 0
-            else f"¿Deseas enviar «{titulo}» a la papelera?"
+            f"¿Deseas enviar «{cap.titulo}» a la papelera?\nTiene {cap.palabras:,} palabras.".replace(",", ".")
+            if cap.palabras > 0
+            else f"¿Deseas enviar «{cap.titulo}» a la papelera?"
         )
         res = QMessageBox.question(
             self,
             "Eliminar capítulo",
             detalle,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
+            QMessageBox.StandardButton.No,
         )
         if res != QMessageBox.StandardButton.Yes:
             return
 
-        self._papelera.append(data)
-        row = self.lista_capitulos.row(item)
-        self.lista_capitulos.takeItem(row)
-        nuevo_row = max(0, row - 1)
-        self.lista_capitulos.setCurrentRow(nuevo_row)
+        eliminado = self.modelo.remover_capitulo(row)
+        if eliminado:
+            self._papelera.append(eliminado)
+        nuevo_row = max(0, min(row, self.modelo.rowCount() - 1))
+        self._seleccionar_fila(nuevo_row)
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
     def abrir_papelera(self):
@@ -362,7 +453,7 @@ class SidebarManuscript(QFrame):
             QMessageBox.information(self, "Papelera", "La papelera está vacía.")
             return
         opciones = [
-            f"{c.get('titulo', 'Sin título')} ({c.get('palabras', 0)} pal.)"
+            f"{c.titulo} ({c.palabras} pal.)"
             for c in reversed(self._papelera)
         ]
         elegido, ok = QInputDialog.getItem(
@@ -372,53 +463,47 @@ class SidebarManuscript(QFrame):
             idx_rev = opciones.index(elegido)
             idx_real = len(self._papelera) - 1 - idx_rev
             cap = self._papelera.pop(idx_real)
-            item = QListWidgetItem(self.lista_capitulos)
-            item.setData(Qt.ItemDataRole.UserRole, cap)
-            self.lista_capitulos.setCurrentItem(item)
+            cap._sucio = True
+            pos = self.modelo.rowCount()
+            self.modelo.insertar_capitulo(pos, cap)
+            self._seleccionar_fila(pos)
             self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
-    def _on_fila_cambiada(self, row: int):
-        if self._bloquear_senal_seleccion or row < 0:
+    def _on_indice_cambiado(self, current: QModelIndex, _previous: QModelIndex):
+        if self._bloquear_senal_seleccion or not current.isValid():
             return
-        item = self.lista_capitulos.item(row)
-        if item:
-            data = item.data(Qt.ItemDataRole.UserRole) or {}
-            self.capitulo_seleccionado.emit(data)
+        cap = self.modelo.capitulo_en(current.row())
+        if cap:
+            self.capitulo_seleccionado.emit(cap.a_dict())
 
-    def _cambiar_tipo_item(self, item: QListWidgetItem, tipo: str):
-        if not item:
+    def _cambiar_tipo_fila(self, row: int, tipo: str):
+        cap = self.modelo.capitulo_en(row)
+        if not cap:
             return
-        data = dict(item.data(Qt.ItemDataRole.UserRole) or {})
-        data["tipo"] = tipo
-        data["_sucio"] = True
-        item.setData(Qt.ItemDataRole.UserRole, data)
+        cap.tipo = tipo
+        cap._sucio = True
+        self.modelo.notificar_cambio(row)
         self.lista_capitulos.viewport().update()
-        if item == self.lista_capitulos.currentItem():
-            self.capitulo_seleccionado.emit(data)
+        if row == self._fila_actual():
+            self.capitulo_seleccionado.emit(cap.a_dict())
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
     def _on_filas_reordenadas(self, *args):
-        for i in range(self.lista_capitulos.count()):
-            it = self.lista_capitulos.item(i)
-            d = dict(it.data(Qt.ItemDataRole.UserRole) or {})
-            if d.get("orden") != i:
-                d["orden"] = i
-                d["_sucio"] = True
-                it.setData(Qt.ItemDataRole.UserRole, d)
         self.lista_capitulos.viewport().update()
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
     def _mostrar_menu_contextual(self, pos):
-        item = self.lista_capitulos.itemAt(pos)
+        idx = self.lista_capitulos.indexAt(pos)
+        row = idx.row() if idx.isValid() else -1
         menu = QMenu(self)
 
         accion_nuevo = menu.addAction("Nuevo capítulo (Ctrl+N)")
         accion_nuevo.triggered.connect(self.agregar_nuevo_capitulo)
 
-        if item:
+        if row >= 0:
             menu.addSeparator()
             accion_renombrar = menu.addAction("Renombrar capítulo (F2)")
-            accion_renombrar.triggered.connect(lambda: self.renombrar_capitulo_item(item))
+            accion_renombrar.triggered.connect(lambda: self.renombrar_capitulo_fila(row))
 
             accion_duplicar = menu.addAction("Duplicar capítulo")
             accion_duplicar.triggered.connect(self.duplicar_capitulo_seleccionado)
@@ -426,7 +511,7 @@ class SidebarManuscript(QFrame):
             menu_tipo = menu.addMenu("Tipo de sección")
             for etiqueta, tipo_val in [("Prólogo", "prologo"), ("Capítulo", "capitulo"), ("Epílogo", "epilogo")]:
                 act_tipo = menu_tipo.addAction(f"Marcar como {etiqueta.lower()}")
-                act_tipo.triggered.connect(lambda _=False, it=item, tv=tipo_val: self._cambiar_tipo_item(it, tv))
+                act_tipo.triggered.connect(lambda _=False, r=row, tv=tipo_val: self._cambiar_tipo_fila(r, tv))
 
             menu.addSeparator()
             accion_eliminar = menu.addAction("Eliminar capítulo")

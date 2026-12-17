@@ -46,7 +46,7 @@ def obtener_icono(nombre: str, color: str = None, tamano: int = 20) -> QIcon:
     
     try:
         return qta.icon(id_libreria, **opciones)
-    except Exception:
+    except (KeyError, ValueError, RuntimeError):
         return qta.icon("fa6s.circle-question", **opciones)
 
 

@@ -7,6 +7,8 @@ import sys
 from PySide6.QtWidgets import QApplication, QDialog
 
 from src.core.icon_manager import obtener_icono_app
+from src.core.modelo import CursorManoFilter
+from src.core.theme_manager import ThemeManager
 from src.ui.launcher_dialog import LauncherDialog
 from src.ui.main_window import MainWindow
 
@@ -44,14 +46,17 @@ def main():
 
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("tinta.studio.desktop.1.0")
-    except Exception:
+    except (AttributeError, OSError):
         pass
 
     app = QApplication(sys.argv)
     app.setWindowIcon(obtener_icono_app())
+    filtro_cursor = CursorManoFilter(app)
+    app.installEventFilter(filtro_cursor)
+    tema_inicial = ThemeManager.instancia().tema_actual()
 
     while True:
-        lanzador = LauncherDialog()
+        lanzador = LauncherDialog(tema=tema_inicial)
         if lanzador.exec() != QDialog.Accepted:
             sys.exit(0)
 
