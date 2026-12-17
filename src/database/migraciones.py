@@ -9,7 +9,7 @@ import uuid
 logger = logging.getLogger(__name__)
 
 APP_ID = 1414090324  # 'TINT'
-VERSION_ACTUAL = 6
+VERSION_ACTUAL = 7
 
 
 def _columnas_tabla(conn: sqlite3.Connection, tabla: str) -> set[str]:
@@ -203,6 +203,19 @@ def _mig_6_application_id(conn: sqlite3.Connection) -> None:
     conn.execute(f"PRAGMA application_id = {APP_ID};")
 
 
+def _mig_7_tabla_diario(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS diario(
+            fecha TEXT PRIMARY KEY,
+            palabras_inicio INTEGER DEFAULT 0,
+            palabras_fin INTEGER DEFAULT 0,
+            franja_horaria TEXT DEFAULT ''
+        );
+        """
+    )
+
+
 MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _mig_1_esquema_base),
     (2, _mig_2_notas_papelera_recursos),
@@ -210,6 +223,7 @@ MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (4, _mig_4_relaciones_multiples),
     (5, _mig_5_ids_capitulo_en_grafo),
     (6, _mig_6_application_id),
+    (7, _mig_7_tabla_diario),
 ]
 
 

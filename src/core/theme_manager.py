@@ -106,6 +106,17 @@ TEMAS: Dict[str, Dict[str, Any]] = {
     }
 }
 
+PAPELES_COLORES: Dict[str, str] = {
+    "marfil": "#FDFBF7",
+    "blanco": "#FFFFFF",
+    "sepia": "#F4ECD8",
+}
+
+
+def obtener_color_papel(nombre_papel: str = "marfil") -> str:
+    return PAPELES_COLORES.get(nombre_papel, PAPELES_COLORES["marfil"])
+
+
 def obtener_paleta(nombre_tema: str = "pergamino") -> Dict[str, Any]:
     """Retorna una copia del diccionario de colores para el tema solicitado."""
     base = TEMAS.get(nombre_tema, TEMAS["pergamino"])
@@ -113,7 +124,7 @@ def obtener_paleta(nombre_tema: str = "pergamino") -> Dict[str, Any]:
 
 
 class ThemeManager(QObject):
-    """Gestor global de temas con persistencia en QSettings y notificación en caliente."""
+    """Gestor global de temas y papel con persistencia en QSettings y notificación en caliente."""
 
     tema_cambiado = Signal(dict)
     _instancia: Optional["ThemeManager"] = None
@@ -123,6 +134,10 @@ class ThemeManager(QObject):
         self._settings = QSettings("Tinta Studio", "TintaStudio")
         guardado = str(self._settings.value("tema", "pergamino"))
         self._tema = guardado if guardado in TEMAS else "pergamino"
+        papel_guardado = str(self._settings.value("papel", "marfil"))
+        self._papel = papel_guardado if papel_guardado in PAPELES_COLORES else "marfil"
+        self._qss_extra_path = str(self._settings.value("qss_personalizado", ""))
+        self._idioma = str(self._settings.value("idioma_ui", "es"))
 
     @classmethod
     def instancia(cls) -> "ThemeManager":
@@ -133,15 +148,45 @@ class ThemeManager(QObject):
     def tema_actual(self) -> str:
         return self._tema
 
+    def papel_actual(self) -> str:
+        return self._papel
+
+    def idioma_actual(self) -> str:
+        return self._idioma
+
+    def qss_personalizado_path(self) -> str:
+        return self._qss_extra_path
+
     def paleta_actual(self) -> Dict[str, Any]:
         return obtener_paleta(self._tema)
+
+    def _emitir_cambio(self) -> None:
+        paleta = obtener_paleta(self._tema)
+        paleta["paper"] = obtener_color_papel(self._papel)
+        self.tema_cambiado.emit(paleta)
 
     def establecer_tema(self, nombre_tema: str) -> None:
         if nombre_tema not in TEMAS:
             return
         self._tema = nombre_tema
         self._settings.setValue("tema", nombre_tema)
-        self.tema_cambiado.emit(obtener_paleta(nombre_tema))
+        self._emitir_cambio()
+
+    def establecer_papel(self, nombre_papel: str) -> None:
+        if nombre_papel not in PAPELES_COLORES:
+            return
+        self._papel = nombre_papel
+        self._settings.setValue("papel", nombre_papel)
+        self._emitir_cambio()
+
+    def establecer_qss_personalizado(self, ruta: str) -> None:
+        self._qss_extra_path = ruta or ""
+        self._settings.setValue("qss_personalizado", self._qss_extra_path)
+        self._emitir_cambio()
+
+    def establecer_idioma(self, idioma: str) -> None:
+        self._idioma = idioma if idioma in ("es", "en") else "es"
+        self._settings.setValue("idioma_ui", self._idioma)
 
 
 def obtener_estilo_lanzador(nombre_tema: str = "pergamino") -> str:
@@ -380,15 +425,18 @@ def obtener_estilo_tarjeta(nombre_tema: str = "pergamino") -> Dict[str, str]:
     }
 
 
-def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
+def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_papel: Optional[str] = None) -> str:
     t = obtener_paleta(nombre_tema)
-    paper = "#FAF7F0" if nombre_tema == "pergamino" else t["panel"]
+    papel_key = nombre_papel or ThemeManager.instancia().papel_actual()
+    paper = obtener_color_papel(papel_key)
+    ink = t.get("ink", "#2C2825")
+    ui_font = fuente_interfaz()
     tab_active_bg = t["hover"]
-    return f"""
+    qss = f"""
     QMainWindow {{
         background-color: {t['bg']};
         color: {t['text']};
-        font-family: 'Segoe UI', system-ui, sans-serif;
+        font-family: '{ui_font}', sans-serif;
     }}
 
     #top_bar {{
@@ -399,6 +447,26 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
     #top_bar_fila_superior {{
         background-color: {t['panel']};
         border-bottom: 1px solid {t['line']};
+    }}
+
+    #top_bar_fila_superior QToolButton,
+    #top_bar_menu_bar {{
+        background-color: transparent;
+        border: none;
+        font-size: 13px;
+        color: {t['head']};
+    }}
+
+    #top_bar_menu_bar::item {{
+        background-color: transparent;
+        border-radius: 4px;
+        padding: 4px 8px;
+        color: {t['head']};
+    }}
+
+    #top_bar_menu_bar::item:selected,
+    #top_bar_menu_bar::item:pressed {{
+        background-color: {t['hover']};
     }}
 
     #top_bar_fila_superior QToolButton {{
@@ -665,14 +733,14 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
     #editor_titulo_capitulo {{
         font-family: 'Georgia', serif;
         font-size: 20px;
-        color: {t['head']};
+        color: {ink};
         letter-spacing: 1px;
     }}
 
     #editor_texto {{
         background-color: transparent;
         border: none;
-        color: {t['text']};
+        color: {ink};
     }}
 
     #sidebar_inspector {{
@@ -758,6 +826,15 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
         font-weight: 500;
     }}
     """
+    qss_extra = ThemeManager.instancia().qss_personalizado_path()
+    if qss_extra:
+        p_extra = Path(qss_extra)
+        if p_extra.exists() and p_extra.is_file():
+            try:
+                qss += "\n" + p_extra.read_text(encoding="utf-8")
+            except OSError:
+                pass
+    return qss
 
 
 def obtener_estilo_dialogos(nombre_tema: str = "pergamino") -> str:

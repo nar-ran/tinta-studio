@@ -1,7 +1,8 @@
 from pathlib import Path
+import sys
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
-    QComboBox, QMenu, QButtonGroup, QToolButton
+    QComboBox, QMenu, QMenuBar, QButtonGroup, QToolButton
 )
 from PySide6.QtCore import Signal, Qt, QSize, QSignalBlocker
 from PySide6.QtGui import QCursor, QAction
@@ -39,6 +40,7 @@ class TopBar(QFrame):
     respaldos_solicitado = Signal()
     herramientas_literarias = Signal()
     generador_nombres = Signal()
+    preferencias_solicitadas = Signal()
     acerca_de_solicitado = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
@@ -77,30 +79,26 @@ class TopBar(QFrame):
         layout.setContentsMargins(8, 0, 10, 0)
         layout.setSpacing(2)
 
-        self.btn_menu_archivo = self._crear_boton_menu("Archivo")
-        self._poblar_menu_archivo(self.btn_menu_archivo.menu())
-        self.btn_menu_editar = self._crear_boton_menu("Editar")
-        self._poblar_menu_editar(self.btn_menu_editar.menu())
-        self.btn_menu_ver = self._crear_boton_menu("Ver")
-        self._poblar_menu_ver(self.btn_menu_ver.menu())
-        self.btn_menu_insertar = self._crear_boton_menu("Insertar")
-        self._poblar_menu_insertar(self.btn_menu_insertar.menu())
-        self.btn_menu_formato = self._crear_boton_menu("Formato")
-        self._poblar_menu_formato(self.btn_menu_formato.menu())
+        self.menu_bar = QMenuBar()
+        self.menu_bar.setObjectName("top_bar_menu_bar")
+        self.menu_bar.setNativeMenuBar(sys.platform == "darwin")
 
-        self.btn_menu_herramientas = self._crear_boton_menu("Herramientas ▾", id_obj="btn_menu_herramientas")
-        self._poblar_menu_herramientas(self.btn_menu_herramientas.menu())
+        self.menu_archivo = self.menu_bar.addMenu("&Archivo")
+        self._poblar_menu_archivo(self.menu_archivo)
+        self.menu_editar = self.menu_bar.addMenu("&Editar")
+        self._poblar_menu_editar(self.menu_editar)
+        self.menu_ver = self.menu_bar.addMenu("&Ver")
+        self._poblar_menu_ver(self.menu_ver)
+        self.menu_insertar = self.menu_bar.addMenu("&Insertar")
+        self._poblar_menu_insertar(self.menu_insertar)
+        self.menu_formato = self.menu_bar.addMenu("&Formato")
+        self._poblar_menu_formato(self.menu_formato)
+        self.menu_herramientas = self.menu_bar.addMenu("&Herramientas")
+        self._poblar_menu_herramientas(self.menu_herramientas)
+        self.menu_ayuda = self.menu_bar.addMenu("A&yuda")
+        self._poblar_menu_ayuda(self.menu_ayuda)
 
-        self.btn_menu_ayuda = self._crear_boton_menu("Ayuda")
-        self._poblar_menu_ayuda(self.btn_menu_ayuda.menu())
-
-        layout.addWidget(self.btn_menu_archivo)
-        layout.addWidget(self.btn_menu_editar)
-        layout.addWidget(self.btn_menu_ver)
-        layout.addWidget(self.btn_menu_insertar)
-        layout.addWidget(self.btn_menu_formato)
-        layout.addWidget(self.btn_menu_herramientas)
-        layout.addWidget(self.btn_menu_ayuda)
+        layout.addWidget(self.menu_bar)
 
         layout.addSpacing(36)
 
@@ -274,9 +272,8 @@ class TopBar(QFrame):
         menu.addAction(act_al_jus)
 
     def _poblar_menu_herramientas(self, menu: QMenu):
-        act_ocr = QAction(obtener_icono("mdi6.line-scan", color=self.paleta["muted"], tamano=14), "Digitalizar cuaderno (OCR)…", self)
-        act_ocr.setEnabled(False)
-        act_ocr.setToolTip("Próximamente")
+        act_ocr = QAction(obtener_icono("mdi6.line-scan", color=self.paleta["text"], tamano=14), "Digitalizar cuaderno (OCR)…", self)
+        act_ocr.triggered.connect(self.digitalizar_ocr.emit)
         menu.addAction(act_ocr)
 
         act_exportar = QAction(obtener_icono("ph.file-text", color=self.paleta["text"], tamano=14), "Exportar manuscrito…\tCtrl+Shift+E", self)
@@ -284,6 +281,10 @@ class TopBar(QFrame):
         menu.addAction(act_exportar)
 
         menu.addSeparator()
+
+        act_preferencias = QAction(obtener_icono("ph.sliders-horizontal", color=self.paleta["text"], tamano=14), "Preferencias…", self)
+        act_preferencias.triggered.connect(self.preferencias_solicitadas.emit)
+        menu.addAction(act_preferencias)
 
         act_temas = QAction(obtener_icono("ph.palette", color=self.paleta["text"], tamano=14), "Temas…", self)
         act_temas.triggered.connect(self.abrir_temas.emit)

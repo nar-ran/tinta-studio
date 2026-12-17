@@ -148,9 +148,12 @@ class SearchOverlay(QFrame):
 
         rep_layout.addLayout(fila_reemplazar)
 
+        self.panel_reemplazo.hide()
+        layout.addWidget(self.panel_reemplazo)
+
         fila_opciones = QHBoxLayout()
         fila_opciones.setContentsMargins(28, 0, 0, 0)
-        fila_opciones.setSpacing(14)
+        fila_opciones.setSpacing(12)
 
         self.chk_mayusculas = QCheckBox("Coincidir mayúsculas")
         self.chk_mayusculas.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
@@ -162,11 +165,13 @@ class SearchOverlay(QFrame):
         self.chk_palabras_completas.toggled.connect(lambda _: self.buscar_cambiado.emit())
         fila_opciones.addWidget(self.chk_palabras_completas)
 
-        fila_opciones.addStretch(1)
-        rep_layout.addLayout(fila_opciones)
+        self.chk_todo_manuscrito = QCheckBox("Todo el manuscrito")
+        self.chk_todo_manuscrito.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.chk_todo_manuscrito.toggled.connect(lambda _: self.buscar_cambiado.emit())
+        fila_opciones.addWidget(self.chk_todo_manuscrito)
 
-        self.panel_reemplazo.hide()
-        layout.addWidget(self.panel_reemplazo)
+        fila_opciones.addStretch(1)
+        layout.addLayout(fila_opciones)
 
         self.adjustSize()
 

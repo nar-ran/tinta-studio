@@ -79,6 +79,7 @@ class TarjetaProyectoReciente(QFrame):
         self.meta = datos.get("meta", 60000)
         self.fecha = formatear_fecha_corta(datos.get("fecha", ""))
         self.tema = tema
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
         t = obtener_paleta(self.tema)
@@ -110,7 +111,7 @@ class TarjetaProyectoReciente(QFrame):
         btn_quitar.setIcon(obtener_icono("x", color=t["dim"], tamano=12))
         btn_quitar.setIconSize(QSize(12, 12))
         btn_quitar.setStyleSheet(estilos["btn_quitar"])
-        btn_quitar.setToolTip("Quitar de la lista de recientes (no borra el archivo .db)")
+        btn_quitar.setToolTip("Quitar de la lista de recientes (no borra el archivo .tinta)")
         btn_quitar.clicked.connect(lambda: self.quitar_solicitado.emit(self.datos))
         top_fila.addWidget(btn_quitar, 0)
         v_layout.addLayout(top_fila)
@@ -139,10 +140,21 @@ class TarjetaProyectoReciente(QFrame):
     def sizeHint(self):
         return QSize(320, 86)
 
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
             self.abrir_solicitado.emit(self.ruta)
-        super().mousePressEvent(event)
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.abrir_solicitado.emit(self.ruta)
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Delete:
+            self.quitar_solicitado.emit(self.datos)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 
 class LauncherDialog(QDialog):
@@ -192,7 +204,7 @@ class LauncherDialog(QDialog):
         carpeta_default = self._carpeta_documentos() / "Tinta Studio"
         self.ui.input_ruta.setText(str(carpeta_default))
 
-        self.ui.btn_examinar.setText("Abrir otro archivo .db")
+        self.ui.btn_examinar.setText("Abrir otro archivo .tinta")
         self.ui.btn_examinar.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
         self.ui.lista_recientes.setSpacing(8)
@@ -271,7 +283,7 @@ class LauncherDialog(QDialog):
         self.ultimo_quitado = datos
         quitar_de_historial(datos.get("ruta", ""))
 
-        self.lbl_aviso_texto.setText(f"«{titulo}» quitado de la lista. El archivo .db sigue en el disco.")
+        self.lbl_aviso_texto.setText(f"«{titulo}» quitado de la lista. El archivo .tinta sigue en el disco.")
         self.frame_aviso_quitado.show()
         self.cargar_proyectos_recientes()
 

@@ -3,7 +3,7 @@ from typing import List
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListView, QStyledItemDelegate, QStyle,
-    QAbstractItemView, QMenu, QInputDialog, QMessageBox
+    QAbstractItemView, QMenu, QInputDialog, QMessageBox, QLineEdit
 )
 from PySide6.QtCore import (
     Signal, Qt, QSize, QRect, QRectF, QAbstractListModel,
@@ -77,10 +77,23 @@ class CapituloListModel(QAbstractListModel):
             idx = self.index(row, 0)
             self.dataChanged.emit(idx, idx)
 
+    def setData(self, index: QModelIndex, value, role: int = Qt.ItemDataRole.EditRole) -> bool:
+        if not index.isValid() or role != Qt.ItemDataRole.EditRole:
+            return False
+        titulo = str(value).strip()
+        if not titulo:
+            return False
+        cap = self._capitulos[index.row()]
+        if cap.titulo != titulo:
+            cap.titulo = titulo
+            cap._sucio = True
+            self.dataChanged.emit(index, index, [Qt.ItemDataRole.EditRole])
+        return True
+
     def flags(self, index: QModelIndex) -> Qt.ItemFlag:
         base = super().flags(index)
         if index.isValid():
-            return base | Qt.ItemFlag.ItemIsDragEnabled
+            return base | Qt.ItemFlag.ItemIsDragEnabled | Qt.ItemFlag.ItemIsEditable
         return base | Qt.ItemFlag.ItemIsDropEnabled
 
     def supportedDropActions(self) -> Qt.DropAction:
@@ -161,6 +174,19 @@ class ChapterDelegate(QStyledItemDelegate):
     def sizeHint(self, option, index):
         return QSize(206, 48)
 
+    def createEditor(self, parent, option, index):
+        editor = QLineEdit(parent)
+        editor.setFrame(False)
+        return editor
+
+    def setEditorData(self, editor, index):
+        data = index.data(Qt.ItemDataRole.UserRole) or {}
+        editor.setText(data.get("titulo", ""))
+        editor.selectAll()
+
+    def setModelData(self, editor, model, index):
+        model.setData(index, editor.text(), Qt.ItemDataRole.EditRole)
+
     def paint(self, painter: QPainter, option, index):
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -231,7 +257,7 @@ class SidebarManuscript(QFrame):
         self.paleta = obtener_paleta(tema)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("sidebar_manuscript")
-        self.setFixedWidth(220)
+        self.setMinimumWidth(180)
 
         self._bloquear_senal_seleccion = False
 
@@ -284,6 +310,7 @@ class SidebarManuscript(QFrame):
         self.lista_capitulos.selectionModel().currentRowChanged.connect(self._on_indice_cambiado)
         self.lista_capitulos.doubleClicked.connect(lambda idx: self.renombrar_capitulo_fila(idx.row()))
         self.modelo.rowsMoved.connect(self._on_filas_reordenadas)
+        self.modelo.dataChanged.connect(self._on_modelo_editado)
 
         self.lista_capitulos.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.lista_capitulos.customContextMenuRequested.connect(self._mostrar_menu_contextual)
@@ -394,19 +421,18 @@ class SidebarManuscript(QFrame):
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
     def renombrar_capitulo_fila(self, row: int):
-        cap = self.modelo.capitulo_en(row)
-        if not cap:
+        if 0 <= row < self.modelo.rowCount():
+            self.lista_capitulos.edit(self.modelo.index(row, 0))
+
+    def _on_modelo_editado(self, top_left: QModelIndex, bottom_right: QModelIndex, roles=None):
+        if not roles or Qt.ItemDataRole.EditRole not in roles:
             return
-        nuevo_titulo, ok = QInputDialog.getText(
-            self, "Renombrar capítulo", "Título del capítulo:", text=cap.titulo
-        )
-        if ok and nuevo_titulo.strip():
-            cap.titulo = nuevo_titulo.strip()
-            cap._sucio = True
-            self.modelo.notificar_cambio(row)
-            if row == self._fila_actual():
+        row = top_left.row()
+        if row == self._fila_actual():
+            cap = self.modelo.capitulo_en(row)
+            if cap:
                 self.capitulo_seleccionado.emit(cap.a_dict())
-            self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
+        self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
     def renombrar_capitulo_seleccionado(self):
         self.renombrar_capitulo_fila(self._fila_actual())

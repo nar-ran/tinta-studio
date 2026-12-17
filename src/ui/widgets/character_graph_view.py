@@ -5,9 +5,9 @@ from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QGraphicsView, QGraphicsScene, QGraphicsItem, QSlider,
     QScrollArea, QWidget, QDialog, QFormLayout, QLineEdit,
-    QComboBox, QSpinBox, QTextEdit, QMessageBox
+    QComboBox, QSpinBox, QTextEdit, QMessageBox, QSplitter
 )
-from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize
+from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QSettings
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
     QCursor, QPolygonF, QPainterPath
@@ -574,12 +574,12 @@ class CharacterGraphView(QFrame):
 
         raiz.addWidget(barra)
 
-        # Cuerpo: Lienzo + Línea de tiempo a la izquierda, Ficha a la derecha
-        cuerpo = QHBoxLayout()
-        cuerpo.setContentsMargins(0, 0, 0, 0)
-        cuerpo.setSpacing(0)
+        # Cuerpo: Lienzo + Línea de tiempo a la izquierda, Ficha a la derecha en QSplitter
+        self.splitter_grafo = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter_grafo.setChildrenCollapsible(False)
 
-        col_izq = QVBoxLayout()
+        panel_izq = QWidget()
+        col_izq = QVBoxLayout(panel_izq)
         col_izq.setContentsMargins(0, 0, 0, 0)
         col_izq.setSpacing(0)
 
@@ -679,12 +679,12 @@ class CharacterGraphView(QFrame):
         t_layout.addWidget(self.btn_cap_next)
 
         col_izq.addWidget(timeline)
-        cuerpo.addLayout(col_izq, 1)
+        self.splitter_grafo.addWidget(panel_izq)
 
-        # Panel derecho: FICHA (268 px)
+        # Panel derecho: FICHA (ancho mínimo 220 px, inicial ~268 px)
         self.panel_ficha = QFrame()
         self.panel_ficha.setObjectName("graph_ficha")
-        self.panel_ficha.setFixedWidth(268)
+        self.panel_ficha.setMinimumWidth(220)
         ficha_raiz = QVBoxLayout(self.panel_ficha)
         ficha_raiz.setContentsMargins(0, 0, 0, 0)
         ficha_raiz.setSpacing(0)
@@ -777,8 +777,19 @@ class CharacterGraphView(QFrame):
         ff_layout.addWidget(self.btn_editar_ficha)
         ficha_raiz.addWidget(ficha_footer)
 
-        cuerpo.addWidget(self.panel_ficha)
-        raiz.addLayout(cuerpo, 1)
+        self.splitter_grafo.addWidget(self.panel_ficha)
+        self.splitter_grafo.setStretchFactor(0, 1)
+        self.splitter_grafo.setStretchFactor(1, 0)
+        settings = QSettings("Tinta Studio", "TintaStudio")
+        tam_grafo = settings.value("ui/splitter_grafo")
+        if isinstance(tam_grafo, list) and len(tam_grafo) == 2:
+            self.splitter_grafo.setSizes([int(x) for x in tam_grafo])
+        else:
+            self.splitter_grafo.setSizes([820, 268])
+        self.splitter_grafo.splitterMoved.connect(
+            lambda: QSettings("Tinta Studio", "TintaStudio").setValue("ui/splitter_grafo", self.splitter_grafo.sizes())
+        )
+        raiz.addWidget(self.splitter_grafo, 1)
 
     def _agregar_campo_ficha(self, parent_layout: QVBoxLayout, titulo: str, serif: bool = False) -> QLabel:
         lbl_tit = QLabel(titulo)

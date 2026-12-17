@@ -191,6 +191,63 @@ def guardar_proyecto_bd(
         conn.commit()
 
 
+def registrar_diario_bd(
+    ruta_bd: str | Path,
+    fecha_iso: str,
+    palabras_actuales: int,
+    franja_horaria: str = "",
+) -> None:
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd) as conn:
+        fila = conn.execute(
+            "SELECT palabras_inicio, franja_horaria FROM diario WHERE fecha = ?;",
+            (fecha_iso,),
+        ).fetchone()
+        if fila is None:
+            conn.execute(
+                """
+                INSERT INTO diario(fecha, palabras_inicio, palabras_fin, franja_horaria)
+                VALUES(?, ?, ?, ?);
+                """,
+                (fecha_iso, palabras_actuales, palabras_actuales, franja_horaria),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE diario
+                SET palabras_fin = ?,
+                    franja_horaria = CASE WHEN ? != '' THEN ? ELSE franja_horaria END
+                WHERE fecha = ?;
+                """,
+                (palabras_actuales, franja_horaria, franja_horaria, fecha_iso),
+            )
+        conn.commit()
+
+
+def cargar_diario_bd(ruta_bd: str | Path) -> List[dict]:
+    validar_archivo_tinta(ruta_bd)
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
+        tablas = {
+            row["name"]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+        }
+        if "diario" not in tablas:
+            return []
+        filas = conn.execute(
+            "SELECT fecha, palabras_inicio, palabras_fin, franja_horaria FROM diario ORDER BY fecha ASC;"
+        ).fetchall()
+        return [
+            {
+                "fecha": f["fecha"],
+                "palabras_inicio": int(f["palabras_inicio"] or 0),
+                "palabras_fin": int(f["palabras_fin"] or 0),
+                "franja_horaria": f["franja_horaria"] or "",
+            }
+            for f in filas
+        ]
+
+
 def guardar_recurso_bd(ruta_bd: str | Path, recurso_id: str, nombre: str, mime: str, datos: bytes) -> None:
     asegurar_migrado_bd(ruta_bd)
     with abrir_conexion(ruta_bd) as conn:
@@ -202,6 +259,63 @@ def guardar_recurso_bd(ruta_bd: str | Path, recurso_id: str, nombre: str, mime: 
             (recurso_id, nombre, mime, sqlite3.Binary(datos)),
         )
         conn.commit()
+
+
+def registrar_diario_bd(
+    ruta_bd: str | Path,
+    fecha_iso: str,
+    palabras_actuales: int,
+    franja_horaria: str = "",
+) -> None:
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd) as conn:
+        fila = conn.execute(
+            "SELECT palabras_inicio, franja_horaria FROM diario WHERE fecha = ?;",
+            (fecha_iso,),
+        ).fetchone()
+        if fila is None:
+            conn.execute(
+                """
+                INSERT INTO diario(fecha, palabras_inicio, palabras_fin, franja_horaria)
+                VALUES(?, ?, ?, ?);
+                """,
+                (fecha_iso, palabras_actuales, palabras_actuales, franja_horaria),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE diario
+                SET palabras_fin = ?,
+                    franja_horaria = CASE WHEN ? != '' THEN ? ELSE franja_horaria END
+                WHERE fecha = ?;
+                """,
+                (palabras_actuales, franja_horaria, franja_horaria, fecha_iso),
+            )
+        conn.commit()
+
+
+def cargar_diario_bd(ruta_bd: str | Path) -> List[dict]:
+    validar_archivo_tinta(ruta_bd)
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
+        tablas = {
+            row["name"]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+        }
+        if "diario" not in tablas:
+            return []
+        filas = conn.execute(
+            "SELECT fecha, palabras_inicio, palabras_fin, franja_horaria FROM diario ORDER BY fecha ASC;"
+        ).fetchall()
+        return [
+            {
+                "fecha": f["fecha"],
+                "palabras_inicio": int(f["palabras_inicio"] or 0),
+                "palabras_fin": int(f["palabras_fin"] or 0),
+                "franja_horaria": f["franja_horaria"] or "",
+            }
+            for f in filas
+        ]
 
 
 def cargar_recursos_bd(ruta_bd: str | Path) -> List[dict]:
@@ -403,3 +517,60 @@ def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: Li
             )
 
         conn.commit()
+
+
+def registrar_diario_bd(
+    ruta_bd: str | Path,
+    fecha_iso: str,
+    palabras_actuales: int,
+    franja_horaria: str = "",
+) -> None:
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd) as conn:
+        fila = conn.execute(
+            "SELECT palabras_inicio, franja_horaria FROM diario WHERE fecha = ?;",
+            (fecha_iso,),
+        ).fetchone()
+        if fila is None:
+            conn.execute(
+                """
+                INSERT INTO diario(fecha, palabras_inicio, palabras_fin, franja_horaria)
+                VALUES(?, ?, ?, ?);
+                """,
+                (fecha_iso, palabras_actuales, palabras_actuales, franja_horaria),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE diario
+                SET palabras_fin = ?,
+                    franja_horaria = CASE WHEN ? != '' THEN ? ELSE franja_horaria END
+                WHERE fecha = ?;
+                """,
+                (palabras_actuales, franja_horaria, franja_horaria, fecha_iso),
+            )
+        conn.commit()
+
+
+def cargar_diario_bd(ruta_bd: str | Path) -> List[dict]:
+    validar_archivo_tinta(ruta_bd)
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
+        tablas = {
+            row["name"]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+        }
+        if "diario" not in tablas:
+            return []
+        filas = conn.execute(
+            "SELECT fecha, palabras_inicio, palabras_fin, franja_horaria FROM diario ORDER BY fecha ASC;"
+        ).fetchall()
+        return [
+            {
+                "fecha": f["fecha"],
+                "palabras_inicio": int(f["palabras_inicio"] or 0),
+                "palabras_fin": int(f["palabras_fin"] or 0),
+                "franja_horaria": f["franja_horaria"] or "",
+            }
+            for f in filas
+        ]
