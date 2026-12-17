@@ -1,3 +1,6 @@
+import re
+import sqlite3
+import tempfile
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -33,13 +36,23 @@ def crear_respaldo(ruta_tinta: str | Path, carpeta_destino: str | Path | None = 
     destino_dir.mkdir(parents=True, exist_ok=True)
 
     ahora = datetime.now()
-    nombre_base = f"{origen.stem}_{ahora.strftime('%Y-%m-%d_%H%M')}"
+    nombre_base = f"{origen.stem}__{ahora.strftime('%Y-%m-%d_%H%M')}"
     ruta_zip = destino_dir / f"{nombre_base}.zip"
     if ruta_zip.exists():
-        ruta_zip = destino_dir / f"{origen.stem}_{ahora.strftime('%Y-%m-%d_%H%M%S')}.zip"
+        ruta_zip = destino_dir / f"{origen.stem}__{ahora.strftime('%Y-%m-%d_%H%M%S')}.zip"
 
-    with zipfile.ZipFile(ruta_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        zf.write(origen, arcname=origen.name)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        copia_sqlite = Path(tmpdir) / origen.name
+        conn_src = sqlite3.connect(str(origen))
+        conn_dst = sqlite3.connect(str(copia_sqlite))
+        try:
+            conn_src.backup(conn_dst)
+        finally:
+            conn_dst.close()
+            conn_src.close()
+
+        with zipfile.ZipFile(ruta_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            zf.write(copia_sqlite, arcname=origen.name)
 
     tamano_bytes = ruta_zip.stat().st_size
     return {
@@ -57,8 +70,12 @@ def listar_respaldos(ruta_tinta: str | Path, carpeta_destino: str | Path | None 
     if not destino_dir.exists():
         return []
 
-    patron = f"{origen.stem}_*.zip"
-    archivos = sorted(destino_dir.glob(patron), key=lambda p: p.stat().st_mtime, reverse=True)
+    patron_regex = re.compile(rf"^{re.escape(origen.stem)}__\d{{4}}-\d{{2}}-\d{{2}}_\d{{4,6}}\.zip$")
+    archivos = sorted(
+        (p for p in destino_dir.iterdir() if p.is_file() and patron_regex.match(p.name)),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
     resultado = []
     for p in archivos:
         st = p.stat()

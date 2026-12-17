@@ -180,7 +180,14 @@ class BackupDialog(QDialog):
     def _ejecutar_respaldo(self):
         try:
             if self.antes_de_respaldar:
-                self.antes_de_respaldar()
+                guardado_ok = self.antes_de_respaldar()
+                if guardado_ok is False:
+                    QMessageBox.warning(
+                        self,
+                        "Respaldo cancelado",
+                        "No se pudo guardar el proyecto antes de crear el respaldo."
+                    )
+                    return
 
             info = crear_respaldo(self.ruta_proyecto, self.carpeta_destino)
             self._actualizar_estado_respaldo()

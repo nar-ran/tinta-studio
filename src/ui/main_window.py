@@ -1,5 +1,10 @@
 from datetime import datetime
+import logging
+import os
 from pathlib import Path
+import sqlite3
+import tempfile
+import uuid
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton,
     QComboBox, QToolButton, QFileDialog, QMessageBox, QStackedWidget
@@ -19,6 +24,8 @@ from src.ui.widgets import (
     TopBar, SidebarManuscript, EditorCanvas, SidebarInspector, StatusBar, CharacterGraphView
 )
 
+logger = logging.getLogger(__name__)
+
 
 class MainWindow(QMainWindow):
     def __init__(self, ruta_proyecto: str = None, tema: str = "pergamino", parent=None):
@@ -29,6 +36,7 @@ class MainWindow(QMainWindow):
         self.es_modo_zen = False
         self._cambios_pendientes = False
         self.carpeta_respaldos = None
+        self.carga_exitosa = True
 
         self._timer_autoguardado = QTimer(self)
         self._timer_autoguardado.setSingleShot(True)
@@ -143,12 +151,27 @@ class MainWindow(QMainWindow):
         self.editor_canvas.paginacion_cambiada.connect(self._on_paginacion_cambiada)
 
     def _cargar_datos_proyecto(self):
-        if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
-            self.sidebar_izq.cargar_capitulos(None, seleccionar_indice=1)
-            cap = self.sidebar_izq.obtener_capitulo_actual()
-            self._on_capitulo_seleccionado(cap)
+        if not self.ruta_proyecto:
+            cap_vacio = [{
+                "id": str(uuid.uuid4()),
+                "num": "Cap. I",
+                "titulo": "Capítulo 1",
+                "contenido": "",
+                "palabras": 0,
+                "orden": 0,
+            }]
+            self.sidebar_izq.cargar_capitulos(cap_vacio, seleccionar_indice=0)
+            self._on_capitulo_seleccionado(cap_vacio[0])
+            self.vista_personajes.cargar_datos([], [], cap_vacio)
             self._cambios_pendientes = False
             self.barra_estado.actualizar_estado_guardado(True)
+            return
+
+        if not Path(self.ruta_proyecto).exists():
+            msg = f"No se encontró el archivo de proyecto:\n{self.ruta_proyecto}"
+            logger.error(msg)
+            QMessageBox.critical(self, "Error al abrir proyecto", msg)
+            self.carga_exitosa = False
             return
 
         try:
@@ -187,21 +210,27 @@ class MainWindow(QMainWindow):
                     })
                 self.sidebar_izq.cargar_capitulos(capitulos, seleccionar_indice=idx_seleccionar)
             else:
-                self.sidebar_izq.cargar_capitulos(None, seleccionar_indice=1)
-        except Exception:
-            self.sidebar_izq.cargar_capitulos(None, seleccionar_indice=1)
+                cap_inicial = [{
+                    "id": str(uuid.uuid4()),
+                    "num": "Cap. I",
+                    "titulo": "Capítulo 1",
+                    "contenido": "",
+                    "palabras": 0,
+                    "orden": 0,
+                }]
+                self.sidebar_izq.cargar_capitulos(cap_inicial, seleccionar_indice=0)
+
+            pjs, rels = cargar_grafo_bd(self.ruta_proyecto)
+        except Exception as e:
+            logger.exception("Error al cargar el proyecto: %s", self.ruta_proyecto)
+            QMessageBox.critical(self, "Error al abrir proyecto", f"No se pudo abrir el archivo de proyecto:\n{e}")
+            self.carga_exitosa = False
+            return
 
         cap = self.sidebar_izq.obtener_capitulo_actual()
         self._on_capitulo_seleccionado(cap)
         caps_todos = self.sidebar_izq.obtener_todos_los_capitulos()
-        try:
-            if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
-                pjs, rels = cargar_grafo_bd(self.ruta_proyecto)
-                self.vista_personajes.cargar_datos(pjs, rels, caps_todos)
-            else:
-                self.vista_personajes.cargar_datos([], [], caps_todos)
-        except Exception:
-            self.vista_personajes.cargar_datos([], [], caps_todos)
+        self.vista_personajes.cargar_datos(pjs, rels, caps_todos)
 
         self._cambios_pendientes = False
         self.barra_estado.actualizar_estado_guardado(True)
@@ -247,35 +276,59 @@ class MainWindow(QMainWindow):
 
     def _ejecutar_autoguardado(self):
         if self._cambios_pendientes and self.ruta_proyecto and Path(self.ruta_proyecto).exists():
-            self._guardar_en_bd()
+            self._guardar_en_bd(interactivo=False)
 
     def guardar_proyecto(self) -> bool:
         self._timer_autoguardado.stop()
         if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
-            return self._guardar_en_bd()
+            return self._guardar_en_bd(interactivo=True)
         return self.guardar_proyecto_como()
 
-    def guardar_proyecto_como(self) -> bool:
+    def guardar_proyecto_como(self, ruta_destino: str = None) -> bool:
         self._timer_autoguardado.stop()
-        ruta, _ = QFileDialog.getSaveFileName(
-            self,
-            "Guardar proyecto de Tinta Studio",
-            "",
-            "Proyectos Tinta Studio (*.tinta)"
-        )
-        if not ruta:
+        if not ruta_destino:
+            ruta_destino, _ = QFileDialog.getSaveFileName(
+                self,
+                "Guardar proyecto de Tinta Studio",
+                "",
+                "Proyectos Tinta Studio (*.tinta)"
+            )
+        if not ruta_destino:
             return False
 
-        ruta_path = Path(ruta)
+        ruta_path = Path(ruta_destino)
         if ruta_path.suffix.lower() != ".tinta":
             ruta_path = ruta_path.with_suffix(".tinta")
 
-        if not ruta_path.exists():
-            crear_nuevo_proyecto(ruta_path, ruta_path.stem)
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_db = Path(tmpdir) / ruta_path.name
+                if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+                    conn_src = sqlite3.connect(self.ruta_proyecto)
+                    conn_dst = sqlite3.connect(str(tmp_db))
+                    try:
+                        conn_src.backup(conn_dst)
+                    finally:
+                        conn_dst.close()
+                        conn_src.close()
+                else:
+                    crear_nuevo_proyecto(tmp_db, ruta_path.stem)
 
-        self.ruta_proyecto = str(ruta_path)
-        self._configurar_titulo()
-        return self._guardar_en_bd()
+                self._escribir_estado_en_bd(tmp_db)
+                os.replace(tmp_db, ruta_path)
+
+            self.ruta_proyecto = str(ruta_path)
+            self._configurar_titulo()
+            self._registrar_en_historial()
+            self._cambios_pendientes = False
+            hora_actual = datetime.now().strftime("%H:%M:%S")
+            self.barra_estado.actualizar_estado_guardado(True, hora=hora_actual)
+            return True
+        except Exception as e:
+            logger.exception("Error en Guardar como (%s)", ruta_path)
+            self.barra_estado.actualizar_estado_guardado(False, error=str(e))
+            QMessageBox.critical(self, "Error al guardar", f"No se pudo guardar el proyecto en la nueva ruta:\n{e}")
+            return False
 
     def _actualizar_estadisticas(self):
         cap = self.sidebar_izq.obtener_capitulo_actual()
@@ -297,54 +350,65 @@ class MainWindow(QMainWindow):
         contenido = html_actual if texto_plano.strip() or "<img" in html_actual or "<hr" in html_actual else ""
         self.sidebar_izq.actualizar_contenido_capitulo_actual(contenido)
 
-    def _guardar_en_bd(self) -> bool:
+    def _escribir_estado_en_bd(self, ruta_bd: str | Path) -> None:
+        self._sincronizar_contenido_editor()
+        capitulos = self.sidebar_izq.obtener_todos_los_capitulos()
+        cap_actual = self.sidebar_izq.obtener_capitulo_actual()
+        ultimo_id = cap_actual.get("id") if cap_actual else None
+        cfg_p = self.editor_canvas.config_pagina
+
+        guardar_proyecto_bd(
+            ruta_bd=ruta_bd,
+            capitulos=capitulos,
+            ultimo_capitulo_id=ultimo_id,
+            configs_extra={
+                "pagina_tamano": cfg_p["tamano"],
+                "pagina_ancho_mm": str(cfg_p["ancho_mm"]),
+                "pagina_alto_mm": str(cfg_p["alto_mm"]),
+                "pagina_orientacion": cfg_p["orientacion"],
+                "pagina_margen_preset": cfg_p["margen_preset"],
+                "pagina_margen_sup_mm": str(cfg_p["margen_sup_mm"]),
+                "pagina_margen_inf_mm": str(cfg_p["margen_inf_mm"]),
+                "pagina_margen_izq_mm": str(cfg_p["margen_izq_mm"]),
+                "pagina_margen_der_mm": str(cfg_p["margen_der_mm"]),
+                **({"carpeta_respaldos": self.carpeta_respaldos} if self.carpeta_respaldos else {}),
+            }
+        )
+
+        guardar_grafo_bd(
+            ruta_bd=ruta_bd,
+            personajes=self.vista_personajes.grafo.obtener_todos_los_personajes(),
+            relaciones=self.vista_personajes.grafo.obtener_todas_las_relaciones(),
+        )
+
+    def _registrar_en_historial(self) -> None:
+        if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
+            return
+        info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))
+        registrar_proyecto(
+            titulo=info.get("titulo", Path(self.ruta_proyecto).stem),
+            ruta=self.ruta_proyecto,
+            genero=info.get("genero", "Novela"),
+            palabras=self.sidebar_izq.obtener_total_palabras(),
+            meta=info.get("meta", self.meta_proyecto)
+        )
+
+    def _guardar_en_bd(self, interactivo: bool = False) -> bool:
         if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
             return False
         try:
-            self._sincronizar_contenido_editor()
-            capitulos = self.sidebar_izq.obtener_todos_los_capitulos()
-            cap_actual = self.sidebar_izq.obtener_capitulo_actual()
-            ultimo_id = cap_actual.get("id") if cap_actual else None
-            cfg_p = self.editor_canvas.config_pagina
-
-            guardar_proyecto_bd(
-                ruta_bd=self.ruta_proyecto,
-                capitulos=capitulos,
-                ultimo_capitulo_id=ultimo_id,
-                configs_extra={
-                    "pagina_tamano": cfg_p["tamano"],
-                    "pagina_ancho_mm": str(cfg_p["ancho_mm"]),
-                    "pagina_alto_mm": str(cfg_p["alto_mm"]),
-                    "pagina_orientacion": cfg_p["orientacion"],
-                    "pagina_margen_preset": cfg_p["margen_preset"],
-                    "pagina_margen_sup_mm": str(cfg_p["margen_sup_mm"]),
-                    "pagina_margen_inf_mm": str(cfg_p["margen_inf_mm"]),
-                    "pagina_margen_izq_mm": str(cfg_p["margen_izq_mm"]),
-                    "pagina_margen_der_mm": str(cfg_p["margen_der_mm"]),
-                    **({"carpeta_respaldos": self.carpeta_respaldos} if self.carpeta_respaldos else {}),
-                }
-            )
-
-            guardar_grafo_bd(
-                ruta_bd=self.ruta_proyecto,
-                personajes=self.vista_personajes.grafo.obtener_todos_los_personajes(),
-                relaciones=self.vista_personajes.grafo.obtener_todas_las_relaciones(),
-            )
-
-            info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))
-            registrar_proyecto(
-                titulo=info.get("titulo", Path(self.ruta_proyecto).stem),
-                ruta=self.ruta_proyecto,
-                genero=info.get("genero", "Novela"),
-                palabras=self.sidebar_izq.obtener_total_palabras(),
-                meta=info.get("meta", self.meta_proyecto)
-            )
+            self._escribir_estado_en_bd(self.ruta_proyecto)
+            self._registrar_en_historial()
 
             self._cambios_pendientes = False
             hora_actual = datetime.now().strftime("%H:%M:%S")
             self.barra_estado.actualizar_estado_guardado(True, hora=hora_actual)
             return True
-        except Exception:
+        except Exception as e:
+            logger.exception("Error al guardar proyecto en %s", self.ruta_proyecto)
+            self.barra_estado.actualizar_estado_guardado(False, error=str(e))
+            if interactivo:
+                QMessageBox.critical(self, "Error al guardar", f"No se pudieron guardar los cambios:\n{e}")
             return False
 
     def _on_modo_cambiado(self, modo: str):
@@ -476,8 +540,33 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._timer_autoguardado.stop()
-        if self._cambios_pendientes and self.ruta_proyecto and Path(self.ruta_proyecto).exists():
-            self._guardar_en_bd()
+        if not self.carga_exitosa:
+            super().closeEvent(event)
+            return
+
+        if self._cambios_pendientes:
+            if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+                if self._guardar_en_bd(interactivo=False):
+                    super().closeEvent(event)
+                    return
+
+            res = QMessageBox.question(
+                self,
+                "Cambios sin guardar",
+                "Hay cambios sin guardar en el manuscrito.\n¿Deseas guardarlos antes de salir?",
+                QMessageBox.StandardButton.Save
+                | QMessageBox.StandardButton.Discard
+                | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Save,
+            )
+            if res == QMessageBox.StandardButton.Save:
+                if not self.guardar_proyecto():
+                    event.ignore()
+                    return
+            elif res == QMessageBox.StandardButton.Cancel:
+                event.ignore()
+                return
+
         super().closeEvent(event)
 
     def keyPressEvent(self, event):

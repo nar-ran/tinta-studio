@@ -28,64 +28,6 @@ def a_romano(n: int) -> str:
     return res
 
 
-CAPITULOS_DEFECTO = [
-    {
-        "id": "c0",
-        "num": "Prólogo",
-        "titulo": "La Niebla",
-        "contenido": "La niebla cubría la costa al amanecer como un velo espeso que borraba el horizonte.",
-        "palabras": 1820,
-        "orden": 0
-    },
-    {
-        "id": "c1",
-        "num": "Cap. I",
-        "titulo": "El Reencuentro",
-        "contenido": (
-            "La lluvia caía sobre los tejados de pizarra mientras la noche cubría la ciudadela. "
-            "Desde la muralla, Neil contaba las luces del puerto como quien cuenta deudas.\n\n"
-            "—No es venganza —murmuró—. Es justicia que llega tarde.\n\n"
-            "* * *\n\n"
-            "Neil desenfundo su daga. No había vuelta atrás"
-        ),
-        "palabras": 3410,
-        "orden": 1
-    },
-    {
-        "id": "c2",
-        "num": "Cap. II",
-        "titulo": "Pizarra y sal",
-        "contenido": "El olor a salitre impregnaba las calles angostas mientras los faroles titilaban bajo la llovizna.",
-        "palabras": 2980,
-        "orden": 2
-    },
-    {
-        "id": "c3",
-        "num": "Cap. III",
-        "titulo": "El Juicio",
-        "contenido": "Las campanas de la torre mayor redoblaron tres veces anunciando el inicio de la corte marcial.",
-        "palabras": 3150,
-        "orden": 3
-    },
-    {
-        "id": "c4",
-        "num": "Cap. IV",
-        "titulo": "Cenizas",
-        "contenido": "Nada quedó del viejo archivo tras el incendio nocturno, salvo páginas tiznadas de hollín.",
-        "palabras": 1240,
-        "orden": 4
-    },
-    {
-        "id": "c5",
-        "num": "Cap. V",
-        "titulo": "La Cornisa",
-        "contenido": "",
-        "palabras": 0,
-        "orden": 5
-    },
-]
-
-
 class ChapterDelegate(QStyledItemDelegate):
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -232,12 +174,12 @@ class SidebarManuscript(QFrame):
         QShortcut(QKeySequence("F2"), self, activated=self.renombrar_capitulo_seleccionado)
         QShortcut(QKeySequence.StandardKey.Delete, self, activated=self.eliminar_capitulo_seleccionado)
 
-        self.cargar_capitulos(CAPITULOS_DEFECTO)
+        self._papelera: list = []
 
-    def cargar_capitulos(self, capitulos: list, seleccionar_indice: int = 1):
+    def cargar_capitulos(self, capitulos: list, seleccionar_indice: int = 0):
         self._bloquear_senal_seleccion = True
         self.lista_capitulos.clear()
-        lista = capitulos if capitulos else CAPITULOS_DEFECTO
+        lista = capitulos or []
 
         for cap in lista:
             item = QListWidgetItem(self.lista_capitulos)
@@ -357,26 +299,51 @@ class SidebarManuscript(QFrame):
             QMessageBox.information(self, "Capítulos", "El manuscrito debe tener al menos un capítulo.")
             return
 
-        data = item.data(Qt.ItemDataRole.UserRole) or {}
+        data = dict(item.data(Qt.ItemDataRole.UserRole) or {})
         palabras = data.get("palabras", 0)
         titulo = data.get("titulo", "este capítulo")
 
-        if palabras > 0:
-            res = QMessageBox.question(
-                self,
-                "Eliminar capítulo",
-                f"¿Deseas eliminar «{titulo}»?\nTiene {palabras:,} palabras.".replace(",", "."),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No
-            )
-            if res != QMessageBox.StandardButton.Yes:
-                return
+        detalle = (
+            f"¿Deseas enviar «{titulo}» a la papelera?\nTiene {palabras:,} palabras.".replace(",", ".")
+            if palabras > 0
+            else f"¿Deseas enviar «{titulo}» a la papelera?"
+        )
+        res = QMessageBox.question(
+            self,
+            "Eliminar capítulo",
+            detalle,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if res != QMessageBox.StandardButton.Yes:
+            return
 
+        self._papelera.append(data)
         row = self.lista_capitulos.row(item)
         self.lista_capitulos.takeItem(row)
         nuevo_row = max(0, row - 1)
         self.lista_capitulos.setCurrentRow(nuevo_row)
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
+
+    def abrir_papelera(self):
+        if not self._papelera:
+            QMessageBox.information(self, "Papelera", "La papelera está vacía.")
+            return
+        opciones = [
+            f"{c.get('titulo', 'Sin título')} ({c.get('palabras', 0)} pal.)"
+            for c in reversed(self._papelera)
+        ]
+        elegido, ok = QInputDialog.getItem(
+            self, "Papelera de capítulos", "Selecciona un capítulo para restaurar:", opciones, 0, False
+        )
+        if ok and elegido:
+            idx_rev = opciones.index(elegido)
+            idx_real = len(self._papelera) - 1 - idx_rev
+            cap = self._papelera.pop(idx_real)
+            item = QListWidgetItem(self.lista_capitulos)
+            item.setData(Qt.ItemDataRole.UserRole, cap)
+            self.lista_capitulos.setCurrentItem(item)
+            self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
     def _on_fila_cambiada(self, row: int):
         if self._bloquear_senal_seleccion or row < 0:
@@ -407,5 +374,10 @@ class SidebarManuscript(QFrame):
             menu.addSeparator()
             accion_eliminar = menu.addAction("Eliminar capítulo")
             accion_eliminar.triggered.connect(self.eliminar_capitulo_seleccionado)
+
+        menu.addSeparator()
+        accion_papelera = menu.addAction(f"Papelera… ({len(self._papelera)})")
+        accion_papelera.setEnabled(len(self._papelera) > 0)
+        accion_papelera.triggered.connect(self.abrir_papelera)
 
         menu.exec(self.lista_capitulos.mapToGlobal(pos))

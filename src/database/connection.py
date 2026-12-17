@@ -6,6 +6,8 @@ import uuid
 logger = logging.getLogger(__name__)
 
 SCHEMA_INICIAL = """
+    PRAGMA application_id = 1414090324;
+    PRAGMA user_version = 1;
     PRAGMA foreign_keys = ON;
     PRAGMA journal_mode = OFF;
 

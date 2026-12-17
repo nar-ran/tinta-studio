@@ -50,13 +50,16 @@ def main():
     app = QApplication(sys.argv)
     app.setWindowIcon(obtener_icono_app())
 
-    lanzador = LauncherDialog()
-    if lanzador.exec() == QDialog.Accepted:
+    while True:
+        lanzador = LauncherDialog()
+        if lanzador.exec() != QDialog.Accepted:
+            sys.exit(0)
+
         ventana = MainWindow(ruta_proyecto=lanzador.ruta_proyecto, tema=lanzador.tema)
-        ventana.show()
-        sys.exit(app.exec())
-    else:
-        sys.exit(0)
+        if ventana.carga_exitosa:
+            ventana.show()
+            sys.exit(app.exec())
+        ventana.close()
 
 
 if __name__ == "__main__":

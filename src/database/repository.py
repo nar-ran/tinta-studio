@@ -3,18 +3,48 @@ import sqlite3
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+TINTA_APPLICATION_ID = 0x54494E54  # "TINT" = 1414090324
+
+
+def validar_archivo_tinta(ruta_bd: str | Path) -> None:
+    """Valida en modo solo lectura que el archivo sea un proyecto .tinta válido."""
+    ruta = Path(ruta_bd).resolve()
+    if not ruta.exists():
+        raise FileNotFoundError(f"El archivo no existe: {ruta}")
+
+    conn = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
+    try:
+        cursor = conn.cursor()
+        app_id = cursor.execute("PRAGMA application_id;").fetchone()[0]
+        if app_id == TINTA_APPLICATION_ID:
+            return
+        if app_id == 0:
+            tablas = {
+                row[0]
+                for row in cursor.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table';"
+                ).fetchall()
+            }
+            if {"proyecto", "documento"}.issubset(tablas):
+                return
+        raise ValueError("Este archivo no es un proyecto de Tinta Studio.")
+    finally:
+        conn.close()
+
 
 def cargar_proyecto_bd(ruta_bd: str | Path) -> Tuple[List[dict], Dict[str, str]]:
-    conn = sqlite3.connect(str(ruta_bd))
-    cursor = conn.cursor()
+    validar_archivo_tinta(ruta_bd)
+    ruta = Path(ruta_bd).resolve()
+    conn = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, titulo, contenido, orden FROM documento ORDER BY orden ASC, rowid ASC;")
+        filas_doc = cursor.fetchall()
 
-    cursor.execute("SELECT id, titulo, contenido, orden FROM documento ORDER BY orden ASC, rowid ASC;")
-    filas_doc = cursor.fetchall()
-
-    cursor.execute("SELECT clave, valor FROM configuracion;")
-    configs = dict(cursor.fetchall())
-
-    conn.close()
+        cursor.execute("SELECT clave, valor FROM configuracion;")
+        configs = dict(cursor.fetchall())
+    finally:
+        conn.close()
 
     documentos = []
     for idx, (doc_id, titulo, contenido, orden) in enumerate(filas_doc):
@@ -109,56 +139,74 @@ def _asegurar_tablas_grafo(cursor):
 
 
 def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
-    conn = sqlite3.connect(str(ruta_bd))
-    cursor = conn.cursor()
-    _asegurar_tablas_grafo(cursor)
+    validar_archivo_tinta(ruta_bd)
+    ruta = Path(ruta_bd).resolve()
+    conn = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
+    try:
+        cursor = conn.cursor()
+        tablas = {
+            row[0]
+            for row in cursor.execute(
+                "SELECT name FROM sqlite_master WHERE type='table';"
+            ).fetchall()
+        }
+        if "personajes" not in tablas:
+            return [], []
 
-    cursor.execute("""
-        SELECT id, nombre, rol, color, arquetipo, motivacion, miedo,
-               primera_aparicion, estado_vital, estados_json, notas, pos_x, pos_y
-        FROM personajes;
-    """)
-    personajes = []
-    for fila in cursor.fetchall():
-        estados_dict = {}
-        try:
-            raw = json.loads(fila[9] or "{}")
-            if isinstance(raw, dict):
-                estados_dict = {int(k): v for k, v in raw.items()}
-        except Exception:
-            pass
-        personajes.append({
-            "id": fila[0],
-            "nombre": fila[1],
-            "rol": fila[2] or "Aliado",
-            "color": fila[3] or "green",
-            "arquetipo": fila[4] or "",
-            "motivacion": fila[5] or "",
-            "miedo": fila[6] or "",
-            "primera_aparicion": int(fila[7] or 1),
-            "estado_vital": fila[8] or "Vivo",
-            "estados_por_capitulo": estados_dict,
-            "notas": fila[10] or "",
-            "x": fila[11],
-            "y": fila[12],
-        })
+        cols_pj = {
+            row[1]
+            for row in cursor.execute("PRAGMA table_info(personajes);").fetchall()
+        }
+        tiene_estados_json = "estados_json" in cols_pj
+        select_cols = (
+            "id, nombre, rol, color, arquetipo, motivacion, miedo, "
+            "primera_aparicion, estado_vital, "
+            + ("estados_json, " if tiene_estados_json else "'{}', ")
+            + "notas, pos_x, pos_y"
+        )
+        cursor.execute(f"SELECT {select_cols} FROM personajes;")
+        personajes = []
+        for fila in cursor.fetchall():
+            estados_dict = {}
+            try:
+                raw = json.loads(fila[9] or "{}")
+                if isinstance(raw, dict):
+                    estados_dict = {int(k): v for k, v in raw.items()}
+            except Exception:
+                pass
+            personajes.append({
+                "id": fila[0],
+                "nombre": fila[1],
+                "rol": fila[2] or "Aliado",
+                "color": fila[3] or "green",
+                "arquetipo": fila[4] or "",
+                "motivacion": fila[5] or "",
+                "miedo": fila[6] or "",
+                "primera_aparicion": int(fila[7] or 1),
+                "estado_vital": fila[8] or "Vivo",
+                "estados_por_capitulo": estados_dict,
+                "notas": fila[10] or "",
+                "x": fila[11],
+                "y": fila[12],
+            })
 
-    cursor.execute("""
-        SELECT origen_id, destino_id, tipo, capitulo, fuerza, notas
-        FROM relaciones_personajes;
-    """)
-    relaciones = []
-    for fila in cursor.fetchall():
-        relaciones.append({
-            "origen": fila[0],
-            "destino": fila[1],
-            "tipo": fila[2] or "Alianza",
-            "capitulo": int(fila[3] or 1),
-            "fuerza": int(fila[4] or 2),
-            "notas": fila[5] or "",
-        })
-
-    conn.close()
+        relaciones = []
+        if "relaciones_personajes" in tablas:
+            cursor.execute("""
+                SELECT origen_id, destino_id, tipo, capitulo, fuerza, notas
+                FROM relaciones_personajes;
+            """)
+            for fila in cursor.fetchall():
+                relaciones.append({
+                    "origen": fila[0],
+                    "destino": fila[1],
+                    "tipo": fila[2] or "Alianza",
+                    "capitulo": int(fila[3] or 1),
+                    "fuerza": int(fila[4] or 2),
+                    "notas": fila[5] or "",
+                })
+    finally:
+        conn.close()
     return personajes, relaciones
 
 

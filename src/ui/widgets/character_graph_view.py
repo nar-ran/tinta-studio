@@ -440,11 +440,10 @@ class CharacterGraphView(QFrame):
         self.tema = tema
         self.paleta = obtener_paleta(tema)
         self.grafo = NarrativeGraph()
-        self.grafo.cargar_ejemplo_por_defecto()
 
         self.capitulo_activo = 1
         self.capitulos_info: List[dict] = []
-        self.personaje_seleccionado_id: Optional[str] = "neil"
+        self.personaje_seleccionado_id: Optional[str] = None
         self.zoom_pct = 100
         self._items_nodos: Dict[str, NodoPersonajeItem] = {}
 
@@ -766,12 +765,12 @@ class CharacterGraphView(QFrame):
             for r in relaciones:
                 self.grafo.agregar_relacion(**r)
             self.grafo.calcular_layout()
-        else:
-            self.grafo.cargar_ejemplo_por_defecto()
 
         todos = self.grafo.obtener_todos_los_personajes()
         if todos and (not self.personaje_seleccionado_id or not self.grafo.obtener_personaje(self.personaje_seleccionado_id)):
             self.personaje_seleccionado_id = todos[0]["id"]
+        elif not todos:
+            self.personaje_seleccionado_id = None
 
         self.refrescar_grafo()
 
@@ -817,6 +816,15 @@ class CharacterGraphView(QFrame):
         self._items_nodos.clear()
 
         nodos, aristas_activas, aristas_futuras = self.grafo.filtrar_por_capitulo(self.capitulo_activo)
+
+        if not self.grafo.obtener_todos_los_personajes():
+            vacio_item = self.scene.addText(
+                "Aún no hay personajes. Crea el primero con «Personaje»",
+                QFont("Georgia", 11),
+            )
+            vacio_item.setDefaultTextColor(QColor(self.paleta["muted"]))
+            rect_txt = vacio_item.boundingRect()
+            vacio_item.setPos((900 - rect_txt.width()) / 2, (560 - rect_txt.height()) / 2)
 
         for n in nodos:
             estado_cap, _ = self.grafo.obtener_estado_en_capitulo(n["id"], self.capitulo_activo)

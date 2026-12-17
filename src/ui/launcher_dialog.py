@@ -1,3 +1,4 @@
+import logging
 import os
 from pathlib import Path
 from PySide6.QtWidgets import (
@@ -10,6 +11,8 @@ from PySide6.QtGui import QCursor
 
 from src.ui.ui_launcher_dialog import Ui_LauncherDialog
 from src.database.connection import crear_nuevo_proyecto
+from src.database.repository import validar_archivo_tinta
+from src.core.texto import nombre_archivo_seguro
 from src.core.theme_manager import (
     obtener_estilo_lanzador, obtener_estilo_tarjeta, obtener_paleta, TEMAS
 )
@@ -17,6 +20,8 @@ from src.core.history_manager import (
     cargar_historial, registrar_proyecto, quitar_de_historial, obtener_info_archivo_tinta
 )
 from src.core.icon_manager import obtener_icono, obtener_pixmap, obtener_icono_app
+
+logger = logging.getLogger(__name__)
 
 
 class EstadoVacioWidget(QWidget):
@@ -273,13 +278,24 @@ class LauncherDialog(QDialog):
             quitar_de_historial(ruta)
             self.cargar_proyectos_recientes()
             return
+        self._abrir_ruta_validada(ruta)
+
+    def _abrir_ruta_validada(self, ruta: str) -> bool:
+        try:
+            validar_archivo_tinta(ruta)
+        except Exception as e:
+            logger.exception("Archivo de proyecto no válido: %s", ruta)
+            QMessageBox.critical(self, "Archivo no válido", f"Este archivo no es un proyecto de Tinta Studio.\n\n{e}")
+            return False
 
         info = obtener_info_archivo_tinta(Path(ruta))
         registrar_proyecto(**info)
+        self.cargar_proyectos_recientes()
 
         self.ruta_proyecto = ruta
         self.proyecto_seleccionado.emit(ruta)
         self.accept()
+        return True
 
     def on_examinar_carpeta(self):
         carpeta = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta para el proyecto")
@@ -291,16 +307,10 @@ class LauncherDialog(QDialog):
             self,
             "Abrir proyecto existente",
             str(Path.home() / "Documents"),
-            "Manuscrito Tinta (*.tinta *.db);;Todos los archivos (*.*)"
+            "Proyectos Tinta Studio (*.tinta)"
         )
         if archivo:
-            info = obtener_info_archivo_tinta(Path(archivo))
-            registrar_proyecto(**info)
-            self.cargar_proyectos_recientes()
-
-            self.ruta_proyecto = archivo
-            self.proyecto_seleccionado.emit(archivo)
-            self.accept()
+            self._abrir_ruta_validada(archivo)
 
     def on_crear_proyecto(self):
         titulo = self.ui.input_titulo.text().strip()
@@ -319,16 +329,37 @@ class LauncherDialog(QDialog):
 
         carpeta_path = Path(carpeta)
         carpeta_path.mkdir(parents=True, exist_ok=True)
-        ruta_archivo = carpeta_path / f"{titulo}.tinta"
+        nombre_seguro = nombre_archivo_seguro(titulo)
+        ruta_archivo = carpeta_path / f"{nombre_seguro}.tinta"
+
+        if ruta_archivo.exists():
+            msg = QMessageBox(self)
+            msg.setIcon(QMessageBox.Icon.Question)
+            msg.setWindowTitle("Proyecto existente")
+            msg.setText(f"Ya existe un proyecto llamado «{ruta_archivo.name}» en esta carpeta.")
+            btn_abrir = msg.addButton("Abrir existente", QMessageBox.ButtonRole.AcceptRole)
+            msg.addButton("Elegir otro nombre", QMessageBox.ButtonRole.RejectRole)
+            msg.exec()
+            if msg.clickedButton() == btn_abrir:
+                self._abrir_ruta_validada(str(ruta_archivo))
+            else:
+                self.ui.input_titulo.setFocus()
+                self.ui.input_titulo.selectAll()
+            return
 
         genero_nombre = genero_seleccionado.split("(")[0].strip()
 
-        crear_nuevo_proyecto(
-            ruta_archivo=ruta_archivo,
-            titulo_novela=titulo,
-            genero=genero_nombre,
-            meta=meta
-        )
+        try:
+            crear_nuevo_proyecto(
+                ruta_archivo=ruta_archivo,
+                titulo_novela=titulo,
+                genero=genero_nombre,
+                meta=meta
+            )
+        except Exception as e:
+            logger.exception("Error al crear el proyecto en %s", ruta_archivo)
+            QMessageBox.critical(self, "Error al crear proyecto", f"No se pudo crear el archivo:\n{e}")
+            return
 
         registrar_proyecto(
             titulo=titulo,
