@@ -70,3 +70,126 @@ def guardar_proyecto_bd(
 
     conn.commit()
     conn.close()
+
+
+def _asegurar_tablas_grafo(cursor):
+    cursor.executescript("""
+        CREATE TABLE IF NOT EXISTS personajes(
+            id TEXT PRIMARY KEY,
+            nombre TEXT NOT NULL,
+            rol TEXT DEFAULT 'Aliado',
+            color TEXT DEFAULT 'green',
+            arquetipo TEXT DEFAULT '',
+            motivacion TEXT DEFAULT '',
+            miedo TEXT DEFAULT '',
+            primera_aparicion INTEGER DEFAULT 1,
+            estado_vital TEXT DEFAULT 'Vivo',
+            notas TEXT DEFAULT '',
+            pos_x REAL,
+            pos_y REAL
+        );
+        CREATE TABLE IF NOT EXISTS relaciones_personajes(
+            origen_id TEXT NOT NULL,
+            destino_id TEXT NOT NULL,
+            tipo TEXT DEFAULT 'Alianza',
+            capitulo INTEGER DEFAULT 1,
+            fuerza INTEGER DEFAULT 2,
+            notas TEXT DEFAULT '',
+            PRIMARY KEY (origen_id, destino_id),
+            FOREIGN KEY (origen_id) REFERENCES personajes(id) ON DELETE CASCADE,
+            FOREIGN KEY (destino_id) REFERENCES personajes(id) ON DELETE CASCADE
+        );
+    """)
+
+
+def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
+    conn = sqlite3.connect(str(ruta_bd))
+    cursor = conn.cursor()
+    _asegurar_tablas_grafo(cursor)
+
+    cursor.execute("""
+        SELECT id, nombre, rol, color, arquetipo, motivacion, miedo,
+               primera_aparicion, estado_vital, notas, pos_x, pos_y
+        FROM personajes;
+    """)
+    personajes = []
+    for fila in cursor.fetchall():
+        personajes.append({
+            "id": fila[0],
+            "nombre": fila[1],
+            "rol": fila[2] or "Aliado",
+            "color": fila[3] or "green",
+            "arquetipo": fila[4] or "",
+            "motivacion": fila[5] or "",
+            "miedo": fila[6] or "",
+            "primera_aparicion": int(fila[7] or 1),
+            "estado_vital": fila[8] or "Vivo",
+            "notas": fila[9] or "",
+            "x": fila[10],
+            "y": fila[11],
+        })
+
+    cursor.execute("""
+        SELECT origen_id, destino_id, tipo, capitulo, fuerza, notas
+        FROM relaciones_personajes;
+    """)
+    relaciones = []
+    for fila in cursor.fetchall():
+        relaciones.append({
+            "origen": fila[0],
+            "destino": fila[1],
+            "tipo": fila[2] or "Alianza",
+            "capitulo": int(fila[3] or 1),
+            "fuerza": int(fila[4] or 2),
+            "notas": fila[5] or "",
+        })
+
+    conn.close()
+    return personajes, relaciones
+
+
+def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: List[dict]) -> None:
+    conn = sqlite3.connect(str(ruta_bd))
+    conn.execute("PRAGMA foreign_keys = ON;")
+    cursor = conn.cursor()
+    _asegurar_tablas_grafo(cursor)
+
+    cursor.execute("DELETE FROM relaciones_personajes;")
+    cursor.execute("DELETE FROM personajes;")
+
+    for p in personajes:
+        cursor.execute("""
+            INSERT INTO personajes(
+                id, nombre, rol, color, arquetipo, motivacion, miedo,
+                primera_aparicion, estado_vital, notas, pos_x, pos_y
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?);
+        """, (
+            p["id"],
+            p["nombre"],
+            p.get("rol", "Aliado"),
+            p.get("color", "green"),
+            p.get("arquetipo", ""),
+            p.get("motivacion", ""),
+            p.get("miedo", ""),
+            int(p.get("primera_aparicion", 1)),
+            p.get("estado_vital", "Vivo"),
+            p.get("notas", ""),
+            p.get("x"),
+            p.get("y"),
+        ))
+
+    for r in relaciones:
+        cursor.execute("""
+            INSERT INTO relaciones_personajes(origen_id, destino_id, tipo, capitulo, fuerza, notas)
+            VALUES(?,?,?,?,?,?);
+        """, (
+            r["origen"],
+            r["destino"],
+            r.get("tipo", "Alianza"),
+            int(r.get("capitulo", 1)),
+            int(r.get("fuerza", 2)),
+            r.get("notas", ""),
+        ))
+
+    conn.commit()
+    conn.close()

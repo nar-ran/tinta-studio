@@ -2,7 +2,7 @@ from datetime import datetime
 from pathlib import Path
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton,
-    QComboBox, QToolButton, QFileDialog, QMessageBox
+    QComboBox, QToolButton, QFileDialog, QMessageBox, QStackedWidget
 )
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCursor, QTextDocument, QKeySequence, QShortcut
@@ -11,10 +11,12 @@ from src.core.icon_manager import obtener_icono_app
 from src.core.theme_manager import obtener_estilo_ventana_principal
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
 from src.database.connection import crear_nuevo_proyecto
-from src.database.repository import cargar_proyecto_bd, guardar_proyecto_bd
+from src.database.repository import (
+    cargar_proyecto_bd, guardar_proyecto_bd, cargar_grafo_bd, guardar_grafo_bd
+)
 from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog
 from src.ui.widgets import (
-    TopBar, SidebarManuscript, EditorCanvas, SidebarInspector, StatusBar
+    TopBar, SidebarManuscript, EditorCanvas, SidebarInspector, StatusBar, CharacterGraphView
 )
 
 
@@ -84,7 +86,12 @@ class MainWindow(QMainWindow):
         layout_cuerpo.addWidget(self.editor_canvas, 1)
         layout_cuerpo.addWidget(self.sidebar_der)
 
-        layout_maestro.addWidget(self.cuerpo, 1)
+        self.vista_personajes = CharacterGraphView(tema=self.tema)
+
+        self.stack_vistas = QStackedWidget()
+        self.stack_vistas.addWidget(self.cuerpo)
+        self.stack_vistas.addWidget(self.vista_personajes)
+        layout_maestro.addWidget(self.stack_vistas, 1)
 
         self.barra_estado = StatusBar(tema=self.tema)
         layout_maestro.addWidget(self.barra_estado)
@@ -97,6 +104,8 @@ class MainWindow(QMainWindow):
         self.top_bar.toggle_sidebar_izq.connect(self._toggle_sidebar_izq)
         self.top_bar.toggle_sidebar_der.connect(self._toggle_sidebar_der)
         self.top_bar.toggle_zen.connect(self._toggle_zen)
+        self.top_bar.modo_cambiado.connect(self._on_modo_cambiado)
+        self.vista_personajes.grafo_modificado.connect(self._marcar_sin_guardar)
         self.top_bar.guardar_solicitado.connect(self.guardar_proyecto)
         self.top_bar.guardar_como_solicitado.connect(self.guardar_proyecto_como)
         self.top_bar.respaldos_solicitado.connect(self._abrir_respaldos)
@@ -184,6 +193,16 @@ class MainWindow(QMainWindow):
 
         cap = self.sidebar_izq.obtener_capitulo_actual()
         self._on_capitulo_seleccionado(cap)
+        caps_todos = self.sidebar_izq.obtener_todos_los_capitulos()
+        try:
+            if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+                pjs, rels = cargar_grafo_bd(self.ruta_proyecto)
+                self.vista_personajes.cargar_datos(pjs, rels, caps_todos)
+            else:
+                self.vista_personajes.cargar_datos([], [], caps_todos)
+        except Exception:
+            self.vista_personajes.cargar_datos([], [], caps_todos)
+
         self._cambios_pendientes = False
         self.barra_estado.actualizar_estado_guardado(True)
 
@@ -306,6 +325,12 @@ class MainWindow(QMainWindow):
                 }
             )
 
+            guardar_grafo_bd(
+                ruta_bd=self.ruta_proyecto,
+                personajes=self.vista_personajes.grafo.obtener_todos_los_personajes(),
+                relaciones=self.vista_personajes.grafo.obtener_todas_las_relaciones(),
+            )
+
             info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))
             registrar_proyecto(
                 titulo=info.get("titulo", Path(self.ruta_proyecto).stem),
@@ -321,6 +346,19 @@ class MainWindow(QMainWindow):
             return True
         except Exception:
             return False
+
+    def _on_modo_cambiado(self, modo: str):
+        if modo == "personajes":
+            self.vista_personajes.actualizar_capitulos_info(self.sidebar_izq.obtener_todos_los_capitulos())
+            self.stack_vistas.setCurrentWidget(self.vista_personajes)
+            self.top_bar.fila_herramientas.hide()
+            self.barra_estado.hide()
+            self.vista_personajes.refrescar_grafo()
+        else:
+            self.stack_vistas.setCurrentWidget(self.cuerpo)
+            self.barra_estado.show()
+            if not self.es_modo_zen:
+                self.top_bar.fila_herramientas.show()
 
     def _on_paginacion_cambiada(self, pag_actual: int, total_paginas: int):
         self.barra_estado.actualizar_paginacion(

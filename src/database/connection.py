@@ -29,6 +29,33 @@ SCHEMA_INICIAL = """
         clave TEXT primary key,
         valor TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS personajes(
+        id TEXT PRIMARY KEY,
+        nombre TEXT NOT NULL,
+        rol TEXT DEFAULT 'Aliado',
+        color TEXT DEFAULT 'green',
+        arquetipo TEXT DEFAULT '',
+        motivacion TEXT DEFAULT '',
+        miedo TEXT DEFAULT '',
+        primera_aparicion INTEGER DEFAULT 1,
+        estado_vital TEXT DEFAULT 'Vivo',
+        notas TEXT DEFAULT '',
+        pos_x REAL,
+        pos_y REAL
+    );
+
+    CREATE TABLE IF NOT EXISTS relaciones_personajes(
+        origen_id TEXT NOT NULL,
+        destino_id TEXT NOT NULL,
+        tipo TEXT DEFAULT 'Alianza',
+        capitulo INTEGER DEFAULT 1,
+        fuerza INTEGER DEFAULT 2,
+        notas TEXT DEFAULT '',
+        PRIMARY KEY (origen_id, destino_id),
+        FOREIGN KEY (origen_id) REFERENCES personajes(id) ON DELETE CASCADE,
+        FOREIGN KEY (destino_id) REFERENCES personajes(id) ON DELETE CASCADE
+    );
 """
 
 def crear_nuevo_proyecto(ruta_archivo: Path, titulo_novela: str, autor: str = 'Anónimo', genero: str = 'General', meta: int = 60000):

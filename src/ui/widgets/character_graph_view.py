@@ -1,0 +1,1126 @@
+import math
+import uuid
+from typing import Dict, List, Optional
+from PySide6.QtWidgets import (
+    QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QGraphicsView, QGraphicsScene, QGraphicsItem, QSlider,
+    QScrollArea, QWidget, QDialog, QFormLayout, QLineEdit,
+    QComboBox, QSpinBox, QTextEdit, QMessageBox
+)
+from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize
+from PySide6.QtGui import (
+    QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
+    QCursor, QPolygonF
+)
+
+from src.core.icon_manager import obtener_icono
+from src.core.narrative_graph import NarrativeGraph, ROLES_COLOR, TIPOS_RELACION
+from src.core.theme_manager import obtener_paleta
+from src.ui.widgets.sidebar_manuscript import a_romano
+
+
+class _PersonajeDialog(QDialog):
+    def __init__(self, personaje: Optional[dict] = None, max_cap: int = 8, tema: str = "pergamino", parent=None):
+        super().__init__(parent)
+        self.personaje = personaje
+        self.paleta = obtener_paleta(tema)
+        self.eliminar_solicitado = False
+
+        self.setWindowTitle("Editar personaje" if personaje else "Nuevo personaje")
+        self.setFixedWidth(400)
+        self.setModal(True)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
+
+        form = QFormLayout()
+        form.setSpacing(8)
+
+        self.input_nombre = QLineEdit(personaje.get("nombre", "") if personaje else "")
+        self.input_nombre.setPlaceholderText("Nombre completo…")
+        form.addRow("Nombre:", self.input_nombre)
+
+        self.combo_rol = QComboBox()
+        self.combo_rol.addItems(list(ROLES_COLOR.keys()))
+        if personaje and personaje.get("rol") in ROLES_COLOR:
+            self.combo_rol.setCurrentText(personaje["rol"])
+        form.addRow("Rol:", self.combo_rol)
+
+        self.spin_aparicion = QSpinBox()
+        self.spin_aparicion.setRange(1, max(12, max_cap))
+        self.spin_aparicion.setValue(int(personaje.get("primera_aparicion", 1)) if personaje else 1)
+        form.addRow("Primera aparición (Cap.):", self.spin_aparicion)
+
+        self.input_arquetipo = QLineEdit(personaje.get("arquetipo", "") if personaje else "")
+        self.input_arquetipo.setPlaceholderText("Ej. El Errante, La Mentora…")
+        form.addRow("Arquetipo:", self.input_arquetipo)
+
+        self.input_motivacion = QTextEdit(personaje.get("motivacion", "") if personaje else "")
+        self.input_motivacion.setFixedHeight(58)
+        form.addRow("Motivación:", self.input_motivacion)
+
+        self.input_miedo = QTextEdit(personaje.get("miedo", "") if personaje else "")
+        self.input_miedo.setFixedHeight(52)
+        form.addRow("Miedo:", self.input_miedo)
+
+        self.input_notas = QTextEdit(personaje.get("notas", "") if personaje else "")
+        self.input_notas.setFixedHeight(58)
+        form.addRow("Notas:", self.input_notas)
+
+        layout.addLayout(form)
+
+        fila_btns = QHBoxLayout()
+        if personaje:
+            btn_elim = QPushButton("Eliminar")
+            btn_elim.setObjectName("btn_peligro")
+            btn_elim.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            btn_elim.clicked.connect(self._on_eliminar)
+            fila_btns.addWidget(btn_elim)
+
+        fila_btns.addStretch(1)
+        btn_cancel = QPushButton("Cancelar")
+        btn_cancel.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_cancel.clicked.connect(self.reject)
+        fila_btns.addWidget(btn_cancel)
+
+        btn_ok = QPushButton("Guardar")
+        btn_ok.setObjectName("btn_primario")
+        btn_ok.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_ok.clicked.connect(self._on_guardar)
+        fila_btns.addWidget(btn_ok)
+
+        layout.addLayout(fila_btns)
+
+        t = self.paleta
+        self.setStyleSheet(f"""
+            QDialog {{ background-color: {t['bg']}; color: {t['text']}; font-family: 'Segoe UI', sans-serif; }}
+            QLineEdit, QComboBox, QSpinBox, QTextEdit {{
+                background-color: {t['panel']}; border: 1px solid {t['line']};
+                border-radius: 4px; padding: 4px 8px; color: {t['head']};
+            }}
+            QPushButton {{
+                background: transparent; border: 1px solid {t['line']}; border-radius: 4px;
+                padding: 6px 14px; color: {t['text']};
+            }}
+            QPushButton:hover {{ background-color: {t['hover']}; }}
+            #btn_primario {{ background-color: {t['gold']}; border: none; color: {t['on']}; font-weight: 600; }}
+            #btn_peligro {{ border-color: {t['red']}; color: {t['red']}; }}
+        """)
+
+    def _on_eliminar(self):
+        self.eliminar_solicitado = True
+        self.accept()
+
+    def _on_guardar(self):
+        if not self.input_nombre.text().strip():
+            QMessageBox.warning(self, "Personaje", "Ingresa el nombre del personaje.")
+            return
+        self.accept()
+
+    def obtener_datos(self) -> dict:
+        rol = self.combo_rol.currentText()
+        return {
+            "nombre": self.input_nombre.text().strip(),
+            "rol": rol,
+            "color": ROLES_COLOR.get(rol, "green"),
+            "primera_aparicion": self.spin_aparicion.value(),
+            "arquetipo": self.input_arquetipo.text().strip(),
+            "motivacion": self.input_motivacion.toPlainText().strip(),
+            "miedo": self.input_miedo.toPlainText().strip(),
+            "notas": self.input_notas.toPlainText().strip(),
+        }
+
+
+class _RelacionDialog(QDialog):
+    def __init__(self, personajes: List[dict], capitulo_actual: int = 1, tema: str = "pergamino", parent=None):
+        super().__init__(parent)
+        self.paleta = obtener_paleta(tema)
+        self.setWindowTitle("Nueva relación")
+        self.setFixedWidth(360)
+        self.setModal(True)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
+
+        form = QFormLayout()
+        form.setSpacing(8)
+
+        self.combo_origen = QComboBox()
+        self.combo_destino = QComboBox()
+        for p in personajes:
+            self.combo_origen.addItem(p["nombre"], p["id"])
+            self.combo_destino.addItem(p["nombre"], p["id"])
+        if len(personajes) > 1:
+            self.combo_destino.setCurrentIndex(1)
+
+        form.addRow("Desde:", self.combo_origen)
+        form.addRow("Hacia:", self.combo_destino)
+
+        self.combo_tipo = QComboBox()
+        self.combo_tipo.addItems(TIPOS_RELACION)
+        form.addRow("Tipo de vínculo:", self.combo_tipo)
+
+        self.spin_capitulo = QSpinBox()
+        self.spin_capitulo.setRange(1, 30)
+        self.spin_capitulo.setValue(capitulo_actual)
+        form.addRow("Surge en capítulo:", self.spin_capitulo)
+
+        self.spin_fuerza = QSpinBox()
+        self.spin_fuerza.setRange(1, 5)
+        self.spin_fuerza.setValue(3)
+        form.addRow("Fuerza (1–5):", self.spin_fuerza)
+
+        layout.addLayout(form)
+
+        fila_btns = QHBoxLayout()
+        fila_btns.addStretch(1)
+        btn_cancel = QPushButton("Cancelar")
+        btn_cancel.clicked.connect(self.reject)
+        fila_btns.addWidget(btn_cancel)
+
+        btn_ok = QPushButton("Conectar")
+        btn_ok.setObjectName("btn_primario")
+        btn_ok.clicked.connect(self._on_conectar)
+        fila_btns.addWidget(btn_ok)
+        layout.addLayout(fila_btns)
+
+        t = self.paleta
+        self.setStyleSheet(f"""
+            QDialog {{ background-color: {t['bg']}; color: {t['text']}; font-family: 'Segoe UI', sans-serif; }}
+            QComboBox, QSpinBox {{
+                background-color: {t['panel']}; border: 1px solid {t['line']};
+                border-radius: 4px; padding: 4px 8px; color: {t['head']};
+            }}
+            QPushButton {{
+                background: transparent; border: 1px solid {t['line']}; border-radius: 4px;
+                padding: 6px 14px; color: {t['text']};
+            }}
+            QPushButton:hover {{ background-color: {t['hover']}; }}
+            #btn_primario {{ background-color: {t['gold']}; border: none; color: {t['on']}; font-weight: 600; }}
+        """)
+
+    def _on_conectar(self):
+        if self.combo_origen.currentData() == self.combo_destino.currentData():
+            QMessageBox.warning(self, "Relación", "Selecciona dos personajes distintos.")
+            return
+        self.accept()
+
+    def obtener_datos(self) -> dict:
+        return {
+            "origen": self.combo_origen.currentData(),
+            "destino": self.combo_destino.currentData(),
+            "tipo": self.combo_tipo.currentText(),
+            "capitulo": self.spin_capitulo.value(),
+            "fuerza": self.spin_fuerza.value(),
+        }
+
+
+RADIO_NODO = 38
+
+
+class AristaRelacionItem(QGraphicsItem):
+    def __init__(self, origen_item, destino_item, datos: dict, futura: bool, destacada: bool, paleta: dict):
+        super().__init__()
+        self.origen_item = origen_item
+        self.destino_item = destino_item
+        self.datos = datos
+        self.futura = futura
+        self.destacada = destacada
+        self.paleta = paleta
+        self.setZValue(1)
+
+    def boundingRect(self) -> QRectF:
+        p1 = self.origen_item.pos()
+        p2 = self.destino_item.pos()
+        extra = 48
+        return QRectF(p1, p2).normalized().adjusted(-extra, -extra, extra, extra)
+
+    def actualizar_geometria(self):
+        self.prepareGeometryChange()
+        self.update()
+
+    def paint(self, painter: QPainter, option, widget=None):
+        p1 = self.origen_item.pos()
+        p2 = self.destino_item.pos()
+        dx = p2.x() - p1.x()
+        dy = p2.y() - p1.y()
+        dist = math.hypot(dx, dy)
+        if dist <= (RADIO_NODO * 2 + 8):
+            return
+
+        ux, uy = dx / dist, dy / dist
+        margen_borde = RADIO_NODO + 4
+        inicio = QPointF(p1.x() + ux * margen_borde, p1.y() + uy * margen_borde)
+        fin = QPointF(p2.x() - ux * margen_borde, p2.y() - uy * margen_borde)
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        if self.futura:
+            color_linea = QColor(self.paleta["dim"])
+            color_linea.setAlpha(150)
+            pen = QPen(color_linea, 1.3, Qt.PenStyle.DashLine)
+        elif self.destacada:
+            pen = QPen(QColor(self.paleta["gold"]), 1.8, Qt.PenStyle.SolidLine)
+        else:
+            pen = QPen(QColor(self.paleta["muted"]), 1.4, Qt.PenStyle.SolidLine)
+
+        painter.setPen(pen)
+        painter.drawLine(inicio, fin)
+
+        # Punta de flecha en el borde del círculo destino
+        angulo = math.atan2(dy, dx)
+        tam_flecha = 8.5
+        p_a = QPointF(fin.x() - tam_flecha * math.cos(angulo - math.pi / 6), fin.y() - tam_flecha * math.sin(angulo - math.pi / 6))
+        p_b = QPointF(fin.x() - tam_flecha * math.cos(angulo + math.pi / 6), fin.y() - tam_flecha * math.sin(angulo + math.pi / 6))
+        painter.setBrush(QBrush(pen.color()))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawPolygon(QPolygonF([fin, p_a, p_b]))
+
+        # Etiqueta central en pastilla
+        etiqueta = self.datos.get("tipo", "")
+        if etiqueta:
+            medio = QPointF((inicio.x() + fin.x()) / 2, (inicio.y() + fin.y()) / 2)
+            font = QFont("Segoe UI", 8)
+            painter.setFont(font)
+            fm = QFontMetrics(font)
+            w_txt = fm.horizontalAdvance(etiqueta) + 12
+            rect_lbl = QRectF(medio.x() - w_txt / 2, medio.y() - 9, w_txt, 18)
+
+            bg_lbl = QColor(self.paleta["panel"])
+            bg_lbl.setAlpha(235 if not self.futura else 170)
+            painter.setBrush(bg_lbl)
+            borde_lbl = QColor(self.paleta["line"])
+            if self.futura:
+                borde_lbl.setAlpha(130)
+            painter.setPen(QPen(borde_lbl, 1))
+            painter.drawRoundedRect(rect_lbl, 4, 4)
+
+            txt_color = QColor(self.paleta["dim"] if self.futura else self.paleta["muted"])
+            painter.setPen(txt_color)
+            painter.drawText(rect_lbl, Qt.AlignmentFlag.AlignCenter, etiqueta)
+
+        painter.restore()
+
+
+class NodoPersonajeItem(QGraphicsItem):
+    def __init__(self, datos: dict, paleta: dict, on_seleccionado, on_movido):
+        super().__init__()
+        self.datos = datos
+        self.paleta = paleta
+        self.on_seleccionado = on_seleccionado
+        self.on_movido = on_movido
+        self.seleccionado = False
+        self.aristas: List[AristaRelacionItem] = []
+
+        self.setFlags(
+            QGraphicsItem.GraphicsItemFlag.ItemIsMovable
+            | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges
+        )
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.setZValue(2)
+        self.setPos(float(datos.get("x") or 200.0), float(datos.get("y") or 200.0))
+
+    def boundingRect(self) -> QRectF:
+        r = RADIO_NODO + 8
+        return QRectF(-r, -r, r * 2, r * 2)
+
+    def itemChange(self, change, value):
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
+            for arista in self.aristas:
+                arista.actualizar_geometria()
+        return super().itemChange(change, value)
+
+    def mousePressEvent(self, event):
+        self.on_seleccionado(self.datos["id"])
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        pos = self.pos()
+        self.on_movido(self.datos["id"], round(pos.x(), 1), round(pos.y(), 1))
+
+    def paint(self, painter: QPainter, option, widget=None):
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+
+        r = RADIO_NODO
+        circ_rect = QRectF(-r, -r, r * 2, r * 2)
+        color_clave = self.datos.get("color", "green")
+        color_rol = QColor(self.paleta.get(color_clave, self.paleta["green"]))
+
+        # Sombra sutil bajo el círculo
+        sombra_rect = circ_rect.translated(0, 3)
+        painter.setBrush(QColor(0, 0, 0, 28))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(sombra_rect)
+
+        # Halo dorado si está seleccionado
+        if self.seleccionado:
+            halo_color = QColor(self.paleta["gold"])
+            halo_color.setAlpha(75)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(halo_color, 6.0))
+            painter.drawEllipse(circ_rect.adjusted(-2, -2, 2, 2))
+
+        # Fondo del círculo y borde de rol
+        if self.seleccionado:
+            fondo_nodo = QColor("#EFE6D5") if self.paleta.get("id") == "pergamino" else QColor(self.paleta["hover"])
+        else:
+            fondo_nodo = QColor("#FAF7F0") if self.paleta.get("id") == "pergamino" else QColor(self.paleta["panel"])
+        painter.setBrush(fondo_nodo)
+        painter.setPen(QPen(color_rol, 2.2))
+        painter.drawEllipse(circ_rect)
+
+        # Inicial arriba centrada
+        nombre = self.datos.get("nombre", "?")
+        inicial = nombre[0].upper() if nombre else "?"
+        painter.setPen(color_rol)
+        painter.setFont(QFont("Georgia", 11))
+        painter.drawText(QRectF(-r, -20, r * 2, 18), Qt.AlignmentFlag.AlignCenter, inicial)
+
+        # Nombre corto centrado debajo de la inicial
+        if nombre.startswith("Conde ") or nombre.startswith("Lady "):
+            nombre_corto = nombre
+        else:
+            nombre_corto = nombre.split()[0]
+
+        painter.setPen(QColor(self.paleta["head"]))
+        font_nom = QFont("Georgia", 9)
+        painter.setFont(font_nom)
+        fm = QFontMetrics(font_nom)
+        elided = fm.elidedText(nombre_corto, Qt.TextElideMode.ElideRight, r * 2 - 12)
+        painter.drawText(QRectF(-r + 6, 0, r * 2 - 12, 22), Qt.AlignmentFlag.AlignCenter, elided)
+
+        painter.restore()
+
+
+class GraphCanvasView(QGraphicsView):
+    def __init__(self, scene: QGraphicsScene, paleta: dict, parent=None):
+        super().__init__(scene, parent)
+        self.paleta = paleta
+        self.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+
+    def drawBackground(self, painter: QPainter, rect: QRectF):
+        painter.fillRect(rect, QColor(self.paleta["bg"]))
+        paso = 24
+        left = int(rect.left()) - (int(rect.left()) % paso)
+        top = int(rect.top()) - (int(rect.top()) % paso)
+
+        painter.setPen(QPen(QColor(self.paleta["line"]), 1.2))
+        puntos = []
+        x = left
+        while x < rect.right():
+            y = top
+            while y < rect.bottom():
+                puntos.append(QPointF(x, y))
+                y += paso
+            x += paso
+        if puntos:
+            painter.drawPoints(puntos)
+
+
+class CharacterGraphView(QFrame):
+    grafo_modificado = Signal()
+
+    def __init__(self, tema: str = "pergamino", parent=None):
+        super().__init__(parent)
+        self.tema = tema
+        self.paleta = obtener_paleta(tema)
+        self.grafo = NarrativeGraph()
+        self.grafo.cargar_ejemplo_por_defecto()
+
+        self.capitulo_activo = 1
+        self.capitulos_info: List[dict] = []
+        self.personaje_seleccionado_id: Optional[str] = "neil"
+        self.zoom_pct = 100
+        self._items_nodos: Dict[str, NodoPersonajeItem] = {}
+
+        self.setObjectName("character_graph_view")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+        self._inicializar_ui()
+        self._aplicar_estilo()
+        self.refrescar_grafo()
+
+    def _inicializar_ui(self):
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+
+        # Barra superior del grafo (44 px)
+        barra = QFrame()
+        barra.setObjectName("graph_toolbar")
+        barra.setFixedHeight(44)
+        b_layout = QHBoxLayout(barra)
+        b_layout.setContentsMargins(14, 0, 14, 0)
+        b_layout.setSpacing(8)
+
+        lbl_tit = QLabel("Vínculos de personajes")
+        lbl_tit.setObjectName("graph_titulo")
+        b_layout.addWidget(lbl_tit)
+
+        self.btn_nuevo_pj = QPushButton("Personaje")
+        self.btn_nuevo_pj.setObjectName("graph_btn_accion")
+        self.btn_nuevo_pj.setFixedHeight(28)
+        self.btn_nuevo_pj.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_nuevo_pj.setIcon(obtener_icono("ph.user-plus", color=self.paleta["blue"], tamano=14))
+        self.btn_nuevo_pj.setIconSize(QSize(14, 14))
+        self.btn_nuevo_pj.clicked.connect(self._agregar_personaje_dialogo)
+        b_layout.addWidget(self.btn_nuevo_pj)
+
+        self.btn_nueva_rel = QPushButton("Relación")
+        self.btn_nueva_rel.setObjectName("graph_btn_accion")
+        self.btn_nueva_rel.setFixedHeight(28)
+        self.btn_nueva_rel.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_nueva_rel.setIcon(obtener_icono("ph.arrow-right", color=self.paleta["blue"], tamano=14))
+        self.btn_nueva_rel.setIconSize(QSize(14, 14))
+        self.btn_nueva_rel.clicked.connect(self._agregar_relacion_dialogo)
+        b_layout.addWidget(self.btn_nueva_rel)
+
+        b_layout.addStretch(1)
+
+        for texto_leg, color_key in [
+            ("Protagonista", "gold"),
+            ("Aliado", "green"),
+            ("Antagonista", "red"),
+        ]:
+            aro = QLabel()
+            aro.setFixedSize(10, 10)
+            aro.setStyleSheet(
+                f"background: transparent; border: 2px solid {self.paleta[color_key]}; border-radius: 5px;"
+            )
+            lbl = QLabel(texto_leg)
+            lbl.setObjectName("graph_leyenda")
+            b_layout.addWidget(aro)
+            b_layout.addWidget(lbl)
+            b_layout.addSpacing(8)
+
+        lbl_fut = QLabel("--- Aún no ocurre")
+        lbl_fut.setObjectName("graph_leyenda")
+        b_layout.addWidget(lbl_fut)
+
+        raiz.addWidget(barra)
+
+        # Cuerpo: Lienzo + Línea de tiempo a la izquierda, Ficha a la derecha
+        cuerpo = QHBoxLayout()
+        cuerpo.setContentsMargins(0, 0, 0, 0)
+        cuerpo.setSpacing(0)
+
+        col_izq = QVBoxLayout()
+        col_izq.setContentsMargins(0, 0, 0, 0)
+        col_izq.setSpacing(0)
+
+        # Contenedor del canvas + controles de zoom flotantes
+        canvas_wrap = QFrame()
+        canvas_wrap_layout = QVBoxLayout(canvas_wrap)
+        canvas_wrap_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.scene = QGraphicsScene(0, 0, 900, 560)
+        self.view = GraphCanvasView(self.scene, self.paleta)
+        canvas_wrap_layout.addWidget(self.view)
+
+        self.zoom_box = QFrame(canvas_wrap)
+        self.zoom_box.setObjectName("graph_zoom_box")
+        z_layout = QHBoxLayout(self.zoom_box)
+        z_layout.setContentsMargins(4, 4, 4, 4)
+        z_layout.setSpacing(4)
+
+        btn_z_out = QPushButton("-")
+        btn_z_out.setFixedSize(24, 24)
+        btn_z_out.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_z_out.clicked.connect(lambda: self._cambiar_zoom(-15))
+        z_layout.addWidget(btn_z_out)
+
+        self.lbl_zoom = QLabel("100 %")
+        self.lbl_zoom.setObjectName("graph_zoom_lbl")
+        self.lbl_zoom.setMinimumWidth(42)
+        self.lbl_zoom.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        z_layout.addWidget(self.lbl_zoom)
+
+        btn_z_in = QPushButton("+")
+        btn_z_in.setFixedSize(24, 24)
+        btn_z_in.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_z_in.clicked.connect(lambda: self._cambiar_zoom(15))
+        z_layout.addWidget(btn_z_in)
+
+        btn_centrar = QPushButton("Centrar")
+        btn_centrar.setFixedHeight(24)
+        btn_centrar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_centrar.clicked.connect(self._centrar_grafo)
+        z_layout.addWidget(btn_centrar)
+
+        self.zoom_box.adjustSize()
+
+        col_izq.addWidget(canvas_wrap, 1)
+
+        # Línea de tiempo inferior (60 px)
+        timeline = QFrame()
+        timeline.setObjectName("graph_timeline")
+        timeline.setFixedHeight(60)
+        t_layout = QHBoxLayout(timeline)
+        t_layout.setContentsMargins(18, 0, 18, 0)
+        t_layout.setSpacing(14)
+
+        self.btn_cap_prev = QPushButton()
+        self.btn_cap_prev.setObjectName("graph_btn_tl")
+        self.btn_cap_prev.setFixedSize(28, 28)
+        self.btn_cap_prev.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_cap_prev.setIcon(obtener_icono("ph.caret-left", color=self.paleta["text"], tamano=13))
+        self.btn_cap_prev.clicked.connect(lambda: self._mover_capitulo(-1))
+        t_layout.addWidget(self.btn_cap_prev)
+
+        cap_info_col = QVBoxLayout()
+        cap_info_col.setSpacing(2)
+        lbl_cap_sub = QLabel("Capítulo activo")
+        lbl_cap_sub.setObjectName("graph_tl_sub")
+        cap_info_col.addWidget(lbl_cap_sub)
+        self.lbl_cap_activo = QLabel("Cap. I")
+        self.lbl_cap_activo.setObjectName("graph_tl_titulo")
+        self.lbl_cap_activo.setFixedWidth(200)
+        cap_info_col.addWidget(self.lbl_cap_activo)
+        t_layout.addLayout(cap_info_col)
+
+        slider_col = QVBoxLayout()
+        slider_col.setSpacing(2)
+
+        self.slider_capitulo = QSlider(Qt.Orientation.Horizontal)
+        self.slider_capitulo.setObjectName("graph_slider")
+        self.slider_capitulo.setRange(1, 8)
+        self.slider_capitulo.setValue(1)
+        self.slider_capitulo.valueChanged.connect(self._on_slider_capitulo_cambiado)
+        slider_col.addWidget(self.slider_capitulo)
+
+        self.fila_romanos = QHBoxLayout()
+        self.fila_romanos.setContentsMargins(4, 0, 4, 0)
+        for idx_r in range(1, 9):
+            lbl_r = QLabel(a_romano(idx_r))
+            lbl_r.setObjectName("graph_tl_romano")
+            lbl_r.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.fila_romanos.addWidget(lbl_r)
+            if idx_r < 8:
+                self.fila_romanos.addStretch(1)
+        slider_col.addLayout(self.fila_romanos)
+
+        t_layout.addLayout(slider_col, 1)
+
+        self.btn_cap_next = QPushButton()
+        self.btn_cap_next.setObjectName("graph_btn_tl")
+        self.btn_cap_next.setFixedSize(28, 28)
+        self.btn_cap_next.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_cap_next.setIcon(obtener_icono("ph.caret-right", color=self.paleta["text"], tamano=13))
+        self.btn_cap_next.clicked.connect(lambda: self._mover_capitulo(1))
+        t_layout.addWidget(self.btn_cap_next)
+
+        col_izq.addWidget(timeline)
+        cuerpo.addLayout(col_izq, 1)
+
+        # Panel derecho: FICHA (268 px)
+        self.panel_ficha = QFrame()
+        self.panel_ficha.setObjectName("graph_ficha")
+        self.panel_ficha.setFixedWidth(268)
+        ficha_raiz = QVBoxLayout(self.panel_ficha)
+        ficha_raiz.setContentsMargins(0, 0, 0, 0)
+        ficha_raiz.setSpacing(0)
+
+        ficha_hdr = QFrame()
+        ficha_hdr.setObjectName("graph_ficha_hdr")
+        hdr_layout = QVBoxLayout(ficha_hdr)
+        hdr_layout.setContentsMargins(18, 16, 18, 14)
+        hdr_layout.setSpacing(6)
+
+        lbl_ficha = QLabel("FICHA")
+        lbl_ficha.setObjectName("graph_ficha_sub")
+        hdr_layout.addWidget(lbl_ficha)
+
+        self.lbl_ficha_nombre = QLabel("—")
+        self.lbl_ficha_nombre.setObjectName("graph_ficha_nombre")
+        self.lbl_ficha_nombre.setWordWrap(True)
+        hdr_layout.addWidget(self.lbl_ficha_nombre)
+
+        self.lbl_ficha_rol = QLabel("Rol")
+        self.lbl_ficha_rol.setObjectName("graph_ficha_rol")
+        self.lbl_ficha_rol.setSizePolicy(self.lbl_ficha_rol.sizePolicy().horizontalPolicy(), self.lbl_ficha_rol.sizePolicy().verticalPolicy())
+        hdr_layout.addWidget(self.lbl_ficha_rol, 0, Qt.AlignmentFlag.AlignLeft)
+        ficha_raiz.addWidget(ficha_hdr)
+
+        scroll_ficha = QScrollArea()
+        scroll_ficha.setWidgetResizable(True)
+        scroll_ficha.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_ficha.setObjectName("graph_ficha_scroll")
+
+        cont_ficha = QWidget()
+        cont_ficha.setObjectName("graph_ficha_contenido")
+        cont_layout = QVBoxLayout(cont_ficha)
+        cont_layout.setContentsMargins(18, 14, 18, 14)
+        cont_layout.setSpacing(12)
+
+        self.lbl_estado_titulo = QLabel("Estado vital en Cap. I")
+        self.lbl_estado_titulo.setObjectName("graph_ficha_campo")
+        cont_layout.addWidget(self.lbl_estado_titulo)
+
+        fila_vital = QHBoxLayout()
+        fila_vital.setSpacing(4)
+        self.btns_vital: Dict[str, QPushButton] = {}
+        for estado in ("Vivo", "Fallecido", "Desaparecido"):
+            b = QPushButton(estado)
+            b.setObjectName(f"graph_btn_vital_{estado.lower()}")
+            b.setProperty("class", "graph_btn_vital")
+            b.setCheckable(True)
+            b.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            b.clicked.connect(lambda checked, est=estado: self._cambiar_estado_vital(est))
+            fila_vital.addWidget(b)
+            self.btns_vital[estado] = b
+        cont_layout.addLayout(fila_vital)
+
+        self.lbl_ficha_aparicion = self._agregar_campo_ficha(cont_layout, "Primera aparición")
+        self.lbl_ficha_arquetipo = self._agregar_campo_ficha(cont_layout, "Arquetipo")
+        self.lbl_ficha_motivacion = self._agregar_campo_ficha(cont_layout, "Motivación", serif=True)
+        self.lbl_ficha_miedo = self._agregar_campo_ficha(cont_layout, "Miedo", serif=True)
+
+        lbl_rels = QLabel("Relaciones hasta Cap. I")
+        lbl_rels.setObjectName("graph_ficha_campo")
+        self.lbl_rels_titulo = lbl_rels
+        cont_layout.addWidget(lbl_rels)
+
+        self.layout_relaciones = QVBoxLayout()
+        self.layout_relaciones.setSpacing(6)
+        cont_layout.addLayout(self.layout_relaciones)
+
+        self.lbl_ficha_notas = self._agregar_campo_ficha(cont_layout, "Notas de evolución", serif=True)
+        cont_layout.addStretch(1)
+
+        scroll_ficha.setWidget(cont_ficha)
+        ficha_raiz.addWidget(scroll_ficha, 1)
+
+        ficha_footer = QFrame()
+        ficha_footer.setObjectName("graph_ficha_footer")
+        ff_layout = QHBoxLayout(ficha_footer)
+        ff_layout.setContentsMargins(18, 12, 18, 12)
+        self.btn_editar_ficha = QPushButton("Editar ficha")
+        self.btn_editar_ficha.setObjectName("graph_btn_editar")
+        self.btn_editar_ficha.setFixedHeight(32)
+        self.btn_editar_ficha.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_editar_ficha.setIcon(obtener_icono("ph.pencil-simple", color=self.paleta["gold"], tamano=14))
+        self.btn_editar_ficha.clicked.connect(self._editar_personaje_actual)
+        ff_layout.addWidget(self.btn_editar_ficha)
+        ficha_raiz.addWidget(ficha_footer)
+
+        cuerpo.addWidget(self.panel_ficha)
+        raiz.addLayout(cuerpo, 1)
+
+    def _agregar_campo_ficha(self, parent_layout: QVBoxLayout, titulo: str, serif: bool = False) -> QLabel:
+        lbl_tit = QLabel(titulo)
+        lbl_tit.setObjectName("graph_ficha_campo")
+        parent_layout.addWidget(lbl_tit)
+
+        lbl_val = QLabel("—")
+        lbl_val.setObjectName("graph_ficha_valor_serif" if serif else "graph_ficha_valor")
+        lbl_val.setWordWrap(True)
+        parent_layout.addWidget(lbl_val)
+        return lbl_val
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._posicionar_zoom_box()
+
+    def _posicionar_zoom_box(self):
+        if hasattr(self, "zoom_box") and self.view.viewport():
+            parent_w = self.view.width()
+            parent_h = self.view.height()
+            self.zoom_box.move(
+                max(10, parent_w - self.zoom_box.width() - 14),
+                max(10, parent_h - self.zoom_box.height() - 14),
+            )
+            self.zoom_box.raise_()
+
+    def cargar_datos(self, personajes: List[dict], relaciones: List[dict], capitulos: List[dict]):
+        self.capitulos_info = capitulos or []
+        max_cap = max(len(self.capitulos_info), 8)
+        self.slider_capitulo.blockSignals(True)
+        self.slider_capitulo.setRange(1, max_cap)
+        self.slider_capitulo.setValue(min(self.capitulo_activo, max_cap))
+        self.slider_capitulo.blockSignals(False)
+
+        self.grafo.limpiar()
+        if personajes:
+            for p in personajes:
+                self.grafo.agregar_personaje(**p)
+            for r in relaciones:
+                self.grafo.agregar_relacion(**r)
+            self.grafo.calcular_layout()
+        else:
+            self.grafo.cargar_ejemplo_por_defecto()
+
+        todos = self.grafo.obtener_todos_los_personajes()
+        if todos and (not self.personaje_seleccionado_id or not self.grafo.obtener_personaje(self.personaje_seleccionado_id)):
+            self.personaje_seleccionado_id = todos[0]["id"]
+
+        self.refrescar_grafo()
+
+    def actualizar_capitulos_info(self, capitulos: List[dict]):
+        self.capitulos_info = capitulos or []
+        max_cap = max(len(self.capitulos_info), 8)
+        self.slider_capitulo.setRange(1, max_cap)
+        self._actualizar_etiqueta_capitulo()
+
+    def _actualizar_etiqueta_capitulo(self):
+        cap_idx = self.capitulo_activo - 1
+        romano = a_romano(self.capitulo_activo)
+        if 0 <= cap_idx < len(self.capitulos_info):
+            tit = self.capitulos_info[cap_idx].get("titulo", "")
+            self.lbl_cap_activo.setText(f"Cap. {romano}: {tit}")
+        else:
+            self.lbl_cap_activo.setText(f"Cap. {romano}")
+
+    def _mover_capitulo(self, delta: int):
+        nuevo = max(1, min(self.slider_capitulo.maximum(), self.capitulo_activo + delta))
+        self.slider_capitulo.setValue(nuevo)
+
+    def _on_slider_capitulo_cambiado(self, valor: int):
+        self.capitulo_activo = valor
+        self.refrescar_grafo()
+
+    def _cambiar_zoom(self, delta: int):
+        nuevo = max(50, min(200, self.zoom_pct + delta))
+        factor = nuevo / self.zoom_pct
+        self.zoom_pct = nuevo
+        self.view.scale(factor, factor)
+        self.lbl_zoom.setText(f"{self.zoom_pct} %")
+
+    def _centrar_grafo(self):
+        self.view.resetTransform()
+        self.zoom_pct = 100
+        self.lbl_zoom.setText("100 %")
+        self.view.centerOn(self.scene.itemsBoundingRect().center())
+
+    def refrescar_grafo(self):
+        self._actualizar_etiqueta_capitulo()
+        self.scene.clear()
+        self._items_nodos.clear()
+
+        nodos, aristas_activas, aristas_futuras = self.grafo.filtrar_por_capitulo(self.capitulo_activo)
+
+        for n in nodos:
+            item = NodoPersonajeItem(
+                datos=n,
+                paleta=self.paleta,
+                on_seleccionado=self._seleccionar_personaje,
+                on_movido=self._on_nodo_movido,
+            )
+            item.seleccionado = (n["id"] == self.personaje_seleccionado_id)
+            self.scene.addItem(item)
+            self._items_nodos[n["id"]] = item
+
+        for arista_datos, es_futura in [(a, False) for a in aristas_activas] + [(a, True) for a in aristas_futuras]:
+            u_item = self._items_nodos.get(arista_datos["origen"])
+            v_item = self._items_nodos.get(arista_datos["destino"])
+            if u_item and v_item:
+                destacada = (
+                    not es_futura
+                    and (arista_datos["origen"] == self.personaje_seleccionado_id or arista_datos["destino"] == self.personaje_seleccionado_id)
+                )
+                arista_item = AristaRelacionItem(u_item, v_item, arista_datos, es_futura, destacada, self.paleta)
+                u_item.aristas.append(arista_item)
+                v_item.aristas.append(arista_item)
+                self.scene.addItem(arista_item)
+
+        self._actualizar_ficha()
+        self._posicionar_zoom_box()
+
+    def _seleccionar_personaje(self, id_personaje: str):
+        self.personaje_seleccionado_id = id_personaje
+        for nid, item in self._items_nodos.items():
+            item.seleccionado = (nid == id_personaje)
+            item.update()
+            for arista in item.aristas:
+                if not arista.futura:
+                    arista.destacada = (
+                        arista.datos["origen"] == id_personaje or arista.datos["destino"] == id_personaje
+                    )
+                    arista.update()
+        self._actualizar_ficha()
+
+    def _on_nodo_movido(self, id_personaje: str, x: float, y: float):
+        self.grafo.actualizar_personaje(id_personaje, x=x, y=y)
+        self.grafo_modificado.emit()
+
+    def _actualizar_ficha(self):
+        romano = a_romano(self.capitulo_activo)
+        self.lbl_estado_titulo.setText(f"Estado vital en Cap. {romano}")
+        self.lbl_rels_titulo.setText(f"Relaciones hasta Cap. {romano}")
+
+        while self.layout_relaciones.count():
+            child = self.layout_relaciones.takeAt(0)
+            if child.widget():
+                w = child.widget()
+                w.setParent(None)
+                w.deleteLater()
+
+        pj = self.grafo.obtener_personaje(self.personaje_seleccionado_id) if self.personaje_seleccionado_id else None
+        if not pj:
+            self.lbl_ficha_nombre.setText("Sin selección")
+            self.lbl_ficha_rol.setText("—")
+            self.btn_editar_ficha.setEnabled(False)
+            return
+
+        self.btn_editar_ficha.setEnabled(True)
+        self.lbl_ficha_nombre.setText(pj["nombre"])
+        color_hex = self.paleta.get(pj.get("color", "green"), self.paleta["green"])
+        self.lbl_ficha_rol.setText(pj.get("rol", "Aliado"))
+        self.lbl_ficha_rol.setStyleSheet(
+            f"border: 1px solid {color_hex}; color: {color_hex}; border-radius: 9px; padding: 2px 8px; font-size: 11px;"
+        )
+
+        estado_vital = pj.get("estado_vital", "Vivo")
+        for est, btn in self.btns_vital.items():
+            btn.setChecked(est == estado_vital)
+
+        cap_ap = pj.get("primera_aparicion", 1)
+        self.lbl_ficha_aparicion.setText(f"Capítulo {a_romano(cap_ap)}")
+        self.lbl_ficha_arquetipo.setText(pj.get("arquetipo") or "—")
+        self.lbl_ficha_motivacion.setText(pj.get("motivacion") or "—")
+        self.lbl_ficha_miedo.setText(pj.get("miedo") or "—")
+        self.lbl_ficha_notas.setText(pj.get("notas") or "—")
+
+        conexiones = self.grafo.obtener_conexiones_personaje(pj["id"], self.capitulo_activo)
+        if not conexiones:
+            lbl_vacio = QLabel("Sin vínculos todavía en este punto.")
+            lbl_vacio.setObjectName("graph_ficha_vacio")
+            self.layout_relaciones.addWidget(lbl_vacio)
+        else:
+            for c in conexiones:
+                fila = QWidget()
+                fl = QHBoxLayout(fila)
+                fl.setContentsMargins(0, 0, 0, 0)
+                fl.setSpacing(6)
+                dot = QLabel("●")
+                dot_c = self.paleta.get(c["otro_color"], self.paleta["green"])
+                dot.setStyleSheet(f"color: {dot_c}; font-size: 9px;")
+                fl.addWidget(dot)
+                nom = QLabel(c["otro_nombre"])
+                nom.setObjectName("graph_ficha_valor")
+                fl.addWidget(nom, 1)
+                det = QLabel(f"{c['tipo']} · C{c['capitulo']}")
+                det.setObjectName("graph_ficha_campo")
+                fl.addWidget(det)
+                self.layout_relaciones.addWidget(fila)
+
+    def _cambiar_estado_vital(self, estado: str):
+        if not self.personaje_seleccionado_id:
+            return
+        self.grafo.actualizar_personaje(self.personaje_seleccionado_id, estado_vital=estado)
+        self._actualizar_ficha()
+        self.grafo_modificado.emit()
+
+    def _agregar_personaje_dialogo(self):
+        dlg = _PersonajeDialog(max_cap=self.slider_capitulo.maximum(), tema=self.tema, parent=self)
+        if dlg.exec():
+            datos = dlg.obtener_datos()
+            nuevo_id = f"pj_{uuid.uuid4().hex[:8]}"
+            self.grafo.agregar_personaje(id=nuevo_id, **datos)
+            self.grafo.calcular_layout()
+            self.personaje_seleccionado_id = nuevo_id
+            if datos["primera_aparicion"] > self.capitulo_activo:
+                self.slider_capitulo.setValue(datos["primera_aparicion"])
+            else:
+                self.refrescar_grafo()
+            self.grafo_modificado.emit()
+
+    def _editar_personaje_actual(self):
+        if not self.personaje_seleccionado_id:
+            return
+        pj = self.grafo.obtener_personaje(self.personaje_seleccionado_id)
+        if not pj:
+            return
+        dlg = _PersonajeDialog(personaje=pj, max_cap=self.slider_capitulo.maximum(), tema=self.tema, parent=self)
+        if dlg.exec():
+            if dlg.eliminar_solicitado:
+                self.grafo.eliminar_personaje(pj["id"])
+                todos = self.grafo.obtener_todos_los_personajes()
+                self.personaje_seleccionado_id = todos[0]["id"] if todos else None
+            else:
+                self.grafo.actualizar_personaje(pj["id"], **dlg.obtener_datos())
+            self.refrescar_grafo()
+            self.grafo_modificado.emit()
+
+    def _agregar_relacion_dialogo(self):
+        todos = self.grafo.obtener_todos_los_personajes()
+        if len(todos) < 2:
+            QMessageBox.information(self, "Relación", "Necesitas al menos dos personajes para crear un vínculo.")
+            return
+        dlg = _RelacionDialog(todos, capitulo_actual=self.capitulo_activo, tema=self.tema, parent=self)
+        if dlg.exec():
+            d = dlg.obtener_datos()
+            self.grafo.agregar_relacion(**d)
+            self.refrescar_grafo()
+            self.grafo_modificado.emit()
+
+    def _aplicar_estilo(self):
+        t = self.paleta
+        self.setStyleSheet(f"""
+            #character_graph_view {{
+                background-color: {t['bg']};
+            }}
+            #graph_toolbar, #graph_timeline, #graph_ficha {{
+                background-color: {t['panel']};
+            }}
+            #graph_toolbar {{
+                border-bottom: 1px solid {t['line']};
+            }}
+            #graph_timeline {{
+                border-top: 1px solid {t['line']};
+            }}
+            #graph_ficha {{
+                border-left: 1px solid {t['line']};
+            }}
+            #graph_ficha_hdr {{
+                border-bottom: 1px solid {t['line']};
+            }}
+            #graph_ficha_footer {{
+                border-top: 1px solid {t['line']};
+            }}
+            #graph_ficha_scroll, #graph_ficha_contenido {{
+                background-color: {t['panel']};
+            }}
+            #graph_titulo {{
+                font-size: 13px;
+                font-weight: 600;
+                color: {t['head']};
+                margin-right: 6px;
+            }}
+            #graph_btn_accion, #graph_btn_tl {{
+                background-color: transparent;
+                border: 1px solid {t['line']};
+                border-radius: 4px;
+                padding: 0 10px;
+                color: {t['blue']};
+                font-size: 12px;
+            }}
+            #graph_btn_tl {{
+                padding: 0px;
+                color: {t['text']};
+            }}
+            #graph_btn_accion:hover, #graph_btn_tl:hover {{
+                background-color: {t['hover']};
+            }}
+            #graph_leyenda {{
+                font-size: 11.5px;
+                color: {t['muted']};
+            }}
+            #graph_zoom_box {{
+                background-color: {t['panel']};
+                border: 1px solid {t['line']};
+                border-radius: 6px;
+            }}
+            #graph_zoom_box QPushButton {{
+                background: transparent;
+                border: none;
+                border-radius: 4px;
+                padding: 0 6px;
+                color: {t['text']};
+                font-size: 12px;
+            }}
+            #graph_zoom_box QPushButton:hover {{
+                background-color: {t['hover']};
+            }}
+            #graph_zoom_lbl {{
+                font-size: 11.5px;
+                color: {t['muted']};
+            }}
+            #graph_tl_sub, #graph_ficha_sub, #graph_ficha_campo {{
+                font-size: 11px;
+                color: {t['muted']};
+            }}
+            #graph_tl_romano {{
+                font-size: 10.5px;
+                color: {t['dim']};
+            }}
+            #graph_slider::groove:horizontal {{
+                height: 4px;
+                background: {t['line']};
+                border-radius: 2px;
+            }}
+            #graph_slider::sub-page:horizontal {{
+                background: {t['gold']};
+                border-radius: 2px;
+            }}
+            #graph_slider::handle:horizontal {{
+                background: {t['gold']};
+                border: none;
+                width: 12px;
+                height: 12px;
+                margin: -4px 0;
+                border-radius: 6px;
+            }}
+            #graph_ficha_sub {{
+                font-weight: 600;
+                letter-spacing: 1px;
+            }}
+            #graph_tl_titulo {{
+                font-family: 'Georgia', serif;
+                font-size: 13.5px;
+                color: {t['head']};
+            }}
+            #graph_ficha_nombre {{
+                font-family: 'Georgia', serif;
+                font-size: 20px;
+                color: {t['head']};
+            }}
+            #graph_ficha_valor {{
+                font-size: 13px;
+                color: {t['text']};
+            }}
+            #graph_ficha_valor_serif {{
+                font-family: 'Georgia', serif;
+                font-size: 13px;
+                color: {t['text']};
+            }}
+            #graph_ficha_vacio {{
+                font-size: 12px;
+                font-style: italic;
+                color: {t['dim']};
+            }}
+            QPushButton[class="graph_btn_vital"] {{
+                background: transparent;
+                border: 1px solid {t['line']};
+                border-radius: 4px;
+                padding: 4px 2px;
+                font-size: 11px;
+                color: {t['muted']};
+            }}
+            #graph_btn_vital_vivo:checked {{
+                background-color: {"#D7E0C1" if t.get("id") == "pergamino" else t["hover"]};
+                border-color: {t['green']};
+                color: {t['green']};
+                font-weight: 600;
+            }}
+            #graph_btn_vital_fallecido:checked {{
+                background-color: {"#EED2D4" if t.get("id") == "pergamino" else t["hover"]};
+                border-color: {t['red']};
+                color: {t['red']};
+                font-weight: 600;
+            }}
+            #graph_btn_vital_desaparecido:checked {{
+                background-color: {"#EFE2CC" if t.get("id") == "pergamino" else t["hover"]};
+                border-color: {t['gold']};
+                color: {t['gold']};
+                font-weight: 600;
+            }}
+            #graph_btn_editar {{
+                background: transparent;
+                border: 1px solid {t['gold']};
+                border-radius: 4px;
+                color: {t['gold']};
+                font-size: 12.5px;
+            }}
+            #graph_btn_editar:hover {{
+                background-color: {t['hover']};
+            }}
+        """)
