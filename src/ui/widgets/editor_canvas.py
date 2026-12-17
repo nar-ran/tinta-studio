@@ -1,16 +1,24 @@
+import html
+import uuid
+from pathlib import Path
+
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QLabel, QTextEdit,
-    QScrollArea, QWidget, QFileDialog
+    QScrollArea, QWidget, QFileDialog, QMessageBox
 )
-from PySide6.QtCore import Signal, Qt, QSizeF
+from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase
 from PySide6.QtGui import (
     QFont, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
-    QPainter, QColor, QPen, QKeySequence, QShortcut
+    QPainter, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor
 )
 
 from src.core.theme_manager import obtener_paleta
+from src.core.texto import contar_palabras
 from src.ui.dialogs.page_setup_dialog import FORMATOS_BASE, MARGENES_BASE, mm_a_px
 from src.ui.widgets.search_overlay import SearchOverlay
+
+PROP_CITA = QTextFormat.Property.UserProperty + 1
+PROP_SEPARADOR = QTextFormat.Property.UserProperty + 2
 
 
 class PaginatedTextEdit(QTextEdit):
@@ -41,14 +49,51 @@ class PaginatedTextEdit(QTextEdit):
 
     def _aplicar_margenes(self):
         sup, inf, izq, der = self.margenes_px
-        self.document().setDocumentMargin(0)
-        root = self.document().rootFrame()
+        doc = self.document()
+        if doc.documentMargin() != 0:
+            doc.setDocumentMargin(0)
+        root = doc.rootFrame()
         fmt = root.frameFormat()
+        if (fmt.topMargin(), fmt.bottomMargin(), fmt.leftMargin(), fmt.rightMargin()) == (sup, inf, izq, der):
+            return
         fmt.setTopMargin(sup)
         fmt.setBottomMargin(inf)
         fmt.setLeftMargin(izq)
         fmt.setRightMargin(der)
         root.setFrameFormat(fmt)
+
+    def setDocument(self, doc: QTextDocument):
+        doc_anterior = self.document()
+        if doc_anterior is not None and doc_anterior is not doc:
+            try:
+                doc_anterior.contentsChanged.disconnect(self._ajustar_altura)
+            except (RuntimeError, TypeError):
+                pass
+        super().setDocument(doc)
+        if doc is not None:
+            doc.contentsChanged.connect(self._ajustar_altura)
+            self.setLineWrapColumnOrWidth(self.page_w)
+            self._aplicar_margenes()
+            doc.setPageSize(QSizeF(self.page_w, self.page_h))
+            self._ajustar_altura()
+
+    def keyPressEvent(self, event):
+        es_enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        estaba_en_salto = (
+            es_enter
+            and not (event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            and self.textCursor().blockFormat().pageBreakPolicy() == QTextFormat.PageBreakFlag.PageBreak_AlwaysBefore
+        )
+        bloque_antes = self.textCursor().blockNumber() if estaba_en_salto else -1
+        super().keyPressEvent(event)
+        if estaba_en_salto:
+            cur = self.textCursor()
+            if cur.blockNumber() > bloque_antes:
+                fmt = cur.blockFormat()
+                if fmt.pageBreakPolicy() == QTextFormat.PageBreakFlag.PageBreak_AlwaysBefore:
+                    fmt.setPageBreakPolicy(QTextFormat.PageBreakFlag.PageBreak_Auto)
+                    cur.setBlockFormat(fmt)
+                    self.setTextCursor(cur)
 
     def configurar_pagina(self, ancho: int, alto: int, margenes_px: tuple):
         self.page_w = ancho
@@ -125,10 +170,17 @@ class EditorCanvas(QFrame):
     conteo_palabras_actualizado = Signal(int)
     formato_actual_cambiado = Signal(dict)
     paginacion_cambiada = Signal(int, int)
+    imagen_insertada = Signal(str, str, str, bytes)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
         self.tema = tema
+        self.fuente_defecto = "Georgia"
+        self.tamano_defecto = 13
+        self.interlineado_defecto = 1.5
+        self._documentos_cache: dict[str, QTextDocument] = {}
+        self._recursos_cache: dict[str, tuple[str, str, bytes]] = {}
+        self._capitulo_actual_id: str | None = None
         self.config_pagina = {
             "tamano": "A4",
             "ancho_mm": 210,
@@ -177,7 +229,8 @@ class EditorCanvas(QFrame):
         self.editor_texto.setObjectName("editor_texto")
         self.editor_texto.setPlaceholderText("Comienza a escribir aquí tu historia...")
         self.editor_texto.setAcceptRichText(True)
-        self.editor_texto.setFont(QFont("Georgia", 12))
+        self.editor_texto.setFont(QFont(self.fuente_defecto, self.tamano_defecto))
+        self.editor_texto.document().setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
         self.editor_texto.textChanged.connect(self._on_texto_cambiado)
         self.editor_texto.cursorPositionChanged.connect(self._on_posicion_cursor_cambiada)
         self.editor_texto.paginacion_actualizada.connect(self.paginacion_cambiada.emit)
@@ -187,8 +240,16 @@ class EditorCanvas(QFrame):
         self.scroll_area.setWidget(contenedor_scroll)
         layout_principal.addWidget(self.scroll_area)
 
-        QShortcut(QKeySequence("Ctrl+Return"), self.editor_texto, activated=self.insertar_salto_pagina)
-        QShortcut(QKeySequence("Ctrl+Enter"), self.editor_texto, activated=self.insertar_salto_pagina)
+        QShortcut(
+            QKeySequence("Ctrl+Return"), self.editor_texto,
+            activated=self.insertar_salto_pagina,
+            context=Qt.ShortcutContext.WidgetShortcut,
+        )
+        QShortcut(
+            QKeySequence("Ctrl+Enter"), self.editor_texto,
+            activated=self.insertar_salto_pagina,
+            context=Qt.ShortcutContext.WidgetShortcut,
+        )
 
         self._coincidencias_busqueda = []
         self._indice_busqueda = -1
@@ -390,7 +451,7 @@ class EditorCanvas(QFrame):
 
     def _on_texto_cambiado(self):
         texto = self.editor_texto.toPlainText()
-        palabras = len(texto.split()) if texto.strip() else 0
+        palabras = contar_palabras(texto)
         self.texto_cambiado.emit(texto)
         self.conteo_palabras_actualizado.emit(palabras)
 
@@ -407,14 +468,32 @@ class EditorCanvas(QFrame):
         elif alineacion_flag == Qt.AlignmentFlag.AlignJustify:
             alineacion = "justify"
 
+        block_fmt = cursor.blockFormat()
+        nivel_encabezado = block_fmt.headingLevel()
+        if nivel_encabezado == 1:
+            estilo_parrafo = "Título de capítulo"
+        elif nivel_encabezado == 2:
+            estilo_parrafo = "Subtítulo / escena"
+        elif block_fmt.boolProperty(PROP_CITA):
+            estilo_parrafo = "Cita en bloque"
+        else:
+            estilo_parrafo = "Párrafo normal"
+
+        if block_fmt.lineHeightType() == QTextBlockFormat.LineHeightTypes.ProportionalHeight.value and block_fmt.lineHeight() > 0:
+            interlineado = round(block_fmt.lineHeight() / 100.0, 2)
+        else:
+            interlineado = self.interlineado_defecto
+
         datos_formato = {
             "negrita": fmt.fontWeight() == QFont.Weight.Bold,
             "cursiva": fmt.fontItalic(),
             "subrayado": fmt.fontUnderline(),
             "tachado": fmt.fontStrikeOut(),
-            "fuente": fmt.font().family() or "Georgia",
-            "tamano": int(fmt.fontPointSize()) if fmt.fontPointSize() > 0 else 12,
-            "alineacion": alineacion
+            "fuente": fmt.font().family() or self.fuente_defecto,
+            "tamano": int(fmt.fontPointSize()) if fmt.fontPointSize() > 0 else self.tamano_defecto,
+            "alineacion": alineacion,
+            "estilo_parrafo": estilo_parrafo,
+            "interlineado": interlineado,
         }
         self.formato_actual_cambiado.emit(datos_formato)
 
@@ -458,31 +537,84 @@ class EditorCanvas(QFrame):
         self.editor_texto.setFontPointSize(puntos)
         self.editor_texto.setFocus()
 
+    def aplicar_tipografia_defecto(self, fuente: str, tamano: int, interlineado: float):
+        self.fuente_defecto = fuente or "Georgia"
+        self.tamano_defecto = int(tamano) if tamano else 13
+        self.interlineado_defecto = float(interlineado) if interlineado else 1.5
+        qfont = QFont(self.fuente_defecto, self.tamano_defecto)
+        self.editor_texto.setFont(qfont)
+        self.editor_texto.document().setDefaultFont(qfont)
+        for doc in self._documentos_cache.values():
+            doc.setDefaultFont(qfont)
+
     def cambiar_interlineado(self, lh: float):
         cursor = self.editor_texto.textCursor()
-        block_fmt = cursor.blockFormat()
-        block_fmt.setLineHeight(int(lh * 100), QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
-        cursor.setBlockFormat(block_fmt)
+        if cursor.hasSelection():
+            block_fmt = QTextBlockFormat()
+            block_fmt.setLineHeight(int(lh * 100), QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+            cursor.mergeBlockFormat(block_fmt)
+        else:
+            self.interlineado_defecto = lh
+            doc = self.editor_texto.document()
+            cur = QTextCursor(doc)
+            cur.beginEditBlock()
+            try:
+                cur.select(QTextCursor.SelectionType.Document)
+                block_fmt = QTextBlockFormat()
+                block_fmt.setLineHeight(int(lh * 100), QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+                cur.mergeBlockFormat(block_fmt)
+            finally:
+                cur.endEditBlock()
         self.editor_texto.setFocus()
 
     def aplicar_estilo_parrafo(self, estilo: str):
+        cursor = self.editor_texto.textCursor()
+        inicio = cursor.selectionStart()
+        fin = cursor.selectionEnd()
+        cur = QTextCursor(self.editor_texto.document())
+        cur.setPosition(inicio)
+        cur.movePosition(QTextCursor.MoveOperation.StartOfBlock)
+        cur.setPosition(fin, QTextCursor.MoveMode.KeepAnchor)
+        cur.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+
+        block_fmt = QTextBlockFormat()
+        char_fmt = QTextCharFormat()
         if estilo == "Título de capítulo":
-            self.aplicar_tamano(20)
-            self.aplicar_formato("negrita", True)
-            self.aplicar_alineacion("center")
+            block_fmt.setHeadingLevel(1)
+            block_fmt.setProperty(PROP_CITA, False)
+            block_fmt.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            char_fmt.setFontPointSize(20)
+            char_fmt.setFontWeight(QFont.Weight.Bold)
+            char_fmt.setFontItalic(False)
         elif estilo == "Subtítulo / escena":
-            self.aplicar_tamano(14)
-            self.aplicar_formato("cursiva", True)
-            self.aplicar_alineacion("left")
+            block_fmt.setHeadingLevel(2)
+            block_fmt.setProperty(PROP_CITA, False)
+            block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
+            char_fmt.setFontPointSize(14)
+            char_fmt.setFontWeight(QFont.Weight.Normal)
+            char_fmt.setFontItalic(True)
         elif estilo == "Cita en bloque":
-            self.aplicar_tamano(12)
-            self.aplicar_formato("cursiva", True)
-            self.aplicar_alineacion("justify")
+            block_fmt.setHeadingLevel(0)
+            block_fmt.setProperty(PROP_CITA, True)
+            block_fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
+            char_fmt.setFontPointSize(self.tamano_defecto)
+            char_fmt.setFontWeight(QFont.Weight.Normal)
+            char_fmt.setFontItalic(True)
         else:
-            self.aplicar_tamano(12)
-            self.aplicar_formato("negrita", False)
-            self.aplicar_formato("cursiva", False)
-            self.aplicar_alineacion("left")
+            block_fmt.setHeadingLevel(0)
+            block_fmt.setProperty(PROP_CITA, False)
+            block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
+            char_fmt.setFontPointSize(self.tamano_defecto)
+            char_fmt.setFontWeight(QFont.Weight.Normal)
+            char_fmt.setFontItalic(False)
+
+        cur.beginEditBlock()
+        try:
+            cur.mergeBlockFormat(block_fmt)
+            cur.mergeCharFormat(char_fmt)
+        finally:
+            cur.endEditBlock()
+        self._on_posicion_cursor_cambiada()
         self.editor_texto.setFocus()
 
     def deshacer(self):
@@ -492,7 +624,24 @@ class EditorCanvas(QFrame):
         self.editor_texto.redo()
 
     def insertar_separador(self):
-        self.editor_texto.insertPlainText("\n\n* * *\n\n")
+        cursor = self.editor_texto.textCursor()
+        cursor.beginEditBlock()
+        try:
+            if cursor.block().text().strip():
+                cursor.insertBlock()
+            sep_fmt = QTextBlockFormat()
+            sep_fmt.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            sep_fmt.setProperty(PROP_SEPARADOR, True)
+            cursor.setBlockFormat(sep_fmt)
+            cursor.insertText("* * *")
+
+            normal_fmt = QTextBlockFormat()
+            normal_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
+            normal_fmt.setProperty(PROP_SEPARADOR, False)
+            cursor.insertBlock(normal_fmt)
+        finally:
+            cursor.endEditBlock()
+        self.editor_texto.setTextCursor(cursor)
         self.editor_texto.setFocus()
 
     def insertar_raya(self):
@@ -511,6 +660,29 @@ class EditorCanvas(QFrame):
         self.editor_texto.setTextCursor(cursor)
         self.editor_texto.setFocus()
 
+    def _registrar_recurso_en_doc(self, doc: QTextDocument, rec_id: str, datos: bytes):
+        if not datos:
+            return
+        img = QImage.fromData(datos)
+        if not img.isNull():
+            doc.addResource(
+                QTextDocument.ResourceType.ImageResource,
+                QUrl(f"tinta://recurso/{rec_id}"),
+                img,
+            )
+
+    def registrar_recursos(self, recursos: list):
+        for rec in recursos or []:
+            rec_id = rec.get("id", "")
+            datos = rec.get("datos", b"")
+            if rec_id and datos:
+                self._recursos_cache[rec_id] = (
+                    rec.get("nombre", ""),
+                    rec.get("mime", "image/png"),
+                    datos,
+                )
+                self._registrar_recurso_en_doc(self.editor_texto.document(), rec_id, datos)
+
     def insertar_imagen_dialogo(self):
         ruta, _ = QFileDialog.getOpenFileName(
             self,
@@ -518,17 +690,85 @@ class EditorCanvas(QFrame):
             "",
             "Imágenes (*.png *.jpg *.jpeg *.bmp *.webp *.svg)"
         )
-        if ruta:
-            self.editor_texto.insertHtml(f'<img src="{ruta}" style="max-width:100%;" /><br/>')
-            self.editor_texto.setFocus()
+        if not ruta:
+            return
+        try:
+            datos = Path(ruta).read_bytes()
+        except OSError as exc:
+            QMessageBox.warning(self, "Error al cargar imagen", f"No se pudo leer la imagen:\n{exc}")
+            return
+
+        rec_id = uuid.uuid4().hex
+        nombre = Path(ruta).name
+        mime = QMimeDatabase().mimeTypeForFile(ruta).name() or "image/png"
+        self._recursos_cache[rec_id] = (nombre, mime, datos)
+        self._registrar_recurso_en_doc(self.editor_texto.document(), rec_id, datos)
+        self.imagen_insertada.emit(rec_id, nombre, mime, datos)
+
+        url_segura = html.escape(f"tinta://recurso/{rec_id}", quote=True)
+        self.editor_texto.insertHtml(f'<img src="{url_segura}" style="max-width:100%;" /><br/>')
+        self.editor_texto.setFocus()
+
+    def _aplicar_contenido_a_doc(self, doc: QTextDocument, contenido: str):
+        for rec_id, (_nombre, _mime, datos) in self._recursos_cache.items():
+            self._registrar_recurso_en_doc(doc, rec_id, datos)
+        doc.setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
+        if contenido and Qt.mightBeRichText(contenido):
+            doc.setHtml(contenido)
+        else:
+            doc.setPlainText(contenido or "")
+
+    def limpiar_cache_documentos(self):
+        self._documentos_cache.clear()
+        self._recursos_cache.clear()
+        self._capitulo_actual_id = None
+
+    def cargar_capitulo(self, cap_id: str, titulo: str, contenido: str, recursos: list | None = None):
+        from PySide6.QtCore import QSignalBlocker
+        if recursos:
+            for rec in recursos:
+                rec_id = rec.get("id", "")
+                datos = rec.get("datos", b"")
+                if rec_id and datos:
+                    self._recursos_cache[rec_id] = (
+                        rec.get("nombre", ""),
+                        rec.get("mime", "image/png"),
+                        datos,
+                    )
+        self.lbl_titulo_capitulo.setText(titulo)
+        self._capitulo_actual_id = cap_id
+
+        bloqueo = QSignalBlocker(self.editor_texto)
+        try:
+            doc = self._documentos_cache.get(cap_id)
+            if doc is None:
+                doc = QTextDocument(self.editor_texto)
+                self._aplicar_contenido_a_doc(doc, contenido)
+                self._documentos_cache[cap_id] = doc
+            else:
+                for rec_id, (_nombre, _mime, datos) in self._recursos_cache.items():
+                    self._registrar_recurso_en_doc(doc, rec_id, datos)
+            self.editor_texto.setDocument(doc)
+        finally:
+            del bloqueo
+
+        self._on_posicion_cursor_cambiada()
+        self.conteo_palabras_actualizado.emit(contar_palabras(self.editor_texto.toPlainText()))
+        if self.search_overlay.isVisible():
+            self._actualizar_busqueda()
 
     def establecer_contenido(self, contenido: str):
-        if contenido and Qt.mightBeRichText(contenido):
-            self.editor_texto.setHtml(contenido)
-        else:
-            self.editor_texto.setPlainText(contenido or "")
-        self.editor_texto._aplicar_margenes()
-        self.editor_texto._ajustar_altura()
+        from PySide6.QtCore import QSignalBlocker
+        bloqueo = QSignalBlocker(self.editor_texto)
+        try:
+            doc = self.editor_texto.document()
+            self._aplicar_contenido_a_doc(doc, contenido)
+            self.editor_texto._aplicar_margenes()
+            self.editor_texto._ajustar_altura()
+        finally:
+            del bloqueo
+        self._on_posicion_cursor_cambiada()
+        self.conteo_palabras_actualizado.emit(contar_palabras(self.editor_texto.toPlainText()))
         if self.search_overlay.isVisible():
             self._actualizar_busqueda()
 

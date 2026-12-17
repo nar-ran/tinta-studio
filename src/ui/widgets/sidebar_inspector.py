@@ -1,10 +1,12 @@
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QLabel, QProgressBar, QTextEdit
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal, QSignalBlocker
 
 
 class SidebarInspector(QFrame):
+    notas_cambiadas = Signal(str)
+
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
         self.tema = tema
@@ -69,9 +71,14 @@ class SidebarInspector(QFrame):
         self.input_notas.setObjectName("inspector_input_notas")
         self.input_notas.setPlaceholderText("Anotaciones, ideas o recordatorios para este capítulo...")
         self.input_notas.setFixedHeight(120)
+        self.input_notas.textChanged.connect(lambda: self.notas_cambiadas.emit(self.input_notas.toPlainText()))
         layout.addWidget(self.input_notas)
 
         return frame
+
+    def establecer_notas(self, texto: str):
+        with QSignalBlocker(self.input_notas):
+            self.input_notas.setPlainText(texto or "")
 
     def actualizar_metricas(self, palabras_actuales: int, meta: int):
         self.lbl_conteo_meta.setText(f"{palabras_actuales:,} / {meta:,}".replace(",", "."))

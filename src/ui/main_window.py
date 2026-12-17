@@ -10,14 +10,16 @@ from PySide6.QtWidgets import (
     QComboBox, QToolButton, QFileDialog, QMessageBox, QStackedWidget
 )
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCursor, QTextDocument, QKeySequence, QShortcut
+from PySide6.QtGui import QCursor, QTextDocument, QKeySequence, QAction
 
 from src.core.icon_manager import obtener_icono_app
 from src.core.theme_manager import obtener_estilo_ventana_principal
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
+from src.core.texto import contar_palabras
 from src.database.connection import crear_nuevo_proyecto
 from src.database.repository import (
-    cargar_proyecto_bd, guardar_proyecto_bd, cargar_grafo_bd, guardar_grafo_bd
+    cargar_proyecto_bd, guardar_proyecto_bd, cargar_grafo_bd, guardar_grafo_bd,
+    cargar_recursos_bd, guardar_recurso_bd,
 )
 from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog
 from src.ui.widgets import (
@@ -37,6 +39,10 @@ class MainWindow(QMainWindow):
         self._cambios_pendientes = False
         self.carpeta_respaldos = None
         self.carga_exitosa = True
+        self._fuente_defecto = "Georgia"
+        self._tamano_defecto = 13
+        self._interlineado_defecto = 1.5
+        self._recursos_proyecto: list[dict] = []
 
         self._timer_autoguardado = QTimer(self)
         self._timer_autoguardado.setSingleShot(True)
@@ -119,26 +125,21 @@ class MainWindow(QMainWindow):
         self.top_bar.respaldos_solicitado.connect(self._abrir_respaldos)
         self.top_bar.exportar_manuscrito.connect(self._abrir_exportar)
         self.top_bar.configuracion_pagina_solicitada.connect(self._abrir_configuracion_pagina)
+        self.top_bar.acerca_de_solicitado.connect(self._mostrar_acerca_de)
 
-        QShortcut(QKeySequence.StandardKey.Save, self, activated=self.guardar_proyecto)
-        QShortcut(QKeySequence("Ctrl+Shift+S"), self, activated=self.guardar_proyecto_como)
-        QShortcut(QKeySequence("Ctrl+Shift+E"), self, activated=self._abrir_exportar)
-        QShortcut(QKeySequence.StandardKey.Find, self, activated=lambda: self.editor_canvas.abrir_busqueda(False))
-        QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.editor_canvas.abrir_busqueda(True))
+        self._registrar_atajos_centrales()
 
         self.sidebar_izq.capitulo_seleccionado.connect(self._on_capitulo_seleccionado)
         self.sidebar_izq.capitulos_actualizados.connect(self._on_capitulos_actualizados)
+        self.sidebar_der.notas_cambiadas.connect(self._on_notas_cambiadas)
 
         self.top_bar.deshacer.connect(self.editor_canvas.deshacer)
         self.top_bar.rehacer.connect(self.editor_canvas.rehacer)
         self.top_bar.formato_cambiado.connect(self.editor_canvas.aplicar_formato)
         self.top_bar.alineacion_cambiada.connect(self.editor_canvas.aplicar_alineacion)
-        self.top_bar.fuente_cambiada.connect(self.editor_canvas.aplicar_fuente)
-        self.top_bar.fuente_cambiada.connect(lambda f: self.barra_estado.actualizar_tipografia(fuente=f))
-        self.top_bar.tamano_cambiado.connect(self.editor_canvas.aplicar_tamano)
-        self.top_bar.tamano_cambiado.connect(lambda t: self.barra_estado.actualizar_tipografia(tamano=t))
-        self.top_bar.interlineado_cambiado.connect(self.editor_canvas.cambiar_interlineado)
-        self.top_bar.interlineado_cambiado.connect(lambda lh: self.barra_estado.actualizar_interlineado(lh))
+        self.top_bar.fuente_cambiada.connect(self._on_fuente_cambiada)
+        self.top_bar.tamano_cambiado.connect(self._on_tamano_cambiado)
+        self.top_bar.interlineado_cambiado.connect(self._on_interlineado_cambiado)
         self.top_bar.estilo_parrafo_cambiado.connect(self.editor_canvas.aplicar_estilo_parrafo)
         self.top_bar.insertar_separador.connect(self.editor_canvas.insertar_separador)
         self.top_bar.insertar_raya.connect(self.editor_canvas.insertar_raya)
@@ -149,17 +150,46 @@ class MainWindow(QMainWindow):
         self.editor_canvas.formato_actual_cambiado.connect(self._on_formato_editor_cambiado)
         self.editor_canvas.conteo_palabras_actualizado.connect(self._on_conteo_palabras)
         self.editor_canvas.paginacion_cambiada.connect(self._on_paginacion_cambiada)
+        self.editor_canvas.imagen_insertada.connect(self._on_imagen_insertada)
+
+    def _registrar_atajos_centrales(self):
+        atajos = [
+            (QKeySequence.StandardKey.Save, self.guardar_proyecto),
+            (QKeySequence("Ctrl+Shift+S"), self.guardar_proyecto_como),
+            (QKeySequence("Ctrl+Shift+E"), self._abrir_exportar),
+            (QKeySequence.StandardKey.Find, lambda: self.editor_canvas.abrir_busqueda(False)),
+            (QKeySequence("Ctrl+H"), lambda: self.editor_canvas.abrir_busqueda(True)),
+            (QKeySequence("Ctrl+B"), self.top_bar.btn_bold.toggle),
+            (QKeySequence("Ctrl+I"), self.top_bar.btn_italic.toggle),
+            (QKeySequence("Ctrl+U"), self.top_bar.btn_underline.toggle),
+            (QKeySequence("Ctrl+L"), lambda: self.top_bar.btn_align_left.setChecked(True)),
+            (QKeySequence("Ctrl+E"), lambda: self.top_bar.btn_align_center.setChecked(True)),
+            (QKeySequence("Ctrl+R"), lambda: self.top_bar.btn_align_right.setChecked(True)),
+            (QKeySequence("Ctrl+J"), lambda: self.top_bar.btn_align_justify.setChecked(True)),
+            (QKeySequence("Ctrl+Shift+I"), self.editor_canvas.insertar_imagen_dialogo),
+            (QKeySequence("Ctrl+Shift+8"), self.editor_canvas.insertar_separador),
+            (QKeySequence("Alt+-"), self.editor_canvas.insertar_raya),
+        ]
+        for secuencia, receptor in atajos:
+            accion = QAction(self)
+            accion.setShortcut(secuencia)
+            accion.triggered.connect(receptor)
+            self.addAction(accion)
 
     def _cargar_datos_proyecto(self):
+        self.editor_canvas.limpiar_cache_documentos()
+        self._recursos_proyecto = []
         if not self.ruta_proyecto:
             cap_vacio = [{
                 "id": str(uuid.uuid4()),
-                "num": "Cap. I",
+                "tipo": "capitulo",
                 "titulo": "Capítulo 1",
                 "contenido": "",
+                "notas": "",
                 "palabras": 0,
                 "orden": 0,
             }]
+            self._aplicar_tipografia_proyecto(self._fuente_defecto, self._tamano_defecto, self._interlineado_defecto)
             self.sidebar_izq.cargar_capitulos(cap_vacio, seleccionar_indice=0)
             self._on_capitulo_seleccionado(cap_vacio[0])
             self.vista_personajes.cargar_datos([], [], cap_vacio)
@@ -175,11 +205,23 @@ class MainWindow(QMainWindow):
             return
 
         try:
-            from src.ui.widgets.sidebar_manuscript import a_romano
             docs, configs = cargar_proyecto_bd(self.ruta_proyecto)
+            self._recursos_proyecto = cargar_recursos_bd(self.ruta_proyecto)
+            self.editor_canvas.registrar_recursos(self._recursos_proyecto)
 
             ultimo_id = configs.get("ultimo_capitulo_abierto")
             self.carpeta_respaldos = configs.get("carpeta_respaldos") or None
+            self._fuente_defecto = configs.get("fuente", "Georgia") or "Georgia"
+            try:
+                self._tamano_defecto = int(configs.get("tamano_fuente", 13))
+            except ValueError:
+                self._tamano_defecto = 13
+            try:
+                self._interlineado_defecto = float(configs.get("interlineado", 1.5))
+            except ValueError:
+                self._interlineado_defecto = 1.5
+            self._aplicar_tipografia_proyecto(self._fuente_defecto, self._tamano_defecto, self._interlineado_defecto)
+
             cfg_pagina = {
                 "tamano": configs.get("pagina_tamano", "A4"),
                 "ancho_mm": int(configs.get("pagina_ancho_mm", 210)),
@@ -202,9 +244,10 @@ class MainWindow(QMainWindow):
                     doc_palabras = self._contar_palabras_contenido(doc["contenido"])
                     capitulos.append({
                         "id": doc["id"],
-                        "num": f"Cap. {a_romano(idx + 1)}" if not str(doc["titulo"]).lower().startswith("prólogo") else "Prólogo",
+                        "tipo": doc.get("tipo") or ("prologo" if str(doc["titulo"]).lower().startswith("prólogo") else "capitulo"),
                         "titulo": doc["titulo"],
                         "contenido": doc["contenido"],
+                        "notas": doc.get("notas", ""),
                         "palabras": doc_palabras,
                         "orden": doc["orden"]
                     })
@@ -212,9 +255,10 @@ class MainWindow(QMainWindow):
             else:
                 cap_inicial = [{
                     "id": str(uuid.uuid4()),
-                    "num": "Cap. I",
+                    "tipo": "capitulo",
                     "titulo": "Capítulo 1",
                     "contenido": "",
+                    "notas": "",
                     "palabras": 0,
                     "orden": 0,
                 }]
@@ -235,23 +279,34 @@ class MainWindow(QMainWindow):
         self._cambios_pendientes = False
         self.barra_estado.actualizar_estado_guardado(True)
 
+    def _aplicar_tipografia_proyecto(self, fuente: str, tamano: int, interlineado: float):
+        self.editor_canvas.aplicar_tipografia_defecto(fuente, tamano, interlineado)
+        self.top_bar.establecer_tipografia(fuente, tamano, interlineado)
+        self.barra_estado.actualizar_tipografia(fuente=fuente, tamano=tamano)
+        self.barra_estado.actualizar_interlineado(interlineado)
+
     def _aplicar_tema(self):
         self.setStyleSheet(obtener_estilo_ventana_principal(self.tema))
 
     def _on_capitulo_seleccionado(self, cap: dict):
         if not cap:
             return
-        num = cap.get("num", "")
+        etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
         titulo = cap.get("titulo", "")
         contenido = cap.get("contenido", "")
 
-        encabezado = f"{num}: {titulo}".upper() if num else titulo.upper()
-        self.editor_canvas.lbl_titulo_capitulo.setText(encabezado)
+        encabezado = f"{etiqueta}: {titulo}".upper() if etiqueta else titulo.upper()
 
         self._bloqueo_edicion_capitulo = True
-        self.editor_canvas.establecer_contenido(contenido)
+        self.editor_canvas.cargar_capitulo(
+            cap.get("id", ""),
+            encabezado,
+            contenido,
+            self._recursos_proyecto,
+        )
         self._bloqueo_edicion_capitulo = False
 
+        self.sidebar_der.establecer_notas(cap.get("notas", ""))
         self._actualizar_estadisticas()
         ed = self.editor_canvas.editor_texto
         self._on_paginacion_cambiada(
@@ -260,6 +315,12 @@ class MainWindow(QMainWindow):
         )
 
     def _on_capitulos_actualizados(self, capitulos: list):
+        cap = self.sidebar_izq.obtener_capitulo_actual()
+        if cap:
+            etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
+            titulo = cap.get("titulo", "")
+            encabezado = f"{etiqueta}: {titulo}".upper() if etiqueta else titulo.upper()
+            self.editor_canvas.lbl_titulo_capitulo.setText(encabezado)
         self._actualizar_estadisticas()
         ed = self.editor_canvas.editor_texto
         self._on_paginacion_cambiada(
@@ -267,6 +328,40 @@ class MainWindow(QMainWindow):
             max(1, ed.document().pageCount())
         )
         self._marcar_sin_guardar()
+
+    def _on_notas_cambiadas(self, texto: str):
+        self.sidebar_izq.actualizar_notas_capitulo_actual(texto)
+        self._marcar_sin_guardar()
+
+    def _on_imagen_insertada(self, rec_id: str, nombre: str, mime: str, datos: bytes):
+        self._recursos_proyecto = [r for r in self._recursos_proyecto if r.get("id") != rec_id]
+        self._recursos_proyecto.append({"id": rec_id, "nombre": nombre, "mime": mime, "datos": datos})
+        self._marcar_sin_guardar()
+
+    def _on_fuente_cambiada(self, fuente: str):
+        self._fuente_defecto = fuente
+        self.editor_canvas.aplicar_fuente(fuente)
+        self.barra_estado.actualizar_tipografia(fuente=fuente)
+        self._marcar_sin_guardar()
+
+    def _on_tamano_cambiado(self, tamano: int):
+        self._tamano_defecto = tamano
+        self.editor_canvas.aplicar_tamano(tamano)
+        self.barra_estado.actualizar_tipografia(tamano=tamano)
+        self._marcar_sin_guardar()
+
+    def _on_interlineado_cambiado(self, lh: float):
+        self._interlineado_defecto = lh
+        self.editor_canvas.cambiar_interlineado(lh)
+        self.barra_estado.actualizar_interlineado(lh)
+        self._marcar_sin_guardar()
+
+    def _mostrar_acerca_de(self):
+        QMessageBox.about(
+            self,
+            "Acerca de Tinta Studio",
+            "Tinta Studio\n\nEntorno de escritura literaria y mapeo narrativo."
+        )
 
     def _marcar_sin_guardar(self):
         self._cambios_pendientes = True
@@ -332,7 +427,7 @@ class MainWindow(QMainWindow):
 
     def _actualizar_estadisticas(self):
         cap = self.sidebar_izq.obtener_capitulo_actual()
-        cap_num = cap.get("num", "Cap. I") if cap else "Cap. I"
+        cap_num = self.sidebar_izq.obtener_etiqueta_actual() or "Cap. I"
         cap_palabras = cap.get("palabras", 0) if cap else 0
         total_palabras = self.sidebar_izq.obtener_total_palabras()
 
@@ -362,6 +457,9 @@ class MainWindow(QMainWindow):
             capitulos=capitulos,
             ultimo_capitulo_id=ultimo_id,
             configs_extra={
+                "fuente": self._fuente_defecto,
+                "tamano_fuente": str(self._tamano_defecto),
+                "interlineado": str(self._interlineado_defecto),
                 "pagina_tamano": cfg_p["tamano"],
                 "pagina_ancho_mm": str(cfg_p["ancho_mm"]),
                 "pagina_alto_mm": str(cfg_p["alto_mm"]),
@@ -374,6 +472,9 @@ class MainWindow(QMainWindow):
                 **({"carpeta_respaldos": self.carpeta_respaldos} if self.carpeta_respaldos else {}),
             }
         )
+
+        for rec_id, (nombre, mime, datos) in self.editor_canvas._recursos_cache.items():
+            guardar_recurso_bd(ruta_bd, rec_id, nombre, mime, datos)
 
         guardar_grafo_bd(
             ruta_bd=ruta_bd,
@@ -523,7 +624,7 @@ class MainWindow(QMainWindow):
             texto = doc.toPlainText()
         else:
             texto = contenido
-        return len(texto.split()) if texto.strip() else 0
+        return contar_palabras(texto)
 
     def _on_conteo_palabras(self, palabras: int):
         if getattr(self, "_bloqueo_edicion_capitulo", False):

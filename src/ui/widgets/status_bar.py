@@ -1,5 +1,5 @@
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton
+from PySide6.QtCore import Qt, Signal, QSize
 from PySide6.QtGui import QCursor
 from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import obtener_paleta
@@ -55,20 +55,17 @@ class StatusBar(QFrame):
 
         layout.addStretch(1)
 
-        self.frame_sprint = QFrame()
-        self.frame_sprint.setObjectName("status_bar_sprint")
-        self.frame_sprint.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        layout_sprint = QHBoxLayout(self.frame_sprint)
-        layout_sprint.setContentsMargins(0, 0, 16, 0)
-        layout_sprint.setSpacing(5)
-
-        self.icon_sprint = QLabel()
-        self.icon_sprint.setPixmap(obtener_icono("ph.timer", color=self.paleta["gold"], tamano=13).pixmap(13, 13))
-        self.lbl_sprint_texto = QLabel("Sprint 18:42 · 312/500")
-        self.lbl_sprint_texto.setObjectName("status_bar_sprint_texto")
-        layout_sprint.addWidget(self.icon_sprint)
-        layout_sprint.addWidget(self.lbl_sprint_texto)
-        layout.addWidget(self.frame_sprint)
+        self.btn_sprint = QToolButton()
+        self.btn_sprint.setObjectName("status_bar_sprint")
+        self.btn_sprint.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_sprint.setAutoRaise(True)
+        self.btn_sprint.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_sprint.setIcon(obtener_icono("ph.timer", color=self.paleta["gold"], tamano=13))
+        self.btn_sprint.setIconSize(QSize(13, 13))
+        self.btn_sprint.setText("Sprint")
+        self.btn_sprint.clicked.connect(self.sprint_clickeado.emit)
+        self.btn_sprint.hide()
+        layout.addWidget(self.btn_sprint)
 
         self.frame_guardado = QFrame()
         self.frame_guardado.setObjectName("status_bar_guardado")
@@ -89,12 +86,6 @@ class StatusBar(QFrame):
         lbl.setObjectName("status_bar_separador")
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         return lbl
-
-    def mousePressEvent(self, event):
-        child = self.childAt(event.pos())
-        if child and (child == self.frame_sprint or child == self.lbl_sprint_texto or child == self.icon_sprint):
-            self.sprint_clickeado.emit()
-        super().mousePressEvent(event)
 
     def actualizar_conteo(self, capitulo_palabras: int, total_palabras: int, capitulo_nombre: str = None):
         if capitulo_nombre:
@@ -125,7 +116,8 @@ class StatusBar(QFrame):
         self.lbl_interlineado.setText(f"Interlineado: {val_str}")
 
     def actualizar_sprint(self, tiempo_str: str, palabras: int, meta: int):
-        self.lbl_sprint_texto.setText(f"Sprint {tiempo_str} · {palabras}/{meta}")
+        self.btn_sprint.setText(f"Sprint {tiempo_str} · {palabras}/{meta}")
+        self.btn_sprint.show()
 
     def actualizar_estado_guardado(self, guardado: bool, hora: str = None, error: str = None):
         if error:
@@ -135,12 +127,12 @@ class StatusBar(QFrame):
             self.frame_guardado.setToolTip(error)
         elif guardado:
             self.icon_guardado.setPixmap(obtener_icono("ph.check-circle", color=self.paleta["green"], tamano=13).pixmap(13, 13))
-            self.lbl_guardado_texto.setStyleSheet("")
+            self.lbl_guardado_texto.setStyleSheet(f"color: {self.paleta['green']};")
             texto = f"Guardado OK · {hora}" if hora else "Guardado OK"
             self.lbl_guardado_texto.setText(texto)
             self.frame_guardado.setToolTip("")
         else:
             self.icon_guardado.setPixmap(obtener_icono("ph.circle", color=self.paleta["muted"], tamano=13).pixmap(13, 13))
-            self.lbl_guardado_texto.setStyleSheet("")
+            self.lbl_guardado_texto.setStyleSheet(f"color: {self.paleta['muted']};")
             self.lbl_guardado_texto.setText("Sin guardar")
             self.frame_guardado.setToolTip("")

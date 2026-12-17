@@ -635,9 +635,6 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino") -> str:
     #editor_texto {{
         background-color: transparent;
         border: none;
-        font-family: 'Georgia', serif;
-        font-size: 14px;
-        line-height: 1.6;
         color: {t['text']};
     }}
 

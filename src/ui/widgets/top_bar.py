@@ -3,7 +3,7 @@ from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QComboBox, QMenu, QButtonGroup, QToolButton
 )
-from PySide6.QtCore import Signal, Qt, QSize
+from PySide6.QtCore import Signal, Qt, QSize, QSignalBlocker
 from PySide6.QtGui import QCursor, QAction
 from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import obtener_paleta
@@ -39,6 +39,7 @@ class TopBar(QFrame):
     respaldos_solicitado = Signal()
     herramientas_literarias = Signal()
     generador_nombres = Signal()
+    acerca_de_solicitado = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -69,14 +70,19 @@ class TopBar(QFrame):
         self.btn_menu_archivo = self._crear_boton_menu("Archivo")
         self._poblar_menu_archivo(self.btn_menu_archivo.menu())
         self.btn_menu_editar = self._crear_boton_menu("Editar")
+        self._poblar_menu_editar(self.btn_menu_editar.menu())
         self.btn_menu_ver = self._crear_boton_menu("Ver")
+        self._poblar_menu_ver(self.btn_menu_ver.menu())
         self.btn_menu_insertar = self._crear_boton_menu("Insertar")
+        self._poblar_menu_insertar(self.btn_menu_insertar.menu())
         self.btn_menu_formato = self._crear_boton_menu("Formato")
+        self._poblar_menu_formato(self.btn_menu_formato.menu())
 
         self.btn_menu_herramientas = self._crear_boton_menu("Herramientas ▾", id_obj="btn_menu_herramientas")
         self._poblar_menu_herramientas(self.btn_menu_herramientas.menu())
 
         self.btn_menu_ayuda = self._crear_boton_menu("Ayuda")
+        self._poblar_menu_ayuda(self.btn_menu_ayuda.menu())
 
         layout.addWidget(self.btn_menu_archivo)
         layout.addWidget(self.btn_menu_editar)
@@ -151,13 +157,11 @@ class TopBar(QFrame):
         return btn
 
     def _poblar_menu_archivo(self, menu: QMenu):
-        act_guardar = QAction(obtener_icono("ph.floppy-disk", color=self.paleta["text"], tamano=14), "Guardar", self)
-        act_guardar.setShortcut("Ctrl+S")
+        act_guardar = QAction(obtener_icono("ph.floppy-disk", color=self.paleta["text"], tamano=14), "Guardar\tCtrl+S", self)
         act_guardar.triggered.connect(self.guardar_solicitado.emit)
         menu.addAction(act_guardar)
 
-        act_guardar_como = QAction(obtener_icono("ph.file-arrow-down", color=self.paleta["text"], tamano=14), "Guardar como…", self)
-        act_guardar_como.setShortcut("Ctrl+Shift+S")
+        act_guardar_como = QAction(obtener_icono("ph.file-arrow-down", color=self.paleta["text"], tamano=14), "Guardar como…\tCtrl+Shift+S", self)
         act_guardar_como.triggered.connect(self.guardar_como_solicitado.emit)
         menu.addAction(act_guardar_como)
 
@@ -167,13 +171,105 @@ class TopBar(QFrame):
         act_respaldos.triggered.connect(self.respaldos_solicitado.emit)
         menu.addAction(act_respaldos)
 
+    def _poblar_menu_editar(self, menu: QMenu):
+        act_deshacer = QAction("Deshacer\tCtrl+Z", self)
+        act_deshacer.triggered.connect(self.deshacer.emit)
+        menu.addAction(act_deshacer)
+
+        act_rehacer = QAction("Rehacer\tCtrl+Y", self)
+        act_rehacer.triggered.connect(self.rehacer.emit)
+        menu.addAction(act_rehacer)
+
+        menu.addSeparator()
+
+        act_buscar = QAction("Buscar y reemplazar…\tCtrl+F", self)
+        act_buscar.triggered.connect(self.buscar.emit)
+        menu.addAction(act_buscar)
+
+    def _poblar_menu_ver(self, menu: QMenu):
+        act_izq = QAction("Panel de capítulos", self)
+        act_izq.triggered.connect(self.toggle_sidebar_izq.emit)
+        menu.addAction(act_izq)
+
+        act_der = QAction("Panel de métricas", self)
+        act_der.triggered.connect(self.toggle_sidebar_der.emit)
+        menu.addAction(act_der)
+
+        menu.addSeparator()
+
+        act_man = QAction("Modo Manuscrito", self)
+        act_man.triggered.connect(lambda: self._cambiar_modo("manuscrito"))
+        menu.addAction(act_man)
+
+        act_per = QAction("Modo Personajes", self)
+        act_per.triggered.connect(lambda: self._cambiar_modo("personajes"))
+        menu.addAction(act_per)
+
+        menu.addSeparator()
+
+        act_zen = QAction("Modo Zen\tF11", self)
+        act_zen.triggered.connect(self.toggle_zen.emit)
+        menu.addAction(act_zen)
+
+    def _poblar_menu_insertar(self, menu: QMenu):
+        act_img = QAction("Imagen…\tCtrl+Shift+I", self)
+        act_img.triggered.connect(self.insertar_imagen.emit)
+        menu.addAction(act_img)
+
+        act_sep = QAction("Separador de escena (* * *)\tCtrl+Shift+8", self)
+        act_sep.triggered.connect(self.insertar_separador.emit)
+        menu.addAction(act_sep)
+
+        act_raya = QAction("Raya de diálogo (—)\tAlt+-", self)
+        act_raya.triggered.connect(self.insertar_raya.emit)
+        menu.addAction(act_raya)
+
+        act_salto = QAction("Salto de página\tCtrl+Enter", self)
+        act_salto.triggered.connect(self.insertar_salto_pagina.emit)
+        menu.addAction(act_salto)
+
+    def _poblar_menu_formato(self, menu: QMenu):
+        act_b = QAction("Negrita\tCtrl+B", self)
+        act_b.triggered.connect(lambda: self.btn_bold.toggle())
+        menu.addAction(act_b)
+
+        act_i = QAction("Cursiva\tCtrl+I", self)
+        act_i.triggered.connect(lambda: self.btn_italic.toggle())
+        menu.addAction(act_i)
+
+        act_u = QAction("Subrayado\tCtrl+U", self)
+        act_u.triggered.connect(lambda: self.btn_underline.toggle())
+        menu.addAction(act_u)
+
+        act_s = QAction("Tachado", self)
+        act_s.triggered.connect(lambda: self.btn_strike.toggle())
+        menu.addAction(act_s)
+
+        menu.addSeparator()
+
+        act_al_izq = QAction("Alinear a la izquierda\tCtrl+L", self)
+        act_al_izq.triggered.connect(lambda: self.btn_align_left.setChecked(True))
+        menu.addAction(act_al_izq)
+
+        act_al_cen = QAction("Centrar\tCtrl+E", self)
+        act_al_cen.triggered.connect(lambda: self.btn_align_center.setChecked(True))
+        menu.addAction(act_al_cen)
+
+        act_al_der = QAction("Alinear a la derecha\tCtrl+R", self)
+        act_al_der.triggered.connect(lambda: self.btn_align_right.setChecked(True))
+        menu.addAction(act_al_der)
+
+        act_al_jus = QAction("Justificar\tCtrl+J", self)
+        act_al_jus.triggered.connect(lambda: self.btn_align_justify.setChecked(True))
+        menu.addAction(act_al_jus)
+
     def _poblar_menu_herramientas(self, menu: QMenu):
-        act_ocr = QAction(obtener_icono("mdi6.line-scan", color=self.paleta["text"], tamano=14), "Digitalizar cuaderno (OCR)…", self)
-        act_ocr.triggered.connect(self.digitalizar_ocr.emit)
+        act_ocr = QAction(obtener_icono("mdi6.line-scan", color=self.paleta["muted"], tamano=14), "Digitalizar cuaderno (OCR)…", self)
+        act_ocr.setEnabled(False)
+        act_ocr.setToolTip("Próximamente")
         menu.addAction(act_ocr)
 
-        act_exportar = QAction(obtener_icono("ph.file-text", color=self.paleta["text"], tamano=14), "Exportar manuscrito…", self)
-        act_exportar.setShortcut("Ctrl+Shift+E")
+        act_exportar = QAction(obtener_icono("ph.file-text", color=self.paleta["text"], tamano=14), "Exportar manuscrito…\tCtrl+Shift+E", self)
         act_exportar.triggered.connect(self.exportar_manuscrito.emit)
         menu.addAction(act_exportar)
 
@@ -187,14 +283,20 @@ class TopBar(QFrame):
         act_config_pagina.triggered.connect(self.configuracion_pagina_solicitada.emit)
         menu.addAction(act_config_pagina)
 
-        act_plugins = QAction(obtener_icono("ri.quill-pen-line", color=self.paleta["text"], tamano=14), "Herramientas literarias…", self)
-        act_plugins.triggered.connect(self.herramientas_literarias.emit)
+        act_plugins = QAction(obtener_icono("ri.quill-pen-line", color=self.paleta["muted"], tamano=14), "Herramientas literarias…", self)
+        act_plugins.setEnabled(False)
+        act_plugins.setToolTip("Próximamente")
         menu.addAction(act_plugins)
 
-        act_nombres = QAction(obtener_icono("mdi6.card-account-details-outline", color=self.paleta["gold"], tamano=14), "Generador de nombres", self)
-        act_nombres.setShortcut("Ctrl+Shift+G")
-        act_nombres.triggered.connect(self.generador_nombres.emit)
+        act_nombres = QAction(obtener_icono("mdi6.card-account-details-outline", color=self.paleta["muted"], tamano=14), "Generador de nombres", self)
+        act_nombres.setEnabled(False)
+        act_nombres.setToolTip("Próximamente")
         menu.addAction(act_nombres)
+
+    def _poblar_menu_ayuda(self, menu: QMenu):
+        act_acerca = QAction("Acerca de Tinta Studio…", self)
+        act_acerca.triggered.connect(self.acerca_de_solicitado.emit)
+        menu.addAction(act_acerca)
 
     def _crear_fila_herramientas(self) -> QFrame:
         frame = QFrame()
@@ -281,7 +383,7 @@ class TopBar(QFrame):
         self.combo_interlineado.setObjectName("combo_interlineado")
         self.combo_interlineado.setFixedSize(76, 28)
         self.combo_interlineado.addItems(["1.0", "1.5", "2.0"])
-        self.combo_interlineado.setCurrentText("2.0")
+        self.combo_interlineado.setCurrentText("1.5")
         self.combo_interlineado.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.combo_interlineado.currentTextChanged.connect(self._al_cambiar_interlineado)
         layout.addWidget(self.combo_interlineado)
@@ -313,7 +415,7 @@ class TopBar(QFrame):
         self.btn_separador.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.btn_separador.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_separador.setStyleSheet("font-family: 'Georgia', serif; font-size: 14px; letter-spacing: 3px;")
-        self.btn_separador.setToolTip("Separador de escena (Ctrl+Shift+S)")
+        self.btn_separador.setToolTip("Separador de escena (Ctrl+Shift+8)")
         self.btn_separador.clicked.connect(self.insertar_separador.emit)
         layout.addWidget(self.btn_separador)
 
@@ -323,7 +425,7 @@ class TopBar(QFrame):
         self.btn_raya.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.btn_raya.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_raya.setStyleSheet("font-family: 'Georgia', serif; font-size: 16px;")
-        self.btn_raya.setToolTip("Raya de diálogo (Ctrl+—)")
+        self.btn_raya.setToolTip("Raya de diálogo (Alt+-)")
         self.btn_raya.clicked.connect(self.insertar_raya.emit)
         layout.addWidget(self.btn_raya)
 
@@ -436,64 +538,83 @@ class TopBar(QFrame):
         except ValueError:
             pass
 
+    def establecer_tipografia(self, fuente: str, tamano: int, interlineado: float):
+        bloqueos = [
+            QSignalBlocker(self.combo_fuente),
+            QSignalBlocker(self.combo_tamano),
+            QSignalBlocker(self.combo_interlineado),
+        ]
+        try:
+            idx_f = self.combo_fuente.findText(fuente or "Georgia", Qt.MatchFlag.MatchContains)
+            if idx_f >= 0:
+                self.combo_fuente.setCurrentIndex(idx_f)
+            idx_t = self.combo_tamano.findText(f"{int(tamano or 13)} pt")
+            if idx_t >= 0:
+                self.combo_tamano.setCurrentIndex(idx_t)
+            idx_l = self.combo_interlineado.findText(f"{float(interlineado or 1.5):.1f}")
+            if idx_l >= 0:
+                self.combo_interlineado.setCurrentIndex(idx_l)
+        finally:
+            del bloqueos
+
     def sincronizar_formato(self, datos: dict):
-        self.btn_bold.blockSignals(True)
-        self.btn_italic.blockSignals(True)
-        self.btn_underline.blockSignals(True)
-        self.btn_strike.blockSignals(True)
-        self.grupo_alineacion.blockSignals(True)
-        self.combo_fuente.blockSignals(True)
-        self.combo_tamano.blockSignals(True)
+        bloqueos = [
+            QSignalBlocker(self.btn_bold),
+            QSignalBlocker(self.btn_italic),
+            QSignalBlocker(self.btn_underline),
+            QSignalBlocker(self.btn_strike),
+            QSignalBlocker(self.grupo_alineacion),
+            QSignalBlocker(self.btn_align_left),
+            QSignalBlocker(self.btn_align_center),
+            QSignalBlocker(self.btn_align_right),
+            QSignalBlocker(self.btn_align_justify),
+            QSignalBlocker(self.combo_fuente),
+            QSignalBlocker(self.combo_tamano),
+            QSignalBlocker(self.combo_interlineado),
+            QSignalBlocker(self.combo_estilo),
+        ]
+        try:
+            botones_fmt = (
+                (self.btn_bold, "negrita"),
+                (self.btn_italic, "cursiva"),
+                (self.btn_underline, "subrayado"),
+                (self.btn_strike, "tachado"),
+            )
+            for btn, clave in botones_fmt:
+                btn.setChecked(datos.get(clave, False))
+                btn.setIcon(btn._icon_checked if btn.isChecked() else btn._icon_normal)
 
-        self.btn_bold.setChecked(datos.get("negrita", False))
-        self.btn_bold.setIcon(self.btn_bold._icon_checked if self.btn_bold.isChecked() else self.btn_bold._icon_normal)
+            alineacion = datos.get("alineacion", "left")
+            mapa_alineacion = {
+                "left": self.btn_align_left,
+                "center": self.btn_align_center,
+                "right": self.btn_align_right,
+                "justify": self.btn_align_justify,
+            }
+            btn_objetivo = mapa_alineacion.get(alineacion, self.btn_align_left)
+            btn_objetivo.setChecked(True)
+            for btn_al in mapa_alineacion.values():
+                btn_al.setIcon(btn_al._icon_checked if btn_al.isChecked() else btn_al._icon_normal)
 
-        self.btn_italic.setChecked(datos.get("cursiva", False))
-        self.btn_italic.setIcon(self.btn_italic._icon_checked if self.btn_italic.isChecked() else self.btn_italic._icon_normal)
+            fuente = datos.get("fuente", "Georgia")
+            idx_f = self.combo_fuente.findText(fuente, Qt.MatchFlag.MatchContains)
+            if idx_f >= 0:
+                self.combo_fuente.setCurrentIndex(idx_f)
 
-        self.btn_underline.setChecked(datos.get("subrayado", False))
-        self.btn_underline.setIcon(self.btn_underline._icon_checked if self.btn_underline.isChecked() else self.btn_underline._icon_normal)
+            tam = f"{datos.get('tamano', 13)} pt"
+            idx_t = self.combo_tamano.findText(tam)
+            if idx_t >= 0:
+                self.combo_tamano.setCurrentIndex(idx_t)
 
-        self.btn_strike.setChecked(datos.get("tachado", False))
-        self.btn_strike.setIcon(self.btn_strike._icon_checked if self.btn_strike.isChecked() else self.btn_strike._icon_normal)
+            if "interlineado" in datos:
+                lh_str = f"{float(datos['interlineado']):.1f}"
+                idx_l = self.combo_interlineado.findText(lh_str)
+                if idx_l >= 0:
+                    self.combo_interlineado.setCurrentIndex(idx_l)
 
-        alineacion = datos.get("alineacion", "left")
-        if alineacion == "center":
-            self.btn_align_center.setChecked(True)
-        elif alineacion == "right":
-            self.btn_align_right.setChecked(True)
-        elif alineacion == "justify":
-            self.btn_align_justify.setChecked(True)
-        else:
-            self.btn_align_left.setChecked(True)
-
-        for btn_al in [self.btn_align_left, self.btn_align_center, self.btn_align_right, self.btn_align_justify]:
-            btn_al.setIcon(btn_al._icon_checked if btn_al.isChecked() else btn_al._icon_normal)
-
-        alineacion = datos.get("alineacion", "left")
-        if alineacion == "center":
-            self.btn_align_center.setChecked(True)
-        elif alineacion == "right":
-            self.btn_align_right.setChecked(True)
-        elif alineacion == "justify":
-            self.btn_align_justify.setChecked(True)
-        else:
-            self.btn_align_left.setChecked(True)
-
-        fuente = datos.get("fuente", "Georgia")
-        idx_f = self.combo_fuente.findText(fuente, Qt.MatchFlag.MatchContains)
-        if idx_f >= 0:
-            self.combo_fuente.setCurrentIndex(idx_f)
-
-        tam = f"{datos.get('tamano', 13)} pt"
-        idx_t = self.combo_tamano.findText(tam)
-        if idx_t >= 0:
-            self.combo_tamano.setCurrentIndex(idx_t)
-
-        self.btn_bold.blockSignals(False)
-        self.btn_italic.blockSignals(False)
-        self.btn_underline.blockSignals(False)
-        self.btn_strike.blockSignals(False)
-        self.grupo_alineacion.blockSignals(False)
-        self.combo_fuente.blockSignals(False)
-        self.combo_tamano.blockSignals(False)
+            if "estilo_parrafo" in datos:
+                idx_e = self.combo_estilo.findText(datos["estilo_parrafo"])
+                if idx_e >= 0:
+                    self.combo_estilo.setCurrentIndex(idx_e)
+        finally:
+            del bloqueos

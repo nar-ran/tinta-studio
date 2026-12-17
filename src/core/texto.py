@@ -17,3 +17,21 @@ def nombre_archivo_seguro(titulo: str, respaldo: str = "Sin_titulo") -> str:
     if limpio.upper() in _NOMBRES_RESERVADOS_WINDOWS:
         limpio = f"_{limpio}"
     return limpio
+
+
+_RE_PALABRA_REAL = re.compile(r"[^\W_]+", re.UNICODE)
+_RE_LINEA_SEPARADOR = re.compile(r"^\s*(\*\s*\*[\s\*]*|#{1,3}|-{3,}|—{2,})\s*$")
+
+
+def contar_palabras(texto: str) -> int:
+    """Cuenta palabras reales ignorando separadores de escena y signos/rayas sueltas."""
+    if not texto or not texto.strip():
+        return 0
+    total = 0
+    for linea in texto.splitlines():
+        if _RE_LINEA_SEPARADOR.match(linea):
+            continue
+        for token in linea.split():
+            if _RE_PALABRA_REAL.search(token):
+                total += 1
+    return total

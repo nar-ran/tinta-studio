@@ -40,6 +40,21 @@ class ChapterDelegate(QStyledItemDelegate):
         self.paleta = obtener_paleta(tema)
         self.icon_drag = obtener_icono("ph.dots-six-vertical", color=self.paleta["dim"], tamano=13)
 
+    def _etiqueta_para_index(self, index) -> str:
+        data = index.data(Qt.ItemDataRole.UserRole) or {}
+        tipo = data.get("tipo", "capitulo")
+        if tipo == "prologo":
+            return "Prólogo"
+        if tipo == "epilogo":
+            return "Epílogo"
+        modelo = index.model()
+        num_cap = 0
+        for row in range(index.row() + 1):
+            d = modelo.index(row, 0).data(Qt.ItemDataRole.UserRole) or {}
+            if d.get("tipo", "capitulo") == "capitulo":
+                num_cap += 1
+        return f"Cap. {a_romano(max(1, num_cap))}"
+
     def sizeHint(self, option, index):
         return QSize(206, 48)
 
@@ -49,7 +64,7 @@ class ChapterDelegate(QStyledItemDelegate):
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
         data = index.data(Qt.ItemDataRole.UserRole) or {}
-        num = data.get("num", "")
+        num = self._etiqueta_para_index(index)
         title = data.get("titulo", "")
         words = data.get("palabras", 0)
 
@@ -226,6 +241,23 @@ class SidebarManuscript(QFrame):
             idx = self.lista_capitulos.row(item)
             self.lista_capitulos.update(self.lista_capitulos.model().index(idx, 0))
 
+    def obtener_etiqueta_capitulo(self, row: int) -> str:
+        if row < 0 or row >= self.lista_capitulos.count():
+            return "Cap. I"
+        idx = self.lista_capitulos.model().index(row, 0)
+        return self.delegate._etiqueta_para_index(idx)
+
+    def obtener_etiqueta_actual(self) -> str:
+        return self.obtener_etiqueta_capitulo(self.lista_capitulos.currentRow())
+
+    def actualizar_notas_capitulo_actual(self, notas: str):
+        item = self.lista_capitulos.currentItem()
+        if not item:
+            return
+        data = item.data(Qt.ItemDataRole.UserRole) or {}
+        data["notas"] = notas
+        item.setData(Qt.ItemDataRole.UserRole, data)
+
     def actualizar_contenido_capitulo_actual(self, contenido: str):
         item = self.lista_capitulos.currentItem()
         if not item:
@@ -236,17 +268,12 @@ class SidebarManuscript(QFrame):
 
     def agregar_nuevo_capitulo(self):
         count = self.lista_capitulos.count()
-        tiene_prologo = any(
-            (self.lista_capitulos.item(i).data(Qt.ItemDataRole.UserRole) or {}).get("num") == "Prólogo"
-            for i in range(count)
-        )
-        num_capitulo = count if tiene_prologo else count + 1
-        num_romano = a_romano(num_capitulo)
         nuevo_cap = {
             "id": str(uuid.uuid4()),
-            "num": f"Cap. {num_romano}",
+            "tipo": "capitulo",
             "titulo": "Nuevo capítulo",
             "contenido": "",
+            "notas": "",
             "palabras": 0,
             "orden": count
         }
@@ -353,7 +380,19 @@ class SidebarManuscript(QFrame):
             data = item.data(Qt.ItemDataRole.UserRole) or {}
             self.capitulo_seleccionado.emit(data)
 
+    def _cambiar_tipo_item(self, item: QListWidgetItem, tipo: str):
+        if not item:
+            return
+        data = dict(item.data(Qt.ItemDataRole.UserRole) or {})
+        data["tipo"] = tipo
+        item.setData(Qt.ItemDataRole.UserRole, data)
+        self.lista_capitulos.viewport().update()
+        if item == self.lista_capitulos.currentItem():
+            self.capitulo_seleccionado.emit(data)
+        self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
+
     def _on_filas_reordenadas(self, *args):
+        self.lista_capitulos.viewport().update()
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
     def _mostrar_menu_contextual(self, pos):
@@ -370,6 +409,11 @@ class SidebarManuscript(QFrame):
 
             accion_duplicar = menu.addAction("Duplicar capítulo")
             accion_duplicar.triggered.connect(self.duplicar_capitulo_seleccionado)
+
+            menu_tipo = menu.addMenu("Tipo de sección")
+            for etiqueta, tipo_val in [("Prólogo", "prologo"), ("Capítulo", "capitulo"), ("Epílogo", "epilogo")]:
+                act_tipo = menu_tipo.addAction(f"Marcar como {etiqueta.lower()}")
+                act_tipo.triggered.connect(lambda _=False, it=item, tv=tipo_val: self._cambiar_tipo_item(it, tv))
 
             menu.addSeparator()
             accion_eliminar = menu.addAction("Eliminar capítulo")

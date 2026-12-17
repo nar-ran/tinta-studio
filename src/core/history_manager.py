@@ -7,6 +7,8 @@ from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Any
 
+from src.core.texto import contar_palabras
+
 logger = logging.getLogger(__name__)
 
 RUTA_HISTORIAL = Path.home() / ".tinta_studio" / "recientes.json"
@@ -90,7 +92,7 @@ def obtener_info_archivo_tinta(ruta_archivo: Path) -> Dict[str, Any]:
                 limpio = re.sub(r"<(head|style)[^>]*>.*?</\1>", " ", txt[0], flags=re.IGNORECASE | re.DOTALL)
                 limpio = re.sub(r"<[^>]+>", " ", limpio)
                 limpio = html.unescape(limpio)
-                total_palabras += len(limpio.split())
+                total_palabras += contar_palabras(limpio)
         info["palabras"] = total_palabras
 
         conn.close()

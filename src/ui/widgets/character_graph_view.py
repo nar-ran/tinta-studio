@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
-    QCursor, QPolygonF
+    QCursor, QPolygonF, QPainterPath
 )
 
 from src.core.icon_manager import obtener_icono
@@ -133,10 +133,20 @@ class _PersonajeDialog(QDialog):
 
 
 class _RelacionDialog(QDialog):
-    def __init__(self, personajes: List[dict], capitulo_actual: int = 1, tema: str = "pergamino", parent=None):
+    def __init__(
+        self,
+        personajes: List[dict],
+        capitulo_actual: int = 1,
+        max_cap: int = 8,
+        relacion: Optional[dict] = None,
+        tema: str = "pergamino",
+        parent=None,
+    ):
         super().__init__(parent)
         self.paleta = obtener_paleta(tema)
-        self.setWindowTitle("Nueva relación")
+        self.relacion = relacion
+        self.eliminar_solicitado = False
+        self.setWindowTitle("Editar relación" if relacion else "Nueva relación")
         self.setFixedWidth(360)
         self.setModal(True)
 
@@ -152,35 +162,56 @@ class _RelacionDialog(QDialog):
         for p in personajes:
             self.combo_origen.addItem(p["nombre"], p["id"])
             self.combo_destino.addItem(p["nombre"], p["id"])
-        if len(personajes) > 1:
+        if relacion:
+            idx_o = self.combo_origen.findData(relacion.get("origen"))
+            idx_d = self.combo_destino.findData(relacion.get("destino"))
+            if idx_o >= 0:
+                self.combo_origen.setCurrentIndex(idx_o)
+            if idx_d >= 0:
+                self.combo_destino.setCurrentIndex(idx_d)
+            self.combo_origen.setEnabled(False)
+            self.combo_destino.setEnabled(False)
+        elif len(personajes) > 1:
             self.combo_destino.setCurrentIndex(1)
 
         form.addRow("Desde:", self.combo_origen)
         form.addRow("Hacia:", self.combo_destino)
 
         self.combo_tipo = QComboBox()
+        self.combo_tipo.setEditable(True)
         self.combo_tipo.addItems(TIPOS_RELACION)
+        if relacion and relacion.get("tipo"):
+            self.combo_tipo.setCurrentText(relacion["tipo"])
         form.addRow("Tipo de vínculo:", self.combo_tipo)
 
+        limite_cap = max(1, max_cap)
         self.spin_capitulo = QSpinBox()
-        self.spin_capitulo.setRange(1, 30)
-        self.spin_capitulo.setValue(capitulo_actual)
+        self.spin_capitulo.setRange(1, limite_cap)
+        val_cap = int(relacion.get("capitulo", capitulo_actual)) if relacion else capitulo_actual
+        self.spin_capitulo.setValue(max(1, min(limite_cap, val_cap)))
         form.addRow("Surge en capítulo:", self.spin_capitulo)
 
         self.spin_fuerza = QSpinBox()
         self.spin_fuerza.setRange(1, 5)
-        self.spin_fuerza.setValue(3)
+        self.spin_fuerza.setValue(int(relacion.get("fuerza", 3)) if relacion else 3)
         form.addRow("Fuerza (1–5):", self.spin_fuerza)
 
         layout.addLayout(form)
 
         fila_btns = QHBoxLayout()
+        if relacion:
+            btn_elim = QPushButton("Eliminar")
+            btn_elim.setObjectName("btn_peligro")
+            btn_elim.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            btn_elim.clicked.connect(self._on_eliminar)
+            fila_btns.addWidget(btn_elim)
+
         fila_btns.addStretch(1)
         btn_cancel = QPushButton("Cancelar")
         btn_cancel.clicked.connect(self.reject)
         fila_btns.addWidget(btn_cancel)
 
-        btn_ok = QPushButton("Conectar")
+        btn_ok = QPushButton("Guardar" if relacion else "Conectar")
         btn_ok.setObjectName("btn_primario")
         btn_ok.clicked.connect(self._on_conectar)
         fila_btns.addWidget(btn_ok)
@@ -199,11 +230,19 @@ class _RelacionDialog(QDialog):
             }}
             QPushButton:hover {{ background-color: {t['hover']}; }}
             #btn_primario {{ background-color: {t['gold']}; border: none; color: {t['on']}; font-weight: 600; }}
+            #btn_peligro {{ border-color: {t['red']}; color: {t['red']}; }}
         """)
+
+    def _on_eliminar(self):
+        self.eliminar_solicitado = True
+        self.accept()
 
     def _on_conectar(self):
         if self.combo_origen.currentData() == self.combo_destino.currentData():
             QMessageBox.warning(self, "Relación", "Selecciona dos personajes distintos.")
+            return
+        if not self.combo_tipo.currentText().strip():
+            QMessageBox.warning(self, "Relación", "Ingresa un tipo de vínculo.")
             return
         self.accept()
 
@@ -211,7 +250,7 @@ class _RelacionDialog(QDialog):
         return {
             "origen": self.combo_origen.currentData(),
             "destino": self.combo_destino.currentData(),
-            "tipo": self.combo_tipo.currentText(),
+            "tipo": self.combo_tipo.currentText().strip(),
             "capitulo": self.spin_capitulo.value(),
             "fuerza": self.spin_fuerza.value(),
         }
@@ -221,7 +260,17 @@ RADIO_NODO = 38
 
 
 class AristaRelacionItem(QGraphicsItem):
-    def __init__(self, origen_item, destino_item, datos: dict, futura: bool, destacada: bool, paleta: dict):
+    def __init__(
+        self,
+        origen_item,
+        destino_item,
+        datos: dict,
+        futura: bool,
+        destacada: bool,
+        paleta: dict,
+        curvatura: float = 0.0,
+        on_click=None,
+    ):
         super().__init__()
         self.origen_item = origen_item
         self.destino_item = destino_item
@@ -229,17 +278,28 @@ class AristaRelacionItem(QGraphicsItem):
         self.futura = futura
         self.destacada = destacada
         self.paleta = paleta
+        self.curvatura = curvatura
+        self.on_click = on_click
         self.setZValue(1)
+        if on_click is not None:
+            self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
     def boundingRect(self) -> QRectF:
         p1 = self.origen_item.pos()
         p2 = self.destino_item.pos()
-        extra = 48
+        extra = 64 + abs(self.curvatura)
         return QRectF(p1, p2).normalized().adjusted(-extra, -extra, extra, extra)
 
     def actualizar_geometria(self):
         self.prepareGeometryChange()
         self.update()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.on_click is not None:
+            self.on_click(self.datos)
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def paint(self, painter: QPainter, option, widget=None):
         p1 = self.origen_item.pos()
@@ -251,9 +311,14 @@ class AristaRelacionItem(QGraphicsItem):
             return
 
         ux, uy = dx / dist, dy / dist
+        nx_p, ny_p = -uy, ux
         margen_borde = RADIO_NODO + 4
         inicio = QPointF(p1.x() + ux * margen_borde, p1.y() + uy * margen_borde)
         fin = QPointF(p2.x() - ux * margen_borde, p2.y() - uy * margen_borde)
+        ctrl = QPointF(
+            (inicio.x() + fin.x()) / 2 + nx_p * self.curvatura,
+            (inicio.y() + fin.y()) / 2 + ny_p * self.curvatura,
+        )
 
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -268,10 +333,21 @@ class AristaRelacionItem(QGraphicsItem):
             pen = QPen(QColor(self.paleta["muted"]), 1.4, Qt.PenStyle.SolidLine)
 
         painter.setPen(pen)
-        painter.drawLine(inicio, fin)
+        if abs(self.curvatura) > 0.5:
+            path = QPainterPath(inicio)
+            path.quadTo(ctrl, fin)
+            painter.drawPath(path)
+            angulo = math.atan2(fin.y() - ctrl.y(), fin.x() - ctrl.x())
+            medio = QPointF(
+                0.25 * inicio.x() + 0.5 * ctrl.x() + 0.25 * fin.x(),
+                0.25 * inicio.y() + 0.5 * ctrl.y() + 0.25 * fin.y(),
+            )
+        else:
+            painter.drawLine(inicio, fin)
+            angulo = math.atan2(dy, dx)
+            medio = QPointF((inicio.x() + fin.x()) / 2, (inicio.y() + fin.y()) / 2)
 
         # Punta de flecha en el borde del círculo destino
-        angulo = math.atan2(dy, dx)
         tam_flecha = 8.5
         p_a = QPointF(fin.x() - tam_flecha * math.cos(angulo - math.pi / 6), fin.y() - tam_flecha * math.sin(angulo - math.pi / 6))
         p_b = QPointF(fin.x() - tam_flecha * math.cos(angulo + math.pi / 6), fin.y() - tam_flecha * math.sin(angulo + math.pi / 6))
@@ -282,7 +358,6 @@ class AristaRelacionItem(QGraphicsItem):
         # Etiqueta central en pastilla
         etiqueta = self.datos.get("tipo", "")
         if etiqueta:
-            medio = QPointF((inicio.x() + fin.x()) / 2, (inicio.y() + fin.y()) / 2)
             font = QFont("Segoe UI", 8)
             painter.setFont(font)
             fm = QFontMetrics(font)
@@ -314,6 +389,7 @@ class NodoPersonajeItem(QGraphicsItem):
         self.on_movido = on_movido
         self.seleccionado = False
         self.aristas: List[AristaRelacionItem] = []
+        self._pos_inicial: Optional[tuple] = None
 
         self.setFlags(
             QGraphicsItem.GraphicsItemFlag.ItemIsMovable
@@ -334,13 +410,18 @@ class NodoPersonajeItem(QGraphicsItem):
         return super().itemChange(change, value)
 
     def mousePressEvent(self, event):
+        pos = self.pos()
+        self._pos_inicial = (round(pos.x(), 1), round(pos.y(), 1))
         self.on_seleccionado(self.datos["id"])
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
         super().mouseReleaseEvent(event)
         pos = self.pos()
-        self.on_movido(self.datos["id"], round(pos.x(), 1), round(pos.y(), 1))
+        pos_final = (round(pos.x(), 1), round(pos.y(), 1))
+        if self._pos_inicial is None or pos_final != self._pos_inicial:
+            self.on_movido(self.datos["id"], pos_final[0], pos_final[1])
+        self._pos_inicial = None
 
     def paint(self, painter: QPainter, option, widget=None):
         painter.save()
@@ -389,10 +470,7 @@ class NodoPersonajeItem(QGraphicsItem):
         painter.drawText(QRectF(-r, -20, r * 2, 18), Qt.AlignmentFlag.AlignCenter, inicial)
 
         # Nombre corto centrado debajo de la inicial
-        if nombre.startswith("Conde ") or nombre.startswith("Lady "):
-            nombre_corto = nombre
-        else:
-            nombre_corto = nombre.split()[0]
+        nombre_corto = nombre.split()[0] if nombre.strip() else "?"
 
         painter.setPen(QColor(self.paleta["head"]))
         font_nom = QFont("Georgia", 9)
@@ -405,13 +483,22 @@ class NodoPersonajeItem(QGraphicsItem):
 
 
 class GraphCanvasView(QGraphicsView):
-    def __init__(self, scene: QGraphicsScene, paleta: dict, parent=None):
+    def __init__(self, scene: QGraphicsScene, paleta: dict, on_zoom_delta=None, parent=None):
         super().__init__(scene, parent)
         self.paleta = paleta
+        self.on_zoom_delta = on_zoom_delta
         self.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+
+    def wheelEvent(self, event):
+        if (event.modifiers() & Qt.KeyboardModifier.ControlModifier) and self.on_zoom_delta is not None:
+            delta = 10 if event.angleDelta().y() > 0 else -10
+            self.on_zoom_delta(delta)
+            event.accept()
+            return
+        super().wheelEvent(event)
 
     def drawBackground(self, painter: QPainter, rect: QRectF):
         painter.fillRect(rect, QColor(self.paleta["bg"]))
@@ -495,6 +582,7 @@ class CharacterGraphView(QFrame):
             ("Protagonista", "gold"),
             ("Aliado", "green"),
             ("Antagonista", "red"),
+            ("Secundario", "blue"),
         ]:
             aro = QLabel()
             aro.setFixedSize(10, 10)
@@ -528,7 +616,7 @@ class CharacterGraphView(QFrame):
         canvas_wrap_layout.setContentsMargins(0, 0, 0, 0)
 
         self.scene = QGraphicsScene(0, 0, 900, 560)
-        self.view = GraphCanvasView(self.scene, self.paleta)
+        self.view = GraphCanvasView(self.scene, self.paleta, on_zoom_delta=self._cambiar_zoom)
         canvas_wrap_layout.addWidget(self.view)
 
         self.zoom_box = QFrame(canvas_wrap)
@@ -597,20 +685,14 @@ class CharacterGraphView(QFrame):
 
         self.slider_capitulo = QSlider(Qt.Orientation.Horizontal)
         self.slider_capitulo.setObjectName("graph_slider")
-        self.slider_capitulo.setRange(1, 8)
+        self.slider_capitulo.setRange(1, 1)
         self.slider_capitulo.setValue(1)
         self.slider_capitulo.valueChanged.connect(self._on_slider_capitulo_cambiado)
         slider_col.addWidget(self.slider_capitulo)
 
         self.fila_romanos = QHBoxLayout()
         self.fila_romanos.setContentsMargins(4, 0, 4, 0)
-        for idx_r in range(1, 9):
-            lbl_r = QLabel(a_romano(idx_r))
-            lbl_r.setObjectName("graph_tl_romano")
-            lbl_r.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.fila_romanos.addWidget(lbl_r)
-            if idx_r < 8:
-                self.fila_romanos.addStretch(1)
+        self._reconstruir_etiquetas_romanos(1)
         slider_col.addLayout(self.fila_romanos)
 
         t_layout.addLayout(slider_col, 1)
@@ -750,13 +832,38 @@ class CharacterGraphView(QFrame):
             )
             self.zoom_box.raise_()
 
+    def _reconstruir_etiquetas_romanos(self, max_cap: int):
+        while self.fila_romanos.count():
+            item = self.fila_romanos.takeAt(0)
+            if item.widget():
+                w = item.widget()
+                w.setParent(None)
+                w.deleteLater()
+        max_cap = max(1, max_cap)
+        if max_cap <= 15:
+            indices = list(range(1, max_cap + 1))
+        else:
+            paso = max(1, (max_cap - 1) // 11)
+            indices = list(range(1, max_cap, paso))
+            if indices[-1] != max_cap:
+                indices.append(max_cap)
+        for pos, idx_r in enumerate(indices):
+            lbl_r = QLabel(a_romano(idx_r))
+            lbl_r.setObjectName("graph_tl_romano")
+            lbl_r.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.fila_romanos.addWidget(lbl_r)
+            if pos < len(indices) - 1:
+                self.fila_romanos.addStretch(1)
+
     def cargar_datos(self, personajes: List[dict], relaciones: List[dict], capitulos: List[dict]):
         self.capitulos_info = capitulos or []
-        max_cap = max(len(self.capitulos_info), 8)
+        max_cap = max(1, len(self.capitulos_info))
         self.slider_capitulo.blockSignals(True)
         self.slider_capitulo.setRange(1, max_cap)
-        self.slider_capitulo.setValue(min(self.capitulo_activo, max_cap))
+        self.capitulo_activo = min(self.capitulo_activo, max_cap)
+        self.slider_capitulo.setValue(self.capitulo_activo)
         self.slider_capitulo.blockSignals(False)
+        self._reconstruir_etiquetas_romanos(max_cap)
 
         self.grafo.limpiar()
         if personajes:
@@ -776,8 +883,13 @@ class CharacterGraphView(QFrame):
 
     def actualizar_capitulos_info(self, capitulos: List[dict]):
         self.capitulos_info = capitulos or []
-        max_cap = max(len(self.capitulos_info), 8)
+        max_cap = max(1, len(self.capitulos_info))
+        self.slider_capitulo.blockSignals(True)
         self.slider_capitulo.setRange(1, max_cap)
+        self.capitulo_activo = min(self.capitulo_activo, max_cap)
+        self.slider_capitulo.setValue(self.capitulo_activo)
+        self.slider_capitulo.blockSignals(False)
+        self._reconstruir_etiquetas_romanos(max_cap)
         self._actualizar_etiqueta_capitulo()
 
     def _actualizar_etiqueta_capitulo(self):
@@ -839,7 +951,9 @@ class CharacterGraphView(QFrame):
             self.scene.addItem(item)
             self._items_nodos[n["id"]] = item
 
-        for arista_datos, es_futura in [(a, False) for a in aristas_activas] + [(a, True) for a in aristas_futuras]:
+        todas_aristas = [(a, False) for a in aristas_activas] + [(a, True) for a in aristas_futuras]
+        pares_aristas = {(a["origen"], a["destino"]) for a, _ in todas_aristas}
+        for arista_datos, es_futura in todas_aristas:
             u_item = self._items_nodos.get(arista_datos["origen"])
             v_item = self._items_nodos.get(arista_datos["destino"])
             if u_item and v_item:
@@ -847,7 +961,12 @@ class CharacterGraphView(QFrame):
                     not es_futura
                     and (arista_datos["origen"] == self.personaje_seleccionado_id or arista_datos["destino"] == self.personaje_seleccionado_id)
                 )
-                arista_item = AristaRelacionItem(u_item, v_item, arista_datos, es_futura, destacada, self.paleta)
+                es_bidireccional = (arista_datos["destino"], arista_datos["origen"]) in pares_aristas
+                curvatura = 26.0 if es_bidireccional else 0.0
+                arista_item = AristaRelacionItem(
+                    u_item, v_item, arista_datos, es_futura, destacada, self.paleta,
+                    curvatura=curvatura, on_click=self._editar_relacion_dialogo,
+                )
                 u_item.aristas.append(arista_item)
                 v_item.aristas.append(arista_item)
                 self.scene.addItem(arista_item)
@@ -923,7 +1042,11 @@ class CharacterGraphView(QFrame):
             self.layout_relaciones.addWidget(lbl_vacio)
         else:
             for c in conexiones:
-                fila = QWidget()
+                fila = QPushButton()
+                fila.setFlat(True)
+                fila.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+                fila.setToolTip("Haz clic para editar o eliminar este vínculo")
+                fila.setStyleSheet("text-align: left; border: none; padding: 2px 0; background: transparent;")
                 fl = QHBoxLayout(fila)
                 fl.setContentsMargins(0, 0, 0, 0)
                 fl.setSpacing(6)
@@ -937,6 +1060,23 @@ class CharacterGraphView(QFrame):
                 det = QLabel(f"{c['tipo']} · C{c['capitulo']}")
                 det.setObjectName("graph_ficha_campo")
                 fl.addWidget(det)
+                if c.get("direccion") == "saliente":
+                    rel_data = {
+                        "origen": pj["id"],
+                        "destino": c["otro_id"],
+                        "tipo": c["tipo"],
+                        "capitulo": c["capitulo"],
+                        "fuerza": c.get("fuerza", 3),
+                    }
+                else:
+                    rel_data = {
+                        "origen": c["otro_id"],
+                        "destino": pj["id"],
+                        "tipo": c["tipo"],
+                        "capitulo": c["capitulo"],
+                        "fuerza": c.get("fuerza", 3),
+                    }
+                fila.clicked.connect(lambda _checked=False, d=rel_data: self._editar_relacion_dialogo(d))
                 self.layout_relaciones.addWidget(fila)
 
     def _cambiar_estado_vital(self, estado: str):
@@ -969,6 +1109,15 @@ class CharacterGraphView(QFrame):
         dlg = _PersonajeDialog(personaje=pj, max_cap=self.slider_capitulo.maximum(), tema=self.tema, parent=self)
         if dlg.exec():
             if dlg.eliminar_solicitado:
+                resp = QMessageBox.question(
+                    self,
+                    "Eliminar personaje",
+                    f"¿Eliminar a «{pj.get('nombre', 'este personaje')}» y todas sus relaciones?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if resp != QMessageBox.StandardButton.Yes:
+                    return
                 self.grafo.eliminar_personaje(pj["id"])
                 todos = self.grafo.obtener_todos_los_personajes()
                 self.personaje_seleccionado_id = todos[0]["id"] if todos else None
@@ -982,10 +1131,37 @@ class CharacterGraphView(QFrame):
         if len(todos) < 2:
             QMessageBox.information(self, "Relación", "Necesitas al menos dos personajes para crear un vínculo.")
             return
-        dlg = _RelacionDialog(todos, capitulo_actual=self.capitulo_activo, tema=self.tema, parent=self)
+        dlg = _RelacionDialog(
+            todos,
+            capitulo_actual=self.capitulo_activo,
+            max_cap=self.slider_capitulo.maximum(),
+            tema=self.tema,
+            parent=self,
+        )
         if dlg.exec():
             d = dlg.obtener_datos()
             self.grafo.agregar_relacion(**d)
+            self.refrescar_grafo()
+            self.grafo_modificado.emit()
+
+    def _editar_relacion_dialogo(self, relacion: dict):
+        todos = self.grafo.obtener_todos_los_personajes()
+        if len(todos) < 2:
+            return
+        dlg = _RelacionDialog(
+            todos,
+            capitulo_actual=self.capitulo_activo,
+            max_cap=self.slider_capitulo.maximum(),
+            relacion=relacion,
+            tema=self.tema,
+            parent=self,
+        )
+        if dlg.exec():
+            if dlg.eliminar_solicitado:
+                self.grafo.eliminar_relacion(relacion["origen"], relacion["destino"])
+            else:
+                d = dlg.obtener_datos()
+                self.grafo.agregar_relacion(**d)
             self.refrescar_grafo()
             self.grafo_modificado.emit()
 

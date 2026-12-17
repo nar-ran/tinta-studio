@@ -38,7 +38,14 @@ def cargar_proyecto_bd(ruta_bd: str | Path) -> Tuple[List[dict], Dict[str, str]]
     conn = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, titulo, contenido, orden FROM documento ORDER BY orden ASC, rowid ASC;")
+        cols = {row[1] for row in cursor.execute("PRAGMA table_info(documento);").fetchall()}
+        tiene_notas = "notas" in cols
+        select_sql = (
+            "SELECT id, tipo, titulo, contenido, "
+            + ("notas, " if tiene_notas else "'', ")
+            + "orden FROM documento ORDER BY orden ASC, rowid ASC;"
+        )
+        cursor.execute(select_sql)
         filas_doc = cursor.fetchall()
 
         cursor.execute("SELECT clave, valor FROM configuracion;")
@@ -47,15 +54,31 @@ def cargar_proyecto_bd(ruta_bd: str | Path) -> Tuple[List[dict], Dict[str, str]]
         conn.close()
 
     documentos = []
-    for idx, (doc_id, titulo, contenido, orden) in enumerate(filas_doc):
+    for idx, (doc_id, tipo, titulo, contenido, notas, orden) in enumerate(filas_doc):
         documentos.append({
             "id": doc_id,
+            "tipo": tipo or "capitulo",
             "titulo": titulo,
             "contenido": contenido or "",
+            "notas": notas or "",
             "orden": orden if orden is not None else idx,
         })
 
     return documentos, configs
+
+
+def _asegurar_columnas_documento(cursor):
+    cols = {row[1] for row in cursor.execute("PRAGMA table_info(documento);").fetchall()}
+    if "notas" not in cols:
+        cursor.execute("ALTER TABLE documento ADD COLUMN notas TEXT DEFAULT '';")
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS recurso(
+            id TEXT PRIMARY KEY,
+            nombre TEXT NOT NULL,
+            mime TEXT,
+            datos BLOB NOT NULL
+        );
+    """)
 
 
 def guardar_proyecto_bd(
@@ -66,26 +89,36 @@ def guardar_proyecto_bd(
 ) -> None:
     conn = sqlite3.connect(str(ruta_bd))
     cursor = conn.cursor()
+    _asegurar_columnas_documento(cursor)
 
     ids_actuales = [cap["id"] for cap in capitulos]
     if ids_actuales:
         placeholders = ",".join("?" for _ in ids_actuales)
         cursor.execute(
-            f"DELETE FROM documento WHERE tipo = 'capitulo' AND id NOT IN ({placeholders});",
+            f"DELETE FROM documento WHERE tipo IN ('capitulo', 'prologo', 'epilogo') AND id NOT IN ({placeholders});",
             ids_actuales
         )
     else:
-        cursor.execute("DELETE FROM documento WHERE tipo = 'capitulo';")
+        cursor.execute("DELETE FROM documento WHERE tipo IN ('capitulo', 'prologo', 'epilogo');")
 
     for cap in capitulos:
         cursor.execute("""
-            INSERT INTO documento(id, tipo, titulo, contenido, orden)
-            VALUES(?, 'capitulo', ?, ?, ?)
+            INSERT INTO documento(id, tipo, titulo, contenido, notas, orden)
+            VALUES(?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
+                tipo = excluded.tipo,
                 titulo = excluded.titulo,
                 contenido = excluded.contenido,
+                notas = excluded.notas,
                 orden = excluded.orden;
-        """, (cap["id"], cap["titulo"], cap.get("contenido", ""), cap.get("orden", 0)))
+        """, (
+            cap["id"],
+            cap.get("tipo", "capitulo"),
+            cap["titulo"],
+            cap.get("contenido", ""),
+            cap.get("notas", ""),
+            cap.get("orden", 0),
+        ))
 
     pares_config = {}
     if ultimo_capitulo_id:
@@ -101,6 +134,39 @@ def guardar_proyecto_bd(
 
     conn.commit()
     conn.close()
+
+
+def guardar_recurso_bd(ruta_bd: str | Path, recurso_id: str, nombre: str, mime: str, datos: bytes) -> None:
+    conn = sqlite3.connect(str(ruta_bd))
+    cursor = conn.cursor()
+    _asegurar_columnas_documento(cursor)
+    cursor.execute("""
+        INSERT INTO recurso(id, nombre, mime, datos) VALUES(?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET nombre = excluded.nombre, mime = excluded.mime, datos = excluded.datos;
+    """, (recurso_id, nombre, mime, sqlite3.Binary(datos)))
+    conn.commit()
+    conn.close()
+
+
+def cargar_recursos_bd(ruta_bd: str | Path) -> List[dict]:
+    validar_archivo_tinta(ruta_bd)
+    ruta = Path(ruta_bd).resolve()
+    conn = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
+    try:
+        cursor = conn.cursor()
+        tablas = {
+            row[0]
+            for row in cursor.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+        }
+        if "recurso" not in tablas:
+            return []
+        filas = cursor.execute("SELECT id, nombre, mime, datos FROM recurso;").fetchall()
+        return [
+            {"id": f[0], "nombre": f[1], "mime": f[2] or "", "datos": bytes(f[3])}
+            for f in filas
+        ]
+    finally:
+        conn.close()
 
 
 def _asegurar_tablas_grafo(cursor):

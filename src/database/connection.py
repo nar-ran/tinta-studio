@@ -26,8 +26,16 @@ SCHEMA_INICIAL = """
         tipo TEXT DEFAULT 'capitulo',
         titulo TEXT,
         contenido TEXT DEFAULT '',
+        notas TEXT DEFAULT '',
         orden INTEGER DEFAULT 0,
         FOREIGN KEY (parent_id) REFERENCES documento(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS recurso(
+        id TEXT PRIMARY KEY,
+        nombre TEXT NOT NULL,
+        mime TEXT,
+        datos BLOB NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS configuracion(
