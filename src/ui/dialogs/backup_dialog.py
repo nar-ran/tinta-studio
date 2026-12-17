@@ -2,9 +2,9 @@ from pathlib import Path
 from typing import Callable, Optional
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame, QLineEdit, QFileDialog, QMessageBox
+    QFrame, QLineEdit, QFileDialog, QMessageBox, QProgressDialog
 )
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, QThreadPool
 from PySide6.QtGui import QCursor
 
 from src.core.backup_service import (
@@ -13,6 +13,7 @@ from src.core.backup_service import (
     obtener_ultimo_respaldo,
 )
 from src.core.icon_manager import obtener_icono
+from src.core.tareas_async import TareaRunnable
 from src.core.theme_manager import obtener_paleta
 
 
@@ -178,18 +179,34 @@ class BackupDialog(QDialog):
             self.lbl_ubicacion_zip.hide()
 
     def _ejecutar_respaldo(self):
-        try:
-            if self.antes_de_respaldar:
-                guardado_ok = self.antes_de_respaldar()
-                if guardado_ok is False:
-                    QMessageBox.warning(
-                        self,
-                        "Respaldo cancelado",
-                        "No se pudo guardar el proyecto antes de crear el respaldo."
-                    )
-                    return
+        if self.antes_de_respaldar:
+            guardado_ok = self.antes_de_respaldar()
+            if guardado_ok is False:
+                QMessageBox.warning(
+                    self,
+                    "Respaldo cancelado",
+                    "No se pudo guardar el proyecto antes de crear el respaldo."
+                )
+                return
 
-            info = crear_respaldo(self.ruta_proyecto, self.carpeta_destino)
+        progreso = QProgressDialog("Creando copia de seguridad comprimida…", "Cancelar", 0, 0, self)
+        progreso.setWindowTitle("Respaldo")
+        progreso.setWindowModality(Qt.WindowModality.WindowModal)
+        progreso.setMinimumDuration(0)
+        progreso.show()
+
+        self.btn_crear_respaldo.setEnabled(False)
+        ruta_proy = str(self.ruta_proyecto)
+        carpeta_dest = str(self.carpeta_destino)
+        tarea = TareaRunnable(crear_respaldo, ruta_proy, carpeta_dest)
+
+        def on_cancelar():
+            tarea.cancelada = True
+            self.btn_crear_respaldo.setEnabled(True)
+
+        def on_ok(info: dict):
+            progreso.close()
+            self.btn_crear_respaldo.setEnabled(True)
             self._actualizar_estado_respaldo()
             self.lbl_exito.setText(f"¡Copia de seguridad guardada con éxito! ({info['nombre']})")
             self.banner_exito.show()
@@ -201,8 +218,17 @@ class BackupDialog(QDialog):
                 f"Peso: {info['tamano_texto']}\n"
                 f"Ubicación: {info['ruta_zip']}"
             )
-        except Exception as e:
-            QMessageBox.warning(self, "Error al crear respaldo", f"No se pudo crear el respaldo:\n{e}")
+
+        def on_err(msg: str):
+            progreso.close()
+            self.btn_crear_respaldo.setEnabled(True)
+            QMessageBox.warning(self, "Error al crear respaldo", f"No se pudo crear el respaldo:\n{msg}")
+
+        progreso.canceled.connect(on_cancelar)
+        tarea.signals.terminado.connect(on_ok)
+        tarea.signals.error.connect(on_err)
+        self._tarea_actual = tarea
+        QThreadPool.globalInstance().start(tarea)
 
     def obtener_carpeta_destino(self) -> str:
         return self.carpeta_destino

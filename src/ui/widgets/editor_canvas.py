@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QLabel, QTextEdit,
     QScrollArea, QWidget, QFileDialog, QMessageBox
 )
-from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase
+from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer
 from PySide6.QtGui import (
     QFont, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
     QPainter, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor
@@ -166,6 +166,7 @@ class PaginatedTextEdit(QTextEdit):
 
 
 class EditorCanvas(QFrame):
+    texto_editado = Signal()
     conteo_palabras_actualizado = Signal(int)
     formato_actual_cambiado = Signal(dict)
     paginacion_cambiada = Signal(int, int)
@@ -180,6 +181,10 @@ class EditorCanvas(QFrame):
         self._documentos_cache: dict[str, QTextDocument] = {}
         self._recursos_cache: dict[str, tuple[str, str, bytes]] = {}
         self._capitulo_actual_id: str | None = None
+        self._timer_conteo = QTimer(self)
+        self._timer_conteo.setSingleShot(True)
+        self._timer_conteo.setInterval(400)
+        self._timer_conteo.timeout.connect(self._emitir_conteo_palabras)
         self.config_pagina = {
             "tamano": "A4",
             "ancho_mm": 210,
@@ -457,6 +462,10 @@ class EditorCanvas(QFrame):
         self.editor_texto.configurar_pagina(w_px, h_px, margenes_px)
 
     def _on_texto_cambiado(self):
+        self.texto_editado.emit()
+        self._timer_conteo.start()
+
+    def _emitir_conteo_palabras(self):
         texto = self.editor_texto.toPlainText()
         palabras = contar_palabras(texto)
         self.conteo_palabras_actualizado.emit(palabras)
@@ -504,8 +513,11 @@ class EditorCanvas(QFrame):
         self.formato_actual_cambiado.emit(datos_formato)
 
         rect = self.editor_texto.cursorRect()
-        pos_en_scroll = self.editor_texto.mapTo(self.scroll_area.widget(), rect.center())
-        self.scroll_area.ensureVisible(pos_en_scroll.x(), pos_en_scroll.y(), 20, 60)
+        vp = self.scroll_area.viewport()
+        pos_en_vp = self.editor_texto.mapTo(vp, rect.center())
+        if not vp.rect().adjusted(0, 24, 0, -24).contains(pos_en_vp):
+            pos_en_scroll = self.editor_texto.mapTo(self.scroll_area.widget(), rect.center())
+            self.scroll_area.ensureVisible(pos_en_scroll.x(), pos_en_scroll.y(), 20, 60)
 
     def aplicar_formato(self, tipo: str, activo: bool):
         cursor = self.editor_texto.textCursor()

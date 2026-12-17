@@ -350,6 +350,11 @@ class SidebarManuscript(QFrame):
     def obtener_etiqueta_actual(self) -> str:
         return self.obtener_etiqueta_capitulo(self._fila_actual())
 
+    def marcar_capitulo_actual_sucio(self):
+        cap = self.modelo.capitulo_en(self._fila_actual())
+        if cap:
+            cap._sucio = True
+
     def actualizar_notas_capitulo_actual(self, notas: str):
         row = self._fila_actual()
         cap = self.modelo.capitulo_en(row)
@@ -363,6 +368,14 @@ class SidebarManuscript(QFrame):
         if cap and cap.contenido != contenido:
             cap.contenido = contenido
             cap._sucio = True
+
+    def actualizar_contenido_capitulo(self, cap_id: str, contenido: str):
+        for cap in self.modelo._capitulos:
+            if cap.id == cap_id:
+                if cap.contenido != contenido:
+                    cap.contenido = contenido
+                    cap._sucio = True
+                break
 
     def agregar_nuevo_capitulo(self):
         count = self.modelo.rowCount()

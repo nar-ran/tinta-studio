@@ -505,6 +505,7 @@ class CharacterGraphView(QFrame):
         self.personaje_seleccionado_id: Optional[str] = None
         self.zoom_pct = 100
         self._items_nodos: Dict[str, NodoPersonajeItem] = {}
+        self._items_aristas: List[AristaRelacionItem] = []
 
         self.setObjectName("character_graph_view")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -881,7 +882,10 @@ class CharacterGraphView(QFrame):
 
     def _on_slider_capitulo_cambiado(self, valor: int):
         self.capitulo_activo = valor
-        self.refrescar_grafo()
+        if self._items_nodos:
+            self._actualizar_por_capitulo()
+        else:
+            self.refrescar_grafo()
 
     def _cambiar_zoom(self, delta: int):
         nuevo = max(50, min(200, self.zoom_pct + delta))
@@ -900,10 +904,10 @@ class CharacterGraphView(QFrame):
         self._actualizar_etiqueta_capitulo()
         self.scene.clear()
         self._items_nodos.clear()
+        self._items_aristas.clear()
 
-        nodos, aristas_activas, aristas_futuras = self.grafo.filtrar_por_capitulo(self.capitulo_activo)
-
-        if not self.grafo.obtener_todos_los_personajes():
+        todos_pjs = self.grafo.obtener_todos_los_personajes()
+        if not todos_pjs:
             vacio_item = self.scene.addText(
                 "Aún no hay personajes. Crea el primero con «Personaje»",
                 QFont("Georgia", 11),
@@ -912,9 +916,9 @@ class CharacterGraphView(QFrame):
             rect_txt = vacio_item.boundingRect()
             vacio_item.setPos((900 - rect_txt.width()) / 2, (560 - rect_txt.height()) / 2)
 
-        for n in nodos:
+        for n in todos_pjs:
             estado_cap, _ = self.grafo.obtener_estado_en_capitulo(n["id"], self.capitulo_activo)
-            n["_estado_cap"] = estado_cap
+            n["_estado_cap"] = estado_cap or "Vivo"
             item = NodoPersonajeItem(
                 datos=n,
                 paleta=self.paleta,
@@ -922,15 +926,28 @@ class CharacterGraphView(QFrame):
                 on_movido=self._on_nodo_movido,
             )
             item.seleccionado = (n["id"] == self.personaje_seleccionado_id)
+            item.setVisible(self.grafo.pos_capitulo(n.get("primera_aparicion", 1)) <= self.capitulo_activo)
             self.scene.addItem(item)
             self._items_nodos[n["id"]] = item
 
+        self._reconstruir_aristas_activas()
+        self._actualizar_ficha()
+        self._posicionar_zoom_box()
+
+    def _reconstruir_aristas_activas(self):
+        for arista in self._items_aristas:
+            self.scene.removeItem(arista)
+        self._items_aristas.clear()
+        for item in self._items_nodos.values():
+            item.aristas.clear()
+
+        _, aristas_activas, aristas_futuras = self.grafo.filtrar_por_capitulo(self.capitulo_activo)
         todas_aristas = [(a, False) for a in aristas_activas] + [(a, True) for a in aristas_futuras]
         pares_aristas = {(a["origen"], a["destino"]) for a, _ in todas_aristas}
         for arista_datos, es_futura in todas_aristas:
             u_item = self._items_nodos.get(arista_datos["origen"])
             v_item = self._items_nodos.get(arista_datos["destino"])
-            if u_item and v_item:
+            if u_item and v_item and u_item.isVisible() and v_item.isVisible():
                 destacada = (
                     not es_futura
                     and (arista_datos["origen"] == self.personaje_seleccionado_id or arista_datos["destino"] == self.personaje_seleccionado_id)
@@ -944,9 +961,21 @@ class CharacterGraphView(QFrame):
                 u_item.aristas.append(arista_item)
                 v_item.aristas.append(arista_item)
                 self.scene.addItem(arista_item)
+                self._items_aristas.append(arista_item)
 
+    def _actualizar_por_capitulo(self):
+        self._actualizar_etiqueta_capitulo()
+        for nid, item in self._items_nodos.items():
+            pj = self.grafo.obtener_personaje(nid)
+            if not pj:
+                continue
+            visible = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1)) <= self.capitulo_activo
+            estado_cap, _ = self.grafo.obtener_estado_en_capitulo(nid, self.capitulo_activo)
+            item.datos["_estado_cap"] = estado_cap or "Vivo"
+            item.setVisible(visible)
+            item.update()
+        self._reconstruir_aristas_activas()
         self._actualizar_ficha()
-        self._posicionar_zoom_box()
 
     def _seleccionar_personaje(self, id_personaje: str):
         self.personaje_seleccionado_id = id_personaje
@@ -1069,7 +1098,13 @@ class CharacterGraphView(QFrame):
         if not self.personaje_seleccionado_id:
             return
         self.grafo.establecer_estado_en_capitulo(self.personaje_seleccionado_id, self.capitulo_activo, estado)
-        self.refrescar_grafo()
+        item = self._items_nodos.get(self.personaje_seleccionado_id)
+        if item is not None:
+            item.datos["_estado_cap"] = estado
+            item.update()
+            self._actualizar_ficha()
+        else:
+            self.refrescar_grafo()
         self.grafo_modificado.emit()
 
     def _agregar_personaje_dialogo(self):

@@ -48,7 +48,7 @@ class MainWindow(QMainWindow):
 
         self._timer_autoguardado = QTimer(self)
         self._timer_autoguardado.setSingleShot(True)
-        self._timer_autoguardado.setInterval(2000)
+        self._timer_autoguardado.setInterval(3000)
         self._timer_autoguardado.timeout.connect(self._ejecutar_autoguardado)
 
         self.resize(1280, 800)
@@ -149,6 +149,7 @@ class MainWindow(QMainWindow):
         self.top_bar.buscar.connect(lambda: self.editor_canvas.abrir_busqueda(False))
 
         self.editor_canvas.formato_actual_cambiado.connect(self._on_formato_editor_cambiado)
+        self.editor_canvas.texto_editado.connect(self._on_texto_editado)
         self.editor_canvas.conteo_palabras_actualizado.connect(self._on_conteo_palabras)
         self.editor_canvas.paginacion_cambiada.connect(self._on_paginacion_cambiada)
         self.editor_canvas.imagen_insertada.connect(self._on_imagen_insertada)
@@ -251,6 +252,7 @@ class MainWindow(QMainWindow):
 
         self._cambios_pendientes = False
         self.barra_estado.actualizar_estado_guardado(True)
+        self._registrar_en_historial()
 
     def _aplicar_tipografia_proyecto(self, fuente: str, tamano: int, interlineado: float):
         self.editor_canvas.aplicar_tipografia_defecto(fuente, tamano, interlineado)
@@ -276,6 +278,14 @@ class MainWindow(QMainWindow):
     def _on_capitulo_seleccionado(self, cap: dict):
         if not cap:
             return
+        cap_anterior_id = self.editor_canvas._capitulo_actual_id
+        if cap_anterior_id and cap_anterior_id != cap.get("id"):
+            editor = self.editor_canvas.editor_texto
+            texto_plano = editor.toPlainText()
+            html_actual = editor.toHtml()
+            contenido_ant = html_actual if texto_plano.strip() or "<img" in html_actual or "<hr" in html_actual else ""
+            self.sidebar_izq.actualizar_contenido_capitulo(cap_anterior_id, contenido_ant)
+
         etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
         titulo = cap.get("titulo", "")
         contenido = cap.get("contenido", "")
@@ -461,13 +471,14 @@ class MainWindow(QMainWindow):
     def _registrar_en_historial(self) -> None:
         if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
             return
-        info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))
+        titulo = self.servicio_proyecto.proyecto.titulo if self.servicio_proyecto.proyecto else Path(self.ruta_proyecto).stem
+        genero = self.servicio_proyecto.proyecto.genero if self.servicio_proyecto.proyecto else "Novela"
         registrar_proyecto(
-            titulo=info.get("titulo", Path(self.ruta_proyecto).stem),
+            titulo=titulo,
             ruta=self.ruta_proyecto,
-            genero=info.get("genero", "Novela"),
+            genero=genero,
             palabras=self.sidebar_izq.obtener_total_palabras(),
-            meta=info.get("meta", self.meta_proyecto)
+            meta=self.meta_proyecto,
         )
 
     def _guardar_en_bd(self, interactivo: bool = False) -> bool:
@@ -475,7 +486,6 @@ class MainWindow(QMainWindow):
             return False
         try:
             self._escribir_estado_en_bd(self.ruta_proyecto)
-            self._registrar_en_historial()
 
             self._cambios_pendientes = False
             hora_actual = datetime.now().strftime("%H:%M:%S")
@@ -607,17 +617,21 @@ class MainWindow(QMainWindow):
             texto = contenido
         return contar_palabras(texto)
 
+    def _on_texto_editado(self):
+        if self._bloqueo_edicion_capitulo:
+            return
+        self.sidebar_izq.marcar_capitulo_actual_sucio()
+        self._marcar_sin_guardar()
+
     def _on_conteo_palabras(self, palabras: int):
         if self._bloqueo_edicion_capitulo:
             return
-        self._sincronizar_contenido_editor()
         self.sidebar_izq.actualizar_palabras_capitulo_actual(palabras)
         self._actualizar_estadisticas()
         self._on_paginacion_cambiada(
             self.editor_canvas.pagina_actual(),
             self.editor_canvas.total_paginas(),
         )
-        self._marcar_sin_guardar()
 
     def closeEvent(self, event):
         self._timer_autoguardado.stop()
@@ -628,6 +642,7 @@ class MainWindow(QMainWindow):
         if self._cambios_pendientes:
             if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
                 if self._guardar_en_bd(interactivo=False):
+                    self._registrar_en_historial()
                     super().closeEvent(event)
                     return
 
@@ -648,6 +663,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
 
+        self._registrar_en_historial()
         super().closeEvent(event)
 
     def keyPressEvent(self, event):

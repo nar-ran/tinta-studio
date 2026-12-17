@@ -4,14 +4,15 @@ from typing import List
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QComboBox,
     QPushButton, QFrame, QListWidget, QListWidgetItem, QCheckBox,
-    QLineEdit, QFileDialog, QMessageBox, QGraphicsDropShadowEffect
+    QLineEdit, QFileDialog, QMessageBox, QGraphicsDropShadowEffect, QProgressDialog
 )
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, QThreadPool
 from PySide6.QtGui import QCursor, QColor
 
 from src.core.export_docx import exportar_a_docx, html_a_parrafos
 from src.core.export_epub import exportar_a_epub
 from src.core.icon_manager import obtener_icono
+from src.core.tareas_async import TareaRunnable
 from src.core.theme_manager import obtener_paleta
 
 
@@ -403,39 +404,67 @@ class ExportDialog(QDialog):
         seudonimo = self.input_seudonimo.text()
         numerar = self.chk_numeracion.isChecked()
 
-        try:
-            if fmt == "epub":
-                archivo_final = exportar_a_epub(
-                    ruta_salida=ruta,
-                    titulo_obra=self.titulo_obra,
-                    capitulos=seleccionados,
-                    tipografia=tipografia,
-                    interlineado=interlineado,
-                    sangria_cm=sangria_cm,
-                    incluir_portada=incluir_portada,
-                    seudonimo=seudonimo,
-                )
-            else:
-                archivo_final = exportar_a_docx(
-                    ruta_salida=ruta,
-                    titulo_obra=self.titulo_obra,
-                    capitulos=seleccionados,
-                    tipografia=tipografia,
-                    interlineado=interlineado,
-                    margen_cm=margen_cm,
-                    sangria_cm=sangria_cm,
-                    incluir_portada=incluir_portada,
-                    seudonimo=seudonimo,
-                    numerar_paginas=numerar,
-                )
+        datos_copiados = [dict(c) for c in seleccionados]
+        titulo_copia = str(self.titulo_obra)
+
+        progreso = QProgressDialog("Exportando manuscrito…", "Cancelar", 0, 0, self)
+        progreso.setWindowTitle("Exportar")
+        progreso.setWindowModality(Qt.WindowModality.WindowModal)
+        progreso.setMinimumDuration(0)
+        progreso.show()
+        self.btn_exportar.setEnabled(False)
+
+        if fmt == "epub":
+            tarea = TareaRunnable(
+                exportar_a_epub,
+                ruta_salida=ruta,
+                titulo_obra=titulo_copia,
+                capitulos=datos_copiados,
+                tipografia=tipografia,
+                interlineado=interlineado,
+                sangria_cm=sangria_cm,
+                incluir_portada=incluir_portada,
+                seudonimo=seudonimo,
+            )
+        else:
+            tarea = TareaRunnable(
+                exportar_a_docx,
+                ruta_salida=ruta,
+                titulo_obra=titulo_copia,
+                capitulos=datos_copiados,
+                tipografia=tipografia,
+                interlineado=interlineado,
+                margen_cm=margen_cm,
+                sangria_cm=sangria_cm,
+                incluir_portada=incluir_portada,
+                seudonimo=seudonimo,
+                numerar_paginas=numerar,
+            )
+
+        def on_cancelar():
+            tarea.cancelada = True
+            self.btn_exportar.setEnabled(True)
+
+        def on_ok(archivo_final):
+            progreso.close()
+            self.btn_exportar.setEnabled(True)
             QMessageBox.information(
                 self,
                 "Exportación completada",
                 f"Manuscrito exportado con éxito en:\n{archivo_final}"
             )
             self.accept()
-        except Exception as e:
-            QMessageBox.critical(self, "Error al exportar", f"No se pudo generar el archivo:\n{e}")
+
+        def on_err(msg: str):
+            progreso.close()
+            self.btn_exportar.setEnabled(True)
+            QMessageBox.critical(self, "Error al exportar", f"No se pudo generar el archivo:\n{msg}")
+
+        progreso.canceled.connect(on_cancelar)
+        tarea.signals.terminado.connect(on_ok)
+        tarea.signals.error.connect(on_err)
+        self._tarea_export = tarea
+        QThreadPool.globalInstance().start(tarea)
 
     def _aplicar_estilo(self):
         t = self.paleta
