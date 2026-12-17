@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Signal, Qt, QSize
 from PySide6.QtGui import QCursor
 
-from src.ui.ui_launcher_dialog import Ui_LauncheDialog
+from src.ui.ui_launcher_dialog import Ui_LauncherDialog
 from src.database.connection import crear_nuevo_proyecto
 from src.core.theme_manager import (
     obtener_estilo_lanzador, obtener_estilo_tarjeta, obtener_paleta, TEMAS
@@ -138,7 +138,7 @@ class TarjetaProyectoReciente(QFrame):
         super().mousePressEvent(event)
 
 
-class LauncheDialog(QDialog):
+class LauncherDialog(QDialog):
     proyecto_seleccionado = Signal(str)
 
     def __init__(self, tema: str = "pergamino", parent=None):
@@ -147,7 +147,7 @@ class LauncheDialog(QDialog):
         self.ultimo_quitado = None
         self.ruta_proyecto = None
 
-        self.ui = Ui_LauncheDialog()
+        self.ui = Ui_LauncherDialog()
         self.ui.setupUi(self)
         self.setWindowFlags(
             Qt.WindowType.Window
@@ -375,6 +375,6 @@ if __name__ == "__main__":
 
     app = QApplication(sys.argv)
     app.setWindowIcon(obtener_icono_app())
-    dialogo = LauncheDialog()
+    dialogo = LauncherDialog()
     dialogo.show()
     sys.exit(app.exec())

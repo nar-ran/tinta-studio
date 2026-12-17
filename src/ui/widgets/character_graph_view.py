@@ -347,6 +347,12 @@ class NodoPersonajeItem(QGraphicsItem):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
+        estado_cap = self.datos.get("_estado_cap", "Vivo")
+        if estado_cap == "Fallecido":
+            painter.setOpacity(0.55)
+        elif estado_cap == "Desaparecido":
+            painter.setOpacity(0.75)
+
         r = RADIO_NODO
         circ_rect = QRectF(-r, -r, r * 2, r * 2)
         color_clave = self.datos.get("color", "green")
@@ -679,6 +685,11 @@ class CharacterGraphView(QFrame):
             self.btns_vital[estado] = b
         cont_layout.addLayout(fila_vital)
 
+        self.lbl_vital_nota = QLabel("")
+        self.lbl_vital_nota.setObjectName("graph_ficha_campo")
+        self.lbl_vital_nota.hide()
+        cont_layout.addWidget(self.lbl_vital_nota)
+
         self.lbl_ficha_aparicion = self._agregar_campo_ficha(cont_layout, "Primera aparición")
         self.lbl_ficha_arquetipo = self._agregar_campo_ficha(cont_layout, "Arquetipo")
         self.lbl_ficha_motivacion = self._agregar_campo_ficha(cont_layout, "Motivación", serif=True)
@@ -808,6 +819,8 @@ class CharacterGraphView(QFrame):
         nodos, aristas_activas, aristas_futuras = self.grafo.filtrar_por_capitulo(self.capitulo_activo)
 
         for n in nodos:
+            estado_cap, _ = self.grafo.obtener_estado_en_capitulo(n["id"], self.capitulo_activo)
+            n["_estado_cap"] = estado_cap
             item = NodoPersonajeItem(
                 datos=n,
                 paleta=self.paleta,
@@ -878,9 +891,15 @@ class CharacterGraphView(QFrame):
             f"border: 1px solid {color_hex}; color: {color_hex}; border-radius: 9px; padding: 2px 8px; font-size: 11px;"
         )
 
-        estado_vital = pj.get("estado_vital", "Vivo")
+        estado_vital, cap_cambio = self.grafo.obtener_estado_en_capitulo(pj["id"], self.capitulo_activo)
         for est, btn in self.btns_vital.items():
             btn.setChecked(est == estado_vital)
+
+        if estado_vital != "Vivo" and cap_cambio:
+            self.lbl_vital_nota.setText(f"{estado_vital} desde Cap. {a_romano(cap_cambio)}")
+            self.lbl_vital_nota.show()
+        else:
+            self.lbl_vital_nota.hide()
 
         cap_ap = pj.get("primera_aparicion", 1)
         self.lbl_ficha_aparicion.setText(f"Capítulo {a_romano(cap_ap)}")
@@ -915,8 +934,8 @@ class CharacterGraphView(QFrame):
     def _cambiar_estado_vital(self, estado: str):
         if not self.personaje_seleccionado_id:
             return
-        self.grafo.actualizar_personaje(self.personaje_seleccionado_id, estado_vital=estado)
-        self._actualizar_ficha()
+        self.grafo.establecer_estado_en_capitulo(self.personaje_seleccionado_id, self.capitulo_activo, estado)
+        self.refrescar_grafo()
         self.grafo_modificado.emit()
 
     def _agregar_personaje_dialogo(self):

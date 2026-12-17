@@ -1,10 +1,13 @@
 import html
 import json
+import logging
 import re
 import sqlite3
 from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Any
+
+logger = logging.getLogger(__name__)
 
 RUTA_HISTORIAL = Path.home() / ".tinta_studio" / "recientes.json"
 
@@ -29,8 +32,8 @@ def guardar_lista_completa(lista: List[Dict[str, Any]]):
         RUTA_HISTORIAL.parent.mkdir(parents=True, exist_ok=True)
         with open(RUTA_HISTORIAL, "w", encoding="utf-8") as f:
             json.dump(lista, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print(f"Error al guardar historial: {e}")
+    except Exception:
+        logger.exception("Error al guardar historial de proyectos recientes")
 
 
 def registrar_proyecto(titulo: str, ruta: str, genero: str = "Novela", palabras: int = 0, meta: int = 60000, **kwargs):

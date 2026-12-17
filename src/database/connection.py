@@ -1,6 +1,9 @@
+import logging
 import sqlite3
 from pathlib import Path
 import uuid
+
+logger = logging.getLogger(__name__)
 
 SCHEMA_INICIAL = """
     PRAGMA foreign_keys = ON;
@@ -40,6 +43,7 @@ SCHEMA_INICIAL = """
         miedo TEXT DEFAULT '',
         primera_aparicion INTEGER DEFAULT 1,
         estado_vital TEXT DEFAULT 'Vivo',
+        estados_json TEXT DEFAULT '{}',
         notas TEXT DEFAULT '',
         pos_x REAL,
         pos_y REAL
@@ -92,5 +96,5 @@ def crear_nuevo_proyecto(ruta_archivo: Path, titulo_novela: str, autor: str = 'A
     conexion.commit()
     conexion.close()
 
-    print(f"¡Proyecto creado con éxito en: {ruta_archivo}!")
+    logger.info("Proyecto creado con éxito en: %s", ruta_archivo)
     return ruta_archivo

@@ -40,10 +40,18 @@ class NarrativeGraph:
         miedo: str = "",
         primera_aparicion: int = 1,
         estado_vital: str = "Vivo",
+        estados_por_capitulo: Optional[Dict[int, str]] = None,
         notas: str = "",
         x: Optional[float] = None,
         y: Optional[float] = None,
     ):
+        estados = {}
+        if isinstance(estados_por_capitulo, dict):
+            for k, v in estados_por_capitulo.items():
+                estados[int(k)] = v
+        if not estados:
+            estados[int(primera_aparicion)] = estado_vital or "Vivo"
+
         self.grafo.add_node(
             id,
             id=id,
@@ -55,10 +63,37 @@ class NarrativeGraph:
             miedo=miedo,
             primera_aparicion=int(primera_aparicion),
             estado_vital=estado_vital,
+            estados_por_capitulo=estados,
             notas=notas,
             x=x,
             y=y,
         )
+
+    def establecer_estado_en_capitulo(self, id_personaje: str, capitulo: int, estado: str):
+        if id_personaje not in self.grafo:
+            return
+        nodo = self.grafo.nodes[id_personaje]
+        estados = dict(nodo.get("estados_por_capitulo") or {})
+        estados[int(capitulo)] = estado
+        nodo["estados_por_capitulo"] = estados
+        nodo["estado_vital"] = estado
+
+    def obtener_estado_en_capitulo(self, id_personaje: str, capitulo: int) -> Tuple[str, Optional[int]]:
+        """Devuelve (estado_vital, capitulo_del_cambio) vigente en el capítulo dado."""
+        if id_personaje not in self.grafo:
+            return "Vivo", None
+        nodo = self.grafo.nodes[id_personaje]
+        estados = nodo.get("estados_por_capitulo") or {}
+        if not estados:
+            return nodo.get("estado_vital", "Vivo"), None
+
+        claves_validas = sorted(int(k) for k in estados.keys() if int(k) <= capitulo)
+        if claves_validas:
+            cap_cambio = claves_validas[-1]
+            return estados[cap_cambio], cap_cambio
+
+        primera_clave = min(int(k) for k in estados.keys())
+        return estados[primera_clave], primera_clave
 
     def actualizar_personaje(self, id_personaje: str, **campos):
         if id_personaje not in self.grafo:
@@ -259,7 +294,8 @@ class NarrativeGraph:
             motivacion="Reencontrarse con su hermano tras el exilio.",
             miedo="El olvido.",
             primera_aparicion=1,
-            estado_vital="Desaparecido",
+            estado_vital="Vivo",
+            estados_por_capitulo={1: "Vivo", 5: "Fallecido"},
             notas="Dada por desaparecida en el incendio.",
             x=400.0,
             y=440.0,

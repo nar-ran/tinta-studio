@@ -20,17 +20,17 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFrame,
     QListWidgetItem, QPushButton, QSizePolicy, QSpacerItem,
     QVBoxLayout, QWidget)
 
-class Ui_LauncheDialog(object):
-    def setupUi(self, LauncheDialog):
-        if not LauncheDialog.objectName():
-            LauncheDialog.setObjectName(u"LauncheDialog")
-        LauncheDialog.resize(780, 520)
-        LauncheDialog.setMinimumSize(QSize(760, 500))
-        self.layout_principal = QVBoxLayout(LauncheDialog)
+class Ui_LauncherDialog(object):
+    def setupUi(self, LauncherDialog):
+        if not LauncherDialog.objectName():
+            LauncherDialog.setObjectName(u"LauncherDialog")
+        LauncherDialog.resize(780, 520)
+        LauncherDialog.setMinimumSize(QSize(760, 500))
+        self.layout_principal = QVBoxLayout(LauncherDialog)
         self.layout_principal.setSpacing(0)
         self.layout_principal.setObjectName(u"layout_principal")
         self.layout_principal.setContentsMargins(0, 0, 0, 0)
-        self.frame_header = QFrame(LauncheDialog)
+        self.frame_header = QFrame(LauncherDialog)
         self.frame_header.setObjectName(u"frame_header")
         self.frame_header.setFrameShape(QFrame.Shape.NoFrame)
         self.layout_header = QVBoxLayout(self.frame_header)
@@ -50,7 +50,7 @@ class Ui_LauncheDialog(object):
 
         self.layout_principal.addWidget(self.frame_header)
 
-        self.frame_cuerpo = QFrame(LauncheDialog)
+        self.frame_cuerpo = QFrame(LauncherDialog)
         self.frame_cuerpo.setObjectName(u"frame_cuerpo")
         self.frame_cuerpo.setFrameShape(QFrame.Shape.NoFrame)
         self.layout_columnas = QHBoxLayout(self.frame_cuerpo)
@@ -151,24 +151,24 @@ class Ui_LauncheDialog(object):
         self.layout_principal.addWidget(self.frame_cuerpo)
 
 
-        self.retranslateUi(LauncheDialog)
+        self.retranslateUi(LauncherDialog)
 
-        QMetaObject.connectSlotsByName(LauncheDialog)
+        QMetaObject.connectSlotsByName(LauncherDialog)
     # setupUi
 
-    def retranslateUi(self, LauncheDialog):
-        LauncheDialog.setWindowTitle(QCoreApplication.translate("LauncheDialog", u"Tinta Studio", None))
-        self.label_logo.setText(QCoreApplication.translate("LauncheDialog", u"TINTA STUDIO", None))
-        self.label_lema.setText(QCoreApplication.translate("LauncheDialog", u"Un refugio para la creaci\u00f3n literaria", None))
-        self.label_header_recientes.setText(QCoreApplication.translate("LauncheDialog", u"PROYECTOS RECIENTES", None))
-        self.btn_examinar.setText(QCoreApplication.translate("LauncheDialog", u"Abrir otro archivo .tinta...", None))
-        self.label_header_nuevo.setText(QCoreApplication.translate("LauncheDialog", u"NUEVO MANUSCRITO", None))
-        self.label_titulo.setText(QCoreApplication.translate("LauncheDialog", u"T\u00edtulo de la obra", None))
-        self.input_titulo.setPlaceholderText(QCoreApplication.translate("LauncheDialog", u"El Eco de los Mares", None))
-        self.label_genero.setText(QCoreApplication.translate("LauncheDialog", u"G\u00e9nero literario", None))
-        self.label_ruta.setText(QCoreApplication.translate("LauncheDialog", u"Ubicaci\u00f3n del archivo (.tinta)", None))
-        self.input_ruta.setPlaceholderText(QCoreApplication.translate("LauncheDialog", u"Selecciona una carpeta...", None))
-        self.btn_ruta.setText(QCoreApplication.translate("LauncheDialog", u"Buscar", None))
-        self.btn_crear.setText(QCoreApplication.translate("LauncheDialog", u"Crear y comenzar a escribir", None))
+    def retranslateUi(self, LauncherDialog):
+        LauncherDialog.setWindowTitle(QCoreApplication.translate("LauncherDialog", u"Tinta Studio", None))
+        self.label_logo.setText(QCoreApplication.translate("LauncherDialog", u"TINTA STUDIO", None))
+        self.label_lema.setText(QCoreApplication.translate("LauncherDialog", u"Un refugio para la creaci\u00f3n literaria", None))
+        self.label_header_recientes.setText(QCoreApplication.translate("LauncherDialog", u"PROYECTOS RECIENTES", None))
+        self.btn_examinar.setText(QCoreApplication.translate("LauncherDialog", u"Abrir otro archivo .tinta...", None))
+        self.label_header_nuevo.setText(QCoreApplication.translate("LauncherDialog", u"NUEVO MANUSCRITO", None))
+        self.label_titulo.setText(QCoreApplication.translate("LauncherDialog", u"T\u00edtulo de la obra", None))
+        self.input_titulo.setPlaceholderText(QCoreApplication.translate("LauncherDialog", u"El Eco de los Mares", None))
+        self.label_genero.setText(QCoreApplication.translate("LauncherDialog", u"G\u00e9nero literario", None))
+        self.label_ruta.setText(QCoreApplication.translate("LauncherDialog", u"Ubicaci\u00f3n del archivo (.tinta)", None))
+        self.input_ruta.setPlaceholderText(QCoreApplication.translate("LauncherDialog", u"Selecciona una carpeta...", None))
+        self.btn_ruta.setText(QCoreApplication.translate("LauncherDialog", u"Buscar", None))
+        self.btn_crear.setText(QCoreApplication.translate("LauncherDialog", u"Crear y comenzar a escribir", None))
     # retranslateUi
 

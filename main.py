@@ -1,12 +1,47 @@
-import sys
 import ctypes
+import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+import sys
+
 from PySide6.QtWidgets import QApplication, QDialog
+
 from src.core.icon_manager import obtener_icono_app
-from src.ui.launcher_dialog import LauncheDialog
+from src.ui.launcher_dialog import LauncherDialog
 from src.ui.main_window import MainWindow
 
 
+def configurar_logging() -> None:
+    ruta_logs = Path.home() / ".tinta_studio" / "logs"
+    ruta_logs.mkdir(parents=True, exist_ok=True)
+    archivo_log = ruta_logs / "tinta.log"
+
+    formato = logging.Formatter(
+        "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+    raiz = logging.getLogger()
+    if raiz.handlers:
+        return
+
+    raiz.setLevel(logging.INFO)
+
+    archivo_handler = RotatingFileHandler(
+        archivo_log, maxBytes=1_048_576, backupCount=3, encoding="utf-8"
+    )
+    archivo_handler.setFormatter(formato)
+    raiz.addHandler(archivo_handler)
+
+    consola_handler = logging.StreamHandler()
+    consola_handler.setFormatter(formato)
+    raiz.addHandler(consola_handler)
+
+
 def main():
+    configurar_logging()
+    logging.getLogger(__name__).info("Iniciando Tinta Studio")
+
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("tinta.studio.desktop.1.0")
     except Exception:
@@ -15,7 +50,7 @@ def main():
     app = QApplication(sys.argv)
     app.setWindowIcon(obtener_icono_app())
 
-    lanzador = LauncheDialog()
+    lanzador = LauncherDialog()
     if lanzador.exec() == QDialog.Accepted:
         ventana = MainWindow(ruta_proyecto=lanzador.ruta_proyecto, tema=lanzador.tema)
         ventana.show()

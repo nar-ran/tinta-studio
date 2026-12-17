@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -84,6 +85,7 @@ def _asegurar_tablas_grafo(cursor):
             miedo TEXT DEFAULT '',
             primera_aparicion INTEGER DEFAULT 1,
             estado_vital TEXT DEFAULT 'Vivo',
+            estados_json TEXT DEFAULT '{}',
             notas TEXT DEFAULT '',
             pos_x REAL,
             pos_y REAL
@@ -100,6 +102,10 @@ def _asegurar_tablas_grafo(cursor):
             FOREIGN KEY (destino_id) REFERENCES personajes(id) ON DELETE CASCADE
         );
     """)
+    try:
+        cursor.execute("ALTER TABLE personajes ADD COLUMN estados_json TEXT DEFAULT '{}';")
+    except sqlite3.OperationalError:
+        pass
 
 
 def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
@@ -109,11 +115,18 @@ def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
 
     cursor.execute("""
         SELECT id, nombre, rol, color, arquetipo, motivacion, miedo,
-               primera_aparicion, estado_vital, notas, pos_x, pos_y
+               primera_aparicion, estado_vital, estados_json, notas, pos_x, pos_y
         FROM personajes;
     """)
     personajes = []
     for fila in cursor.fetchall():
+        estados_dict = {}
+        try:
+            raw = json.loads(fila[9] or "{}")
+            if isinstance(raw, dict):
+                estados_dict = {int(k): v for k, v in raw.items()}
+        except Exception:
+            pass
         personajes.append({
             "id": fila[0],
             "nombre": fila[1],
@@ -124,9 +137,10 @@ def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
             "miedo": fila[6] or "",
             "primera_aparicion": int(fila[7] or 1),
             "estado_vital": fila[8] or "Vivo",
-            "notas": fila[9] or "",
-            "x": fila[10],
-            "y": fila[11],
+            "estados_por_capitulo": estados_dict,
+            "notas": fila[10] or "",
+            "x": fila[11],
+            "y": fila[12],
         })
 
     cursor.execute("""
@@ -158,11 +172,12 @@ def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: Li
     cursor.execute("DELETE FROM personajes;")
 
     for p in personajes:
+        estados_json = json.dumps({str(k): v for k, v in (p.get("estados_por_capitulo") or {}).items()})
         cursor.execute("""
             INSERT INTO personajes(
                 id, nombre, rol, color, arquetipo, motivacion, miedo,
-                primera_aparicion, estado_vital, notas, pos_x, pos_y
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?);
+                primera_aparicion, estado_vital, estados_json, notas, pos_x, pos_y
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?);
         """, (
             p["id"],
             p["nombre"],
@@ -173,6 +188,7 @@ def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: Li
             p.get("miedo", ""),
             int(p.get("primera_aparicion", 1)),
             p.get("estado_vital", "Vivo"),
+            estados_json,
             p.get("notas", ""),
             p.get("x"),
             p.get("y"),
