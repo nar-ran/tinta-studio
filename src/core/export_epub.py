@@ -1,17 +1,59 @@
+from datetime import datetime, timezone
+import os
+import tempfile
 import uuid
 import zipfile
 from html import escape
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Optional
 
 from src.core.export_docx import html_a_parrafos
 
+_EXT_POR_MIME = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/svg+xml": "svg",
+}
 
-def _parrafos_a_xhtml(parrafos, forzar_fuente: bool = False) -> str:
+
+def _parrafos_a_xhtml(
+    parrafos,
+    forzar_fuente: bool = False,
+    mapa_recursos_href: Optional[Dict[str, str]] = None,
+) -> str:
     bloques = []
+    mapa_recursos_href = mapa_recursos_href or {}
+    lista_abierta = None
+
+    def _cerrar_lista():
+        nonlocal lista_abierta
+        if lista_abierta == "ul":
+            bloques.append("</ul>")
+        elif lista_abierta == "ol":
+            bloques.append("</ol>")
+        lista_abierta = None
+
     for parrafo in parrafos:
+        if parrafo.tipo_bloque == "imagen":
+            _cerrar_lista()
+            href = mapa_recursos_href.get(parrafo.recurso_id or "")
+            if href:
+                bloques.append(f'<p class="img-wrap"><img src="{escape(href)}" alt=""/></p>')
+            continue
+
+        if parrafo.tipo_bloque == "separador":
+            _cerrar_lista()
+            bloques.append('<p class="separador">* * *</p>')
+            continue
+
         partes = []
         for seg in parrafo.segmentos:
+            if seg.es_salto_linea:
+                partes.append("<br/>")
+                continue
             frag = escape(seg.texto)
             if seg.tachado:
                 frag = f"<del>{frag}</del>"
@@ -30,8 +72,29 @@ def _parrafos_a_xhtml(parrafos, forzar_fuente: bool = False) -> str:
             if estilos_span:
                 frag = f'<span style="{";".join(estilos_span)}">{frag}</span>'
             partes.append(frag)
+
+        contenido = "".join(partes)
         align = parrafo.alineacion if parrafo.alineacion in ("left", "center", "right", "justify") else "left"
-        bloques.append(f'<p style="text-align:{align};">{"".join(partes)}</p>')
+
+        if parrafo.tipo_bloque in ("lista_vineta", "lista_numero"):
+            tag_lista = "ol" if parrafo.tipo_bloque == "lista_numero" else "ul"
+            if lista_abierta != tag_lista:
+                _cerrar_lista()
+                bloques.append(f"<{tag_lista}>")
+                lista_abierta = tag_lista
+            bloques.append(f"  <li>{contenido}</li>")
+        else:
+            _cerrar_lista()
+            if parrafo.tipo_bloque == "h1":
+                bloques.append(f'<h2 style="text-align:{align};">{contenido}</h2>')
+            elif parrafo.tipo_bloque == "h2":
+                bloques.append(f'<h3 style="text-align:{align};">{contenido}</h3>')
+            elif parrafo.tipo_bloque == "blockquote":
+                bloques.append(f'<blockquote style="text-align:{align};">{contenido}</blockquote>')
+            else:
+                bloques.append(f'<p style="text-align:{align};">{contenido}</p>')
+
+    _cerrar_lista()
     return "\n    ".join(bloques) if bloques else "<p></p>"
 
 
@@ -39,20 +102,26 @@ def exportar_a_epub(
     ruta_salida: str | Path,
     titulo_obra: str,
     capitulos: List[dict],
-    tipografia: str | None = None,
-    interlineado: float | None = None,
+    tipografia: Optional[str] = None,
+    interlineado: Optional[float] = None,
     sangria_cm: float = 1.27,
     incluir_portada: bool = True,
     seudonimo: str = "",
+    idioma: str = "es",
+    recursos: Optional[List[dict]] = None,
+    ruta_portada_img: Optional[str | Path] = None,
 ) -> Path:
     salida = Path(ruta_salida)
     if salida.suffix.lower() != ".epub":
         salida = salida.with_suffix(".epub")
+    salida.parent.mkdir(parents=True, exist_ok=True)
 
     uid = f"urn:uuid:{uuid.uuid4()}"
     autor = seudonimo.strip() or "Autor"
+    lang_code = (idioma or "es").split("_")[0].split("-")[0].lower() or "es"
     fuente_css = f"'{tipografia}', serif" if tipografia else "'Georgia', serif"
-    lh_css = interlineado or 1.6
+    lh_css = interlineado or 1.5
+    modificado_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     css = f"""body {{
   font-family: {fuente_css};
@@ -60,7 +129,7 @@ def exportar_a_epub(
   margin: 1.5em;
   color: #222;
 }}
-h1, h2 {{
+h1, h2, h3 {{
   text-align: center;
   font-weight: normal;
   letter-spacing: 0.08em;
@@ -71,13 +140,26 @@ p {{
   margin: 0 0 0.4em;
   text-align: justify;
 }}
+p.separador, p.img-wrap {{
+  text-indent: 0;
+  text-align: center;
+  margin: 1em 0;
+}}
+blockquote {{
+  margin: 1em 1.5em;
+  font-style: italic;
+}}
 .portada {{
   text-align: center;
-  margin-top: 30%;
+  margin-top: 20%;
 }}
 .portada p {{
   text-indent: 0;
   text-align: center;
+}}
+.portada img {{
+  max-width: 80%;
+  max-height: 70vh;
 }}
 """
 
@@ -85,19 +167,49 @@ p {{
     spine_items = []
     nav_links = []
     ncx_points = []
-    archivos_xhtml = {}
+    archivos_xhtml: Dict[str, str] = {}
+    archivos_binarios: Dict[str, bytes] = {}
+    mapa_recursos_href: Dict[str, str] = {}
+
+    for rec in recursos or []:
+        rec_id = rec.get("id")
+        datos = rec.get("datos")
+        if not rec_id or not datos:
+            continue
+        mime = rec.get("mime") or "image/png"
+        ext = _EXT_POR_MIME.get(mime, "png")
+        href = f"recursos/{rec_id}.{ext}"
+        mapa_recursos_href[rec_id] = href
+        archivos_binarios[f"OEBPS/{href}"] = bytes(datos)
+        manifest_items.append(
+            f'<item id="rec_{escape(rec_id)}" href="{escape(href)}" media-type="{escape(mime)}"/>'
+        )
+
+    portada_img_tag = ""
+    if ruta_portada_img:
+        p_cov = Path(ruta_portada_img)
+        if p_cov.exists() and p_cov.is_file():
+            ext_cov = p_cov.suffix.lower().lstrip(".") or "jpg"
+            mime_cov = "image/png" if ext_cov == "png" else "image/jpeg"
+            href_cov = f"cover.{ext_cov}"
+            archivos_binarios[f"OEBPS/{href_cov}"] = p_cov.read_bytes()
+            manifest_items.append(
+                f'<item id="cover-image" href="{href_cov}" media-type="{mime_cov}" properties="cover-image"/>'
+            )
+            portada_img_tag = f'<div><img src="{href_cov}" alt="{escape(titulo_obra)}"/></div>'
 
     orden_play = 1
     if incluir_portada:
         portada_xhtml = f"""<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="es">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="{escape(lang_code)}">
 <head>
   <title>{escape(titulo_obra)}</title>
   <link rel="stylesheet" type="text/css" href="style.css"/>
 </head>
 <body>
   <div class="portada">
+    {portada_img_tag}
     <h1>{escape(titulo_obra.upper())}</h1>
     <p>{escape(autor)}</p>
   </div>
@@ -107,7 +219,7 @@ p {{
         archivos_xhtml["OEBPS/portada.xhtml"] = portada_xhtml
         manifest_items.append('<item id="portada" href="portada.xhtml" media-type="application/xhtml+xml"/>')
         spine_items.append('<itemref idref="portada"/>')
-        nav_links.append(f'<li><a href="portada.xhtml">Portada</a></li>')
+        nav_links.append('<li><a href="portada.xhtml">Portada</a></li>')
         ncx_points.append(
             f'<navPoint id="navPoint-{orden_play}" playOrder="{orden_play}">'
             f'<navLabel><text>Portada</text></navLabel><content src="portada.xhtml"/></navPoint>'
@@ -120,11 +232,15 @@ p {{
         titulo = cap.get("titulo", "")
         encabezado = f"{num}: {titulo}" if num else titulo
         parrafos = html_a_parrafos(cap.get("contenido", ""))
-        cuerpo_html = _parrafos_a_xhtml(parrafos, forzar_fuente=bool(tipografia))
+        cuerpo_html = _parrafos_a_xhtml(
+            parrafos,
+            forzar_fuente=bool(tipografia),
+            mapa_recursos_href=mapa_recursos_href,
+        )
 
         cap_xhtml = f"""<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="es">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="{escape(lang_code)}">
 <head>
   <title>{escape(encabezado)}</title>
   <link rel="stylesheet" type="text/css" href="style.css"/>
@@ -148,7 +264,7 @@ p {{
 
     nav_xhtml = f"""<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="es">
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{escape(lang_code)}">
 <head>
   <title>Índice</title>
   <link rel="stylesheet" type="text/css" href="style.css"/>
@@ -182,7 +298,8 @@ p {{
     <dc:identifier id="bookid">{uid}</dc:identifier>
     <dc:title>{escape(titulo_obra)}</dc:title>
     <dc:creator>{escape(autor)}</dc:creator>
-    <dc:language>es</dc:language>
+    <dc:language>{escape(lang_code)}</dc:language>
+    <meta property="dcterms:modified">{modificado_iso}</meta>
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
@@ -203,14 +320,32 @@ p {{
 </container>
 """
 
-    with zipfile.ZipFile(salida, "w") as zf:
-        zf.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
-        zf.writestr("META-INF/container.xml", container_xml, compress_type=zipfile.ZIP_DEFLATED)
-        zf.writestr("OEBPS/style.css", css, compress_type=zipfile.ZIP_DEFLATED)
-        zf.writestr("OEBPS/content.opf", content_opf, compress_type=zipfile.ZIP_DEFLATED)
-        zf.writestr("OEBPS/nav.xhtml", nav_xhtml, compress_type=zipfile.ZIP_DEFLATED)
-        zf.writestr("OEBPS/toc.ncx", toc_ncx, compress_type=zipfile.ZIP_DEFLATED)
-        for ruta_int, contenido_int in archivos_xhtml.items():
-            zf.writestr(ruta_int, contenido_int, compress_type=zipfile.ZIP_DEFLATED)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=salida.parent, prefix=".export_", suffix=".epub.tmp", delete=False
+        ) as f:
+            tmp_path = Path(f.name)
+
+        with zipfile.ZipFile(tmp_path, "w") as zf:
+            zf.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+            zf.writestr("META-INF/container.xml", container_xml, compress_type=zipfile.ZIP_DEFLATED)
+            zf.writestr("OEBPS/style.css", css, compress_type=zipfile.ZIP_DEFLATED)
+            zf.writestr("OEBPS/content.opf", content_opf, compress_type=zipfile.ZIP_DEFLATED)
+            zf.writestr("OEBPS/nav.xhtml", nav_xhtml, compress_type=zipfile.ZIP_DEFLATED)
+            zf.writestr("OEBPS/toc.ncx", toc_ncx, compress_type=zipfile.ZIP_DEFLATED)
+            for ruta_int, contenido_int in archivos_xhtml.items():
+                zf.writestr(ruta_int, contenido_int, compress_type=zipfile.ZIP_DEFLATED)
+            for ruta_bin, datos_bin in archivos_binarios.items():
+                zf.writestr(ruta_bin, datos_bin, compress_type=zipfile.ZIP_DEFLATED)
+
+        os.replace(tmp_path, salida)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
 
     return salida

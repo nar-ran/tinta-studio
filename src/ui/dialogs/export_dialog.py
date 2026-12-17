@@ -22,6 +22,10 @@ class ExportDialog(QDialog):
         titulo_obra: str,
         capitulos: List[dict],
         autor_defecto: str = "",
+        interlineado_proyecto: float = 1.5,
+        idioma: str = "es",
+        recursos: list | None = None,
+        config_pagina: dict | None = None,
         tema: str = "pergamino",
         parent=None
     ):
@@ -30,6 +34,11 @@ class ExportDialog(QDialog):
         self.titulo_obra = titulo_obra or "Manuscrito"
         self.capitulos = capitulos or []
         self.autor_defecto = autor_defecto
+        self.interlineado_proyecto = float(interlineado_proyecto or 1.5)
+        self.idioma = idioma or "es"
+        self.recursos = list(recursos or [])
+        self.config_pagina = dict(config_pagina or {})
+        self.ruta_portada_img: str | None = None
         self.tema = tema
         self.paleta = obtener_paleta(tema)
 
@@ -117,7 +126,7 @@ class ExportDialog(QDialog):
         lbl_lh.setObjectName("export_label")
         self.combo_interlineado = QComboBox()
         self.combo_interlineado.setFixedHeight(30)
-        self.combo_interlineado.addItem("Estilos del manuscrito (1.6)", None)
+        self.combo_interlineado.addItem(f"Estilos del manuscrito ({self.interlineado_proyecto:.1f})", None)
         self.combo_interlineado.addItem("Doble (2.0) · exigido en certámenes", 2.0)
         self.combo_interlineado.addItem("1.5 líneas", 1.5)
         self.combo_interlineado.currentIndexChanged.connect(self._actualizar_resumen_y_vista_previa)
@@ -128,6 +137,10 @@ class ExportDialog(QDialog):
         lbl_mar.setObjectName("export_label")
         self.combo_margenes = QComboBox()
         self.combo_margenes.setFixedHeight(30)
+        if self.config_pagina:
+            preset = self.config_pagina.get("margen_preset", "Del proyecto")
+            m_izq_cm = round(float(self.config_pagina.get("margen_izq_mm", 16)) / 10.0, 2)
+            self.combo_margenes.addItem(f"Del manuscrito ({preset}: {m_izq_cm:.2f} cm)", "proyecto")
         self.combo_margenes.addItem("2.54 cm en los 4 lados (1 pulg.)", 2.54)
         self.combo_margenes.addItem("2.00 cm en los 4 lados", 2.0)
         grid_est.addWidget(lbl_mar, 2, 0)
@@ -288,7 +301,7 @@ class ExportDialog(QDialog):
 
             item = QListWidgetItem(etiqueta, self.lista_capitulos)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if palabras > 0 or len(self.capitulos) == 1 else Qt.CheckState.Unchecked)
+            item.setCheckState(Qt.CheckState.Checked)
             item.setData(Qt.ItemDataRole.UserRole, cap)
         self.lista_capitulos.blockSignals(False)
 
@@ -332,7 +345,7 @@ class ExportDialog(QDialog):
         self.lbl_resumen_caps.setText(f"{len(seleccionados)} de {total} seleccionados")
 
         fuente = self.combo_tipografia.currentData() or "Georgia"
-        lh = self.combo_interlineado.currentData() or 1.6
+        lh = self.combo_interlineado.currentData() or self.interlineado_proyecto
         sangria = self.combo_sangria.currentData()
         sangria_px = 18 if (sangria is None or sangria > 0) else 0
 
@@ -347,8 +360,16 @@ class ExportDialog(QDialog):
             if parrafos:
                 for p in parrafos:
                     frags = []
+                    restantes = 260
                     for seg in p.segmentos:
-                        t_seg = escape(seg.texto)
+                        if restantes <= 0:
+                            break
+                        if seg.es_salto_linea:
+                            frags.append("<br/>")
+                            continue
+                        trozo = seg.texto[:restantes]
+                        restantes -= len(trozo)
+                        t_seg = escape(trozo)
                         if seg.negrita:
                             t_seg = f"<b>{t_seg}</b>"
                         if seg.cursiva:
@@ -358,7 +379,7 @@ class ExportDialog(QDialog):
                         frags.append(t_seg)
                     bloques_html += (
                         f"<p style='text-align:{p.alineacion}; text-indent:{sangria_px}px; "
-                        f"line-height:{line_h_pct}%; margin:0 0 6px 0;'>{''.join(frags)[:260]}</p>"
+                        f"line-height:{line_h_pct}%; margin:0 0 6px 0;'>{''.join(frags)}</p>"
                     )
             else:
                 bloques_html = "<p>Este capítulo aún no contiene texto.</p>"
@@ -397,8 +418,9 @@ class ExportDialog(QDialog):
 
         tipografia = self.combo_tipografia.currentData()
         lh_val = self.combo_interlineado.currentData()
-        interlineado = float(lh_val) if lh_val is not None else None
-        margen_cm = float(self.combo_margenes.currentData() or 2.54)
+        interlineado = float(lh_val) if lh_val is not None else self.interlineado_proyecto
+        margen_sel = self.combo_margenes.currentData()
+        margen_cm = 2.54 if margen_sel == "proyecto" else float(margen_sel or 2.54)
         sangria_cm = float(self.combo_sangria.currentData() if self.combo_sangria.currentData() is not None else 1.27)
         incluir_portada = self.chk_portada.isChecked()
         seudonimo = self.input_seudonimo.text()
@@ -406,6 +428,7 @@ class ExportDialog(QDialog):
 
         datos_copiados = [dict(c) for c in seleccionados]
         titulo_copia = str(self.titulo_obra)
+        recursos_copiados = [dict(r) for r in self.recursos]
 
         progreso = QProgressDialog("Exportando manuscrito…", "Cancelar", 0, 0, self)
         progreso.setWindowTitle("Exportar")
@@ -425,8 +448,25 @@ class ExportDialog(QDialog):
                 sangria_cm=sangria_cm,
                 incluir_portada=incluir_portada,
                 seudonimo=seudonimo,
+                idioma=self.idioma,
+                recursos=recursos_copiados,
+                ruta_portada_img=self.ruta_portada_img,
             )
         else:
+            kwargs_pag = {}
+            if self.config_pagina:
+                w_mm = float(self.config_pagina.get("ancho_mm", 210))
+                h_mm = float(self.config_pagina.get("alto_mm", 297))
+                if self.config_pagina.get("orientacion") == "horizontal":
+                    w_mm, h_mm = h_mm, w_mm
+                kwargs_pag["ancho_mm"] = w_mm
+                kwargs_pag["alto_mm"] = h_mm
+                if margen_sel == "proyecto":
+                    kwargs_pag["margen_sup_cm"] = float(self.config_pagina.get("margen_sup_mm", 16)) / 10.0
+                    kwargs_pag["margen_inf_cm"] = float(self.config_pagina.get("margen_inf_mm", 16)) / 10.0
+                    kwargs_pag["margen_izq_cm"] = float(self.config_pagina.get("margen_izq_mm", 16)) / 10.0
+                    kwargs_pag["margen_der_cm"] = float(self.config_pagina.get("margen_der_mm", 16)) / 10.0
+
             tarea = TareaRunnable(
                 exportar_a_docx,
                 ruta_salida=ruta,
@@ -439,6 +479,8 @@ class ExportDialog(QDialog):
                 incluir_portada=incluir_portada,
                 seudonimo=seudonimo,
                 numerar_paginas=numerar,
+                recursos=recursos_copiados,
+                **kwargs_pag,
             )
 
         def on_cancelar():

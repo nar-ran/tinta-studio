@@ -178,6 +178,7 @@ class EditorCanvas(QFrame):
         self.fuente_defecto = "Georgia"
         self.tamano_defecto = 13
         self.interlineado_defecto = 1.5
+        self._zoom_factor = 1.0
         self._documentos_cache: dict[str, QTextDocument] = {}
         self._recursos_cache: dict[str, tuple[str, str, bytes]] = {}
         self._capitulo_actual_id: str | None = None
@@ -417,6 +418,11 @@ class EditorCanvas(QFrame):
             edit_cur.endEditBlock()
         self._actualizar_busqueda(conservar_indice=False)
 
+    def establecer_zoom(self, zoom_pct: int) -> None:
+        zoom_pct = max(50, min(200, int(zoom_pct)))
+        self._zoom_factor = zoom_pct / 100.0
+        self.configurar_pagina(self.config_pagina)
+
     def configurar_pagina(self, config: dict):
         tamano = config.get("tamano", "A4")
         if tamano in FORMATOS_BASE and "ancho_mm" not in config:
@@ -452,12 +458,17 @@ class EditorCanvas(QFrame):
         }
         self.pagina_tamano = tamano
 
-        w_px = mm_a_px(ancho_mm)
-        h_px = mm_a_px(alto_mm)
+        w_px = mm_a_px(ancho_mm, zoom=self._zoom_factor)
+        h_px = mm_a_px(alto_mm, zoom=self._zoom_factor)
         if orientacion == "horizontal":
             w_px, h_px = h_px, w_px
 
-        margenes_px = (mm_a_px(m_sup), mm_a_px(m_inf), mm_a_px(m_izq), mm_a_px(m_der))
+        margenes_px = (
+            mm_a_px(m_sup, zoom=self._zoom_factor),
+            mm_a_px(m_inf, zoom=self._zoom_factor),
+            mm_a_px(m_izq, zoom=self._zoom_factor),
+            mm_a_px(m_der, zoom=self._zoom_factor),
+        )
         self.hoja_papel.setFixedWidth(w_px)
         self.editor_texto.configurar_pagina(w_px, h_px, margenes_px)
 

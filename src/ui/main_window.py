@@ -559,6 +559,10 @@ class MainWindow(QMainWindow):
             titulo_obra=titulo_obra,
             capitulos=capitulos,
             autor_defecto=autor_obra,
+            interlineado_proyecto=self._interlineado_defecto,
+            idioma="es",
+            recursos=self._recursos_proyecto,
+            config_pagina=self.editor_canvas.config_pagina,
             tema=self.tema,
             parent=self
         )

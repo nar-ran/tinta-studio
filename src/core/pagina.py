@@ -1,10 +1,11 @@
 import json
 import logging
 from pathlib import Path
+from typing import Optional
+from PySide6.QtGui import QGuiApplication
 
 logger = logging.getLogger(__name__)
 
-PX_POR_MM = 680.0 / 210.0
 RUTA_FORMATOS_USUARIO = Path.home() / ".tinta_studio" / "formatos_pagina.json"
 
 FORMATOS_BASE = {
@@ -22,8 +23,19 @@ MARGENES_BASE = {
 }
 
 
-def mm_a_px(mm: float) -> int:
-    return max(1, round(mm * PX_POR_MM))
+def px_por_mm(dpi: Optional[float] = None) -> float:
+    if dpi is not None and dpi > 0:
+        return float(dpi) / 25.4
+    app = QGuiApplication.instance()
+    if app is not None:
+        pantalla = QGuiApplication.primaryScreen()
+        if pantalla is not None and pantalla.logicalDotsPerInch() > 0:
+            return pantalla.logicalDotsPerInch() / 25.4
+    return 96.0 / 25.4
+
+
+def mm_a_px(mm: float, zoom: float = 1.0, dpi: Optional[float] = None) -> int:
+    return max(1, round(mm * px_por_mm(dpi) * zoom))
 
 
 def cargar_formatos_usuario() -> dict:
