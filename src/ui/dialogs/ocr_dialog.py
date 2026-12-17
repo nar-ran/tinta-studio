@@ -12,48 +12,51 @@ from src.core.tareas_async import TareaRunnable
 from src.core.theme_manager import obtener_estilo_dialogos, ThemeManager
 
 
+_MOTOR_RAPIDOCR = None
+
+
+def _obtener_motor_ocr():
+    global _MOTOR_RAPIDOCR
+    if _MOTOR_RAPIDOCR is None:
+        from rapidocr_onnxruntime import RapidOCR
+        _MOTOR_RAPIDOCR = RapidOCR()
+    return _MOTOR_RAPIDOCR
+
+
 def _ejecutar_ocr_local(ruta_imagen: str, idioma: str, umbral: int) -> dict:
-    try:
-        import pytesseract
-        from PIL import Image, ImageOps
-    except ImportError as exc:
-        raise RuntimeError(
-            "Para digitalizar cuadernos instala 'pytesseract' y Tesseract OCR en tu sistema.\n\n"
-            "Windows: winget install UB-Mannheim.TesseractOCR\n"
-            "Python: pip install pytesseract Pillow"
-        ) from exc
+    import numpy as np
+    from PIL import Image, ImageOps
 
-    img = Image.open(ruta_imagen).convert("L")
-    img = ImageOps.autocontrast(img)
+    img = Image.open(ruta_imagen).convert("RGB")
     if umbral > 0:
-        img = img.point(lambda p: 255 if p > umbral else 0)
+        gris = ImageOps.autocontrast(img.convert("L"))
+        binaria = gris.point(lambda p: 255 if p > umbral else 0)
+        img_arr = np.array(binaria.convert("RGB"))
+    else:
+        img_arr = np.array(img)
 
-    try:
-        datos = pytesseract.image_to_data(img, lang=idioma, output_type=pytesseract.Output.DICT)
-    except pytesseract.TesseractNotFoundError as exc:
-        raise RuntimeError(
-            "Tesseract OCR no está instalado o no se encuentra en el PATH del sistema.\n\n"
-            "Instálalo con: winget install UB-Mannheim.TesseractOCR"
-        ) from exc
+    motor = _obtener_motor_ocr()
+    resultado, _ = motor(img_arr)
 
-    palabras = []
+    lineas = []
     confs = []
     bajas = []
-    for txt, conf in zip(datos.get("text", []), datos.get("conf", [])):
-        t_limpio = (txt or "").strip()
-        if not t_limpio:
-            continue
-        palabras.append(t_limpio)
-        try:
-            c_val = int(float(conf))
-        except ValueError:
-            c_val = -1
-        if c_val >= 0:
-            confs.append(c_val)
-            if c_val < 65:
-                bajas.append(f"{t_limpio} ({c_val}%)")
+    if resultado:
+        for item in resultado:
+            # item = [box, text, score]
+            texto_linea = str(item[1] or "").strip()
+            if not texto_linea:
+                continue
+            lineas.append(texto_linea)
+            try:
+                c_pct = round(float(item[2]) * 100.0, 1)
+            except (TypeError, ValueError):
+                c_pct = 0.0
+            confs.append(c_pct)
+            if c_pct < 65.0:
+                bajas.append(f"{texto_linea} ({int(c_pct)}%)")
 
-    texto_final = pytesseract.image_to_string(img, lang=idioma).strip()
+    texto_final = "\n".join(lineas)
     conf_media = round(sum(confs) / len(confs), 1) if confs else 0.0
     return {"texto": texto_final, "confianza": conf_media, "bajas": bajas[:20]}
 
@@ -189,7 +192,7 @@ class OCRDialog(QDialog):
     def _procesar_ocr(self):
         if not self.ruta_imagen:
             return
-        progreso = QProgressDialog("Reconociendo texto con Tesseract…", "Cancelar", 0, 0, self)
+        progreso = QProgressDialog("Reconociendo texto…", "Cancelar", 0, 0, self)
         progreso.setWindowModality(Qt.WindowModality.WindowModal)
         progreso.setMinimumDuration(0)
         progreso.show()

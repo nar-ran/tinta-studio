@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont, QImage, QPainter
 from PySide6.QtWidgets import QMenuBar, QSplitter
 
 from src.core.literary_analysis import (
@@ -10,7 +10,7 @@ from src.core.literary_analysis import (
 )
 from src.core.theme_manager import obtener_estilo_ventana_principal
 from src.database.connection import crear_nuevo_proyecto
-from src.ui.dialogs.ocr_dialog import OCRDialog
+from src.ui.dialogs.ocr_dialog import OCRDialog, _ejecutar_ocr_local
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.launcher_dialog import TarjetaProyectoReciente
 from src.ui.main_window import MainWindow
@@ -47,6 +47,19 @@ def test_7_1_y_7_4_preferencias_y_ocr(qtbot, tmp_path):
     dlg_ocr = OCRDialog()
     qtbot.addWidget(dlg_ocr)
     assert dlg_ocr.combo_destino.count() == 3
+
+    img = QImage(320, 80, QImage.Format.Format_RGB32)
+    img.fill(QColor("#FFFFFF"))
+    painter = QPainter(img)
+    painter.setPen(QColor("#000000"))
+    painter.setFont(QFont("Georgia", 22))
+    painter.drawText(20, 50, "Hola Mundo")
+    painter.end()
+    ruta_img = tmp_path / "ocr_test.png"
+    img.save(str(ruta_img))
+
+    res_ocr = _ejecutar_ocr_local(str(ruta_img), "spa", 0)
+    assert "hola" in res_ocr["texto"].lower() or "mundo" in res_ocr["texto"].lower()
 
 
 def test_7_3_analisis_literario_y_sinonimos():
