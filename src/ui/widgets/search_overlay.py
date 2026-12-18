@@ -192,9 +192,11 @@ class SearchOverlay(QFrame):
         self.btn_expandir.setIcon(obtener_icono(icono, color=self.paleta["muted"], tamano=13))
         self.adjustSize()
 
-    def actualizar_contador(self, actual: int, total: int):
+    def actualizar_contador(self, actual: int, total: int, sufijo: str = ""):
         if total == 0:
             self.lbl_contador.setText("0 de 0")
+        elif sufijo:
+            self.lbl_contador.setText(f"{actual} de {total} · {sufijo}")
         else:
             self.lbl_contador.setText(f"{actual} de {total}")
 

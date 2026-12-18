@@ -2,6 +2,7 @@ from datetime import date, datetime
 import logging
 import os
 from pathlib import Path
+import re
 import sqlite3
 import tempfile
 import uuid
@@ -19,7 +20,7 @@ from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManage
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
 from src.core.texto import contar_palabras
 from src.database.connection import crear_nuevo_proyecto
-from src.database.repository import cargar_diario_bd, registrar_diario_bd
+from src.database.repository import cargar_diario_bd
 from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog
 from src.ui.dialogs.ocr_dialog import OCRDialog
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
@@ -162,10 +163,12 @@ class MainWindow(QMainWindow):
 
         self.sidebar_izq.capitulo_seleccionado.connect(self._on_capitulo_seleccionado)
         self.sidebar_izq.capitulos_actualizados.connect(self._on_capitulos_actualizados)
+        self.sidebar_izq.antes_de_duplicar.connect(self._sincronizar_contenido_editor)
         self.sidebar_der.notas_cambiadas.connect(self._on_notas_cambiadas)
         self.sidebar_der.buscar_palabra.connect(self._buscar_palabra_en_editor)
         self.editor_canvas.editor_texto.selectionChanged.connect(self._on_seleccion_editor_cambiada)
-        self.editor_canvas.search_overlay.siguiente_solicitado.connect(self._verificar_busqueda_todo_manuscrito)
+        self.editor_canvas.busqueda_fuera_limite.connect(self._navegar_busqueda_todo_manuscrito)
+        self.editor_canvas.busqueda_actualizada.connect(self._actualizar_etiqueta_busqueda_global)
 
         self.top_bar.deshacer.connect(self.editor_canvas.deshacer)
         self.top_bar.rehacer.connect(self.editor_canvas.rehacer)
@@ -179,6 +182,7 @@ class MainWindow(QMainWindow):
         self.top_bar.insertar_raya.connect(self.editor_canvas.insertar_raya)
         self.top_bar.insertar_salto_pagina.connect(self.editor_canvas.insertar_salto_pagina)
         self.top_bar.insertar_imagen.connect(self.editor_canvas.insertar_imagen_dialogo)
+        self.top_bar.limpiar_formato_solicitado.connect(self.editor_canvas.limpiar_formato_seleccion)
         self.top_bar.buscar.connect(lambda: self.editor_canvas.abrir_busqueda(False))
 
         self.editor_canvas.formato_actual_cambiado.connect(self._on_formato_editor_cambiado)
@@ -204,6 +208,7 @@ class MainWindow(QMainWindow):
             ("Insertar imagen", QKeySequence("Ctrl+Shift+I"), self.editor_canvas.insertar_imagen_dialogo),
             ("Insertar separador", QKeySequence("Ctrl+Shift+8"), self.editor_canvas.insertar_separador),
             ("Insertar raya", QKeySequence("Alt+-"), self.editor_canvas.insertar_raya),
+            ("Pegar sin formato", QKeySequence("Ctrl+Shift+V"), self.editor_canvas.pegar_sin_formato),
         ]
         self._atajos_info = [(desc, QKeySequence(sec).toString(QKeySequence.SequenceFormat.NativeText)) for desc, sec, _ in atajos]
         self._atajos_info.append(("Modo Zen", "F11"))
@@ -273,6 +278,7 @@ class MainWindow(QMainWindow):
                 }]
                 self.sidebar_izq.cargar_capitulos(cap_inicial, seleccionar_indice=0)
 
+            self.sidebar_izq.cargar_papelera(proyecto.papelera)
             pjs, rels = proyecto.personajes, proyecto.relaciones
         except (sqlite3.Error, OSError, ValueError) as e:
             logger.exception("Error al cargar el proyecto: %s", self.ruta_proyecto)
@@ -358,27 +364,85 @@ class MainWindow(QMainWindow):
         if sel and " " not in sel:
             self.sidebar_der.actualizar_sinonimos_palabra(sel)
 
-    def _verificar_busqueda_todo_manuscrito(self):
+    def _contar_coincidencias_en_texto(self, texto: str, termino: str, mayus: bool, completas: bool) -> int:
+        if not texto or not termino:
+            return 0
+        patron = re.escape(termino)
+        if completas:
+            patron = rf"\b{patron}\b"
+        flags = 0 if mayus else re.IGNORECASE
+        return len(re.findall(patron, texto, flags=flags))
+
+    def _navegar_busqueda_todo_manuscrito(self, direccion: str):
         so = self.editor_canvas.search_overlay
         if not so.chk_todo_manuscrito.isChecked():
             return
-        if self.editor_canvas._coincidencias_busqueda:
+        termino = so.obtener_texto_busqueda()
+        if not termino:
+            return
+        caps = self.sidebar_izq.obtener_todos_los_capitulos()
+        if not caps:
+            return
+        actual = max(0, self.sidebar_izq._fila_actual())
+        mayus, completas = so.obtener_opciones()
+        paso = 1 if direccion == "siguiente" else -1
+        for offset in range(1, len(caps) + 1):
+            idx = (actual + paso * offset) % len(caps)
+            cap = caps[idx]
+            texto_plano = self.editor_canvas.obtener_texto_plano_de_documento(
+                cap["id"], cap.get("contenido", "")
+            )
+            if self._contar_coincidencias_en_texto(texto_plano, termino, mayus, completas) > 0:
+                if idx != actual:
+                    self.sidebar_izq._seleccionar_fila(idx)
+                    self.editor_canvas.abrir_busqueda(so._modo_reemplazo)
+                if direccion == "anterior":
+                    self.editor_canvas.enfocar_ultima_coincidencia()
+                self._actualizar_etiqueta_busqueda_global()
+                return
+
+    def _actualizar_etiqueta_busqueda_global(self):
+        so = self.editor_canvas.search_overlay
+        if so.isHidden() or not so.chk_todo_manuscrito.isChecked():
             return
         termino = so.obtener_texto_busqueda()
         if not termino:
             return
         caps = self.sidebar_izq.obtener_todos_los_capitulos()
         actual = self.sidebar_izq._fila_actual()
-        mayus, _ = so.obtener_opciones()
-        termino_cmp = termino if mayus else termino.lower()
-        for offset in range(1, len(caps)):
-            idx = (actual + offset) % len(caps)
-            contenido = caps[idx].get("contenido", "")
-            c_cmp = contenido if mayus else contenido.lower()
-            if termino_cmp in c_cmp:
-                self.sidebar_izq._seleccionar_fila(idx)
-                self.editor_canvas.abrir_busqueda(so._modo_reemplazo)
-                break
+        mayus, completas = so.obtener_opciones()
+
+        total_global = 0
+        previos = 0
+        for idx, cap in enumerate(caps):
+            texto_plano = self.editor_canvas.obtener_texto_plano_de_documento(
+                cap["id"], cap.get("contenido", "")
+            )
+            n = self._contar_coincidencias_en_texto(texto_plano, termino, mayus, completas)
+            total_global += n
+            if idx < actual:
+                previos += n
+
+        if total_global == 0:
+            so.actualizar_contador(0, 0)
+            return
+
+        if self.editor_canvas._coincidencias_busqueda and self.editor_canvas._indice_busqueda >= 0:
+            pos_global = previos + self.editor_canvas._indice_busqueda + 1
+            etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
+            so.actualizar_contador(pos_global, total_global, sufijo=etiqueta)
+        else:
+            # Saltar automáticamente al primer capítulo con coincidencias si el actual tiene 0
+            for offset in range(1, len(caps)):
+                idx = (actual + offset) % len(caps)
+                cap = caps[idx]
+                texto_plano = self.editor_canvas.obtener_texto_plano_de_documento(
+                    cap["id"], cap.get("contenido", "")
+                )
+                if self._contar_coincidencias_en_texto(texto_plano, termino, mayus, completas) > 0:
+                    self.sidebar_izq._seleccionar_fila(idx)
+                    self.editor_canvas.abrir_busqueda(so._modo_reemplazo)
+                    return
 
     def _on_capitulo_seleccionado(self, cap: dict):
         if not cap:
@@ -438,13 +502,11 @@ class MainWindow(QMainWindow):
         self._marcar_sin_guardar()
 
     def _on_fuente_cambiada(self, fuente: str):
-        self._fuente_defecto = fuente
         self.editor_canvas.aplicar_fuente(fuente)
         self.barra_estado.actualizar_tipografia(fuente=fuente)
         self._marcar_sin_guardar()
 
     def _on_tamano_cambiado(self, tamano: int):
-        self._tamano_defecto = tamano
         self.editor_canvas.aplicar_tamano(tamano)
         self.barra_estado.actualizar_tipografia(tamano=tamano)
         self._marcar_sin_guardar()
@@ -544,6 +606,11 @@ class MainWindow(QMainWindow):
         html_actual = editor.toHtml()
         contenido = html_actual if texto_plano.strip() or "<img" in html_actual or "<hr" in html_actual else ""
         self.sidebar_izq.actualizar_contenido_capitulo_actual(contenido)
+        for cap in self.sidebar_izq.modelo._capitulos:
+            html_doc = self.editor_canvas.obtener_contenido_de_documento(cap.id)
+            if html_doc is not None and html_doc != cap.contenido:
+                cap.contenido = html_doc
+                cap._sucio = True
 
     def _escribir_estado_en_bd(self, ruta_bd: str | Path) -> None:
         self._sincronizar_contenido_editor()
@@ -551,12 +618,18 @@ class MainWindow(QMainWindow):
         cap_actual = self.sidebar_izq.obtener_capitulo_actual()
         ultimo_id = cap_actual.get("id") if cap_actual else None
         cfg_p = self.editor_canvas.config_pagina
+        total_palabras = self.sidebar_izq.obtener_total_palabras()
+        recursos_lista = [
+            {"id": rid, "nombre": nom, "mime": mime, "datos": datos}
+            for rid, (nom, mime, datos) in self.editor_canvas._recursos_cache.items()
+        ]
 
         self.servicio_proyecto.guardar(
             ruta_bd=ruta_bd,
             capitulos=capitulos,
             personajes=self.vista_personajes.grafo.obtener_todos_los_personajes(),
             relaciones=self.vista_personajes.grafo.obtener_todas_las_relaciones(),
+            recursos=recursos_lista,
             ultimo_capitulo_id=ultimo_id,
             configs_extra={
                 "fuente": self._fuente_defecto,
@@ -573,13 +646,15 @@ class MainWindow(QMainWindow):
                 "pagina_margen_der_mm": str(cfg_p["margen_der_mm"]),
                 **({"carpeta_respaldos": self.carpeta_respaldos} if self.carpeta_respaldos else {}),
             },
+            diario_hoy=(date.today().isoformat(), total_palabras, franja_horaria_actual()),
+            vaciar_papelera=self.sidebar_izq._vaciar_papelera_pendiente,
+            papelera=list(self.sidebar_izq._papelera),
         )
-        total_palabras = self.sidebar_izq.obtener_total_palabras()
+        self.sidebar_izq._vaciar_papelera_pendiente = False
         try:
-            registrar_diario_bd(ruta_bd, date.today().isoformat(), total_palabras, franja_horaria_actual())
             self._registros_diario = cargar_diario_bd(ruta_bd)
         except (sqlite3.Error, OSError):
-            logger.warning("No se pudo actualizar la tabla diario en %s", ruta_bd)
+            logger.warning("No se pudo recargar la tabla diario en %s", ruta_bd)
 
     def _registrar_en_historial(self) -> None:
         if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():

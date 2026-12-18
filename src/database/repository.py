@@ -109,58 +109,117 @@ def cargar_proyecto_bd(ruta_bd: str | Path) -> Tuple[List[dict], Dict[str, str]]
     return documentos, configs
 
 
-def guardar_proyecto_bd(
-    ruta_bd: str | Path,
+def cargar_papelera_bd(ruta_bd: str | Path) -> List[dict]:
+    """Carga los capítulos enviados a la papelera (eliminado_en IS NOT NULL)."""
+    validar_archivo_tinta(ruta_bd)
+    with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(documento);").fetchall()}
+        if "eliminado_en" not in cols:
+            return []
+        tiene_notas = "notas" in cols
+        filas = conn.execute(
+            "SELECT id, tipo, titulo, contenido, "
+            + ("notas, " if tiene_notas else "'' AS notas, ")
+            + "orden FROM documento WHERE eliminado_en IS NOT NULL ORDER BY eliminado_en DESC, orden ASC;"
+        ).fetchall()
+    return [
+        {
+            "id": f["id"],
+            "tipo": f["tipo"] or "capitulo",
+            "titulo": f["titulo"],
+            "contenido": f["contenido"] or "",
+            "notas": f["notas"] or "",
+            "orden": f["orden"] if f["orden"] is not None else 0,
+            "_sucio": False,
+        }
+        for f in filas
+    ]
+
+
+def _guardar_proyecto_en_conn(
+    conn: sqlite3.Connection,
     capitulos: List[dict],
     ultimo_capitulo_id: str | None = None,
     configs_extra: Dict[str, str] | None = None,
-) -> None:
-    asegurar_migrado_bd(ruta_bd)
-    with abrir_conexion(ruta_bd) as conn:
-        cursor = conn.cursor()
+    vaciar_papelera: bool = False,
+    papelera: List[dict] | None = None,
+) -> List[dict]:
+    cursor = conn.cursor()
+    ids_actuales = [cap["id"] for cap in capitulos]
 
-        ids_actuales = [cap["id"] for cap in capitulos]
+    if vaciar_papelera:
         if ids_actuales:
             placeholders = ",".join("?" for _ in ids_actuales)
             cursor.execute(
-                f"""
-                UPDATE documento
-                SET eliminado_en = CURRENT_TIMESTAMP
-                WHERE tipo IN ('capitulo', 'prologo', 'epilogo')
-                  AND id NOT IN ({placeholders})
-                  AND eliminado_en IS NULL;
-                """,
+                f"DELETE FROM documento WHERE id NOT IN ({placeholders}) AND eliminado_en IS NOT NULL;",
                 ids_actuales,
             )
         else:
-            cursor.execute(
-                """
-                UPDATE documento
-                SET eliminado_en = CURRENT_TIMESTAMP
-                WHERE tipo IN ('capitulo', 'prologo', 'epilogo')
-                  AND eliminado_en IS NULL;
-                """
-            )
+            cursor.execute("DELETE FROM documento WHERE eliminado_en IS NOT NULL;")
 
-        existentes = {
-            row["id"]
-            for row in cursor.execute("SELECT id FROM documento;").fetchall()
-        }
+    if ids_actuales:
+        placeholders = ",".join("?" for _ in ids_actuales)
+        cursor.execute(
+            f"""
+            UPDATE documento
+            SET eliminado_en = CURRENT_TIMESTAMP
+            WHERE tipo IN ('capitulo', 'prologo', 'epilogo')
+              AND id NOT IN ({placeholders})
+              AND eliminado_en IS NULL;
+            """,
+            ids_actuales,
+        )
+    else:
+        cursor.execute(
+            """
+            UPDATE documento
+            SET eliminado_en = CURRENT_TIMESTAMP
+            WHERE tipo IN ('capitulo', 'prologo', 'epilogo')
+              AND eliminado_en IS NULL;
+            """
+        )
 
-        for cap in capitulos:
-            if cap["id"] in existentes and not cap.get("_sucio", True):
-                continue
+    existentes = {row["id"] for row in cursor.execute("SELECT id FROM documento;").fetchall()}
+    limpiados: List[dict] = []
+    for cap in capitulos:
+        if cap["id"] in existentes and not cap.get("_sucio", True):
+            continue
+        cursor.execute(
+            """
+            INSERT INTO documento(id, tipo, titulo, contenido, notas, orden, eliminado_en)
+            VALUES(?, ?, ?, ?, ?, ?, NULL)
+            ON CONFLICT(id) DO UPDATE SET
+                tipo = excluded.tipo,
+                titulo = excluded.titulo,
+                contenido = excluded.contenido,
+                notas = excluded.notas,
+                orden = excluded.orden,
+                eliminado_en = NULL;
+            """,
+            (
+                cap["id"],
+                cap.get("tipo", "capitulo"),
+                cap["titulo"],
+                cap.get("contenido", ""),
+                cap.get("notas", ""),
+                cap.get("orden", 0),
+            ),
+        )
+        limpiados.append(cap)
+
+    if papelera and not vaciar_papelera:
+        for cap in papelera:
             cursor.execute(
                 """
                 INSERT INTO documento(id, tipo, titulo, contenido, notas, orden, eliminado_en)
-                VALUES(?, ?, ?, ?, ?, ?, NULL)
+                VALUES(?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT(id) DO UPDATE SET
                     tipo = excluded.tipo,
                     titulo = excluded.titulo,
                     contenido = excluded.contenido,
                     notas = excluded.notas,
                     orden = excluded.orden,
-                    eliminado_en = NULL;
+                    eliminado_en = COALESCE(documento.eliminado_en, CURRENT_TIMESTAMP);
                 """,
                 (
                     cap["id"],
@@ -171,24 +230,218 @@ def guardar_proyecto_bd(
                     cap.get("orden", 0),
                 ),
             )
-            cap["_sucio"] = False
 
-        pares_config = {}
-        if ultimo_capitulo_id:
-            pares_config["ultimo_capitulo_abierto"] = ultimo_capitulo_id
-        if configs_extra:
-            pares_config.update(configs_extra)
+    pares_config: Dict[str, str] = {}
+    if ultimo_capitulo_id:
+        pares_config["ultimo_capitulo_abierto"] = ultimo_capitulo_id
+    if configs_extra:
+        pares_config.update(configs_extra)
 
-        for clave, valor in pares_config.items():
-            cursor.execute(
-                """
-                INSERT INTO configuracion(clave, valor) VALUES(?, ?)
-                ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor;
-                """,
-                (clave, str(valor)),
+    for clave, valor in pares_config.items():
+        cursor.execute(
+            """
+            INSERT INTO configuracion(clave, valor) VALUES(?, ?)
+            ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor;
+            """,
+            (clave, str(valor)),
+        )
+    return limpiados
+
+
+def _guardar_recursos_en_conn(conn: sqlite3.Connection, recursos: List[dict] | None) -> None:
+    cursor = conn.cursor()
+    docs_html = [row["contenido"] or "" for row in cursor.execute("SELECT contenido FROM documento;").fetchall()]
+    todo_html = "\n".join(docs_html)
+
+    for rec in recursos or []:
+        rec_id = rec.get("id")
+        datos = rec.get("datos")
+        if not rec_id or not datos:
+            continue
+        if f"tinta://recurso/{rec_id}" not in todo_html:
+            continue
+        cursor.execute(
+            """
+            INSERT INTO recurso(id, nombre, mime, datos) VALUES(?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET nombre = excluded.nombre, mime = excluded.mime, datos = excluded.datos;
+            """,
+            (rec_id, rec.get("nombre", ""), rec.get("mime", "image/png"), sqlite3.Binary(datos)),
+        )
+
+    existentes = [row["id"] for row in cursor.execute("SELECT id FROM recurso;").fetchall()]
+    no_usados = [rid for rid in existentes if f"tinta://recurso/{rid}" not in todo_html]
+    if no_usados:
+        placeholders = ",".join("?" for _ in no_usados)
+        cursor.execute(f"DELETE FROM recurso WHERE id IN ({placeholders});", no_usados)
+
+
+def _guardar_grafo_en_conn(conn: sqlite3.Connection, personajes: List[dict], relaciones: List[dict]) -> None:
+    cursor = conn.cursor()
+    ids_pj = [p["id"] for p in personajes]
+    if ids_pj:
+        placeholders = ",".join("?" for _ in ids_pj)
+        cursor.execute(f"DELETE FROM personajes WHERE id NOT IN ({placeholders});", ids_pj)
+    else:
+        cursor.execute("DELETE FROM personajes;")
+
+    for p in personajes:
+        estados_json = json.dumps(
+            {str(k): v for k, v in (p.get("estados_por_capitulo") or {}).items()},
+            ensure_ascii=False,
+        )
+        cursor.execute(
+            """
+            INSERT INTO personajes(
+                id, nombre, rol, color, arquetipo, motivacion, miedo,
+                primera_aparicion, estado_vital, estados_json, notas, pos_x, pos_y
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+                nombre = excluded.nombre,
+                rol = excluded.rol,
+                color = excluded.color,
+                arquetipo = excluded.arquetipo,
+                motivacion = excluded.motivacion,
+                miedo = excluded.miedo,
+                primera_aparicion = excluded.primera_aparicion,
+                estado_vital = excluded.estado_vital,
+                estados_json = excluded.estados_json,
+                notas = excluded.notas,
+                pos_x = excluded.pos_x,
+                pos_y = excluded.pos_y;
+            """,
+            (
+                p["id"],
+                p["nombre"],
+                p.get("rol", "Aliado"),
+                p.get("color", "green"),
+                p.get("arquetipo", ""),
+                p.get("motivacion", ""),
+                p.get("miedo", ""),
+                str(p.get("primera_aparicion", 1)),
+                p.get("estado_vital", "Vivo"),
+                estados_json,
+                p.get("notas", ""),
+                p.get("x"),
+                p.get("y"),
+            ),
+        )
+
+    ids_rel = [r.get("id") for r in relaciones if r.get("id")]
+    if ids_rel:
+        placeholders = ",".join("?" for _ in ids_rel)
+        cursor.execute(f"DELETE FROM relaciones_personajes WHERE id NOT IN ({placeholders});", ids_rel)
+    else:
+        cursor.execute("DELETE FROM relaciones_personajes;")
+
+    for r in relaciones:
+        rel_id = r.get("id") or uuid.uuid4().hex
+        r["id"] = rel_id
+        cursor.execute(
+            """
+            INSERT INTO relaciones_personajes(
+                id, origen_id, destino_id, tipo, capitulo, capitulo_id, fuerza, notas
+            ) VALUES(?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+                origen_id = excluded.origen_id,
+                destino_id = excluded.destino_id,
+                tipo = excluded.tipo,
+                capitulo = excluded.capitulo,
+                capitulo_id = excluded.capitulo_id,
+                fuerza = excluded.fuerza,
+                notas = excluded.notas;
+            """,
+            (
+                rel_id,
+                r["origen"],
+                r["destino"],
+                r.get("tipo", "Alianza"),
+                int(r.get("capitulo", 1)),
+                r.get("capitulo_id", ""),
+                int(r.get("fuerza", 2)),
+                r.get("notas", ""),
+            ),
+        )
+
+
+def _registrar_diario_en_conn(
+    conn: sqlite3.Connection,
+    fecha_iso: str,
+    palabras_actuales: int,
+    franja_horaria: str = "",
+) -> None:
+    fila = conn.execute(
+        "SELECT palabras_inicio, franja_horaria FROM diario WHERE fecha = ?;",
+        (fecha_iso,),
+    ).fetchone()
+    if fila is None:
+        conn.execute(
+            "INSERT INTO diario(fecha, palabras_inicio, palabras_fin, franja_horaria) VALUES(?, ?, ?, ?);",
+            (fecha_iso, palabras_actuales, palabras_actuales, franja_horaria),
+        )
+    else:
+        conn.execute(
+            """
+            UPDATE diario
+            SET palabras_fin = ?,
+                franja_horaria = CASE WHEN ? != '' THEN ? ELSE franja_horaria END
+            WHERE fecha = ?;
+            """,
+            (palabras_actuales, franja_horaria, franja_horaria, fecha_iso),
+        )
+
+
+def guardar_todo_atomico_bd(
+    ruta_bd: str | Path,
+    capitulos: List[dict],
+    personajes: List[dict],
+    relaciones: List[dict],
+    recursos: List[dict] | None = None,
+    ultimo_capitulo_id: str | None = None,
+    configs_extra: Dict[str, str] | None = None,
+    diario_hoy: Tuple[str, int, str] | None = None,
+    vaciar_papelera: bool = False,
+    papelera: List[dict] | None = None,
+) -> None:
+    """Guarda capítulos, recursos, grafo, configuración y diario en una única transacción atómica."""
+    with abrir_conexion(ruta_bd) as conn:
+        conn.execute("BEGIN IMMEDIATE;")
+        try:
+            limpiados = _guardar_proyecto_en_conn(
+                conn,
+                capitulos=capitulos,
+                ultimo_capitulo_id=ultimo_capitulo_id,
+                configs_extra=configs_extra,
+                vaciar_papelera=vaciar_papelera,
+                papelera=papelera,
             )
+            _guardar_recursos_en_conn(conn, recursos)
+            _guardar_grafo_en_conn(conn, personajes, relaciones)
+            if diario_hoy is not None:
+                _registrar_diario_en_conn(conn, diario_hoy[0], diario_hoy[1], diario_hoy[2])
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    for cap in limpiados:
+        cap["_sucio"] = False
 
-        conn.commit()
+
+def guardar_proyecto_bd(
+    ruta_bd: str | Path,
+    capitulos: List[dict],
+    ultimo_capitulo_id: str | None = None,
+    configs_extra: Dict[str, str] | None = None,
+) -> None:
+    with abrir_conexion(ruta_bd) as conn:
+        conn.execute("BEGIN IMMEDIATE;")
+        try:
+            limpiados = _guardar_proyecto_en_conn(conn, capitulos, ultimo_capitulo_id, configs_extra)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    for cap in limpiados:
+        cap["_sucio"] = False
 
 
 def guardar_recurso_bd(ruta_bd: str | Path, recurso_id: str, nombre: str, mime: str, datos: bytes) -> None:

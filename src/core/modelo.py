@@ -8,10 +8,10 @@ from PySide6.QtWidgets import QPushButton, QToolButton, QComboBox
 from src.database.repository import (
     cargar_grafo_bd,
     cargar_metadatos_proyecto_bd,
+    cargar_papelera_bd,
     cargar_proyecto_bd,
     cargar_recursos_bd,
-    guardar_grafo_bd,
-    guardar_proyecto_bd,
+    guardar_todo_atomico_bd,
 )
 
 
@@ -111,6 +111,7 @@ class Proyecto:
     carpeta_respaldos: Optional[str] = None
     pagina: ConfiguracionPagina = field(default_factory=ConfiguracionPagina)
     capitulos: List[Capitulo] = field(default_factory=list)
+    papelera: List[Capitulo] = field(default_factory=list)
     personajes: List[dict] = field(default_factory=list)
     relaciones: List[dict] = field(default_factory=list)
     recursos: List[dict] = field(default_factory=list)
@@ -130,6 +131,7 @@ class ProyectoService(QObject):
     def cargar(self, ruta_bd: str | Path) -> Proyecto:
         meta = cargar_metadatos_proyecto_bd(ruta_bd)
         docs, configs = cargar_proyecto_bd(ruta_bd)
+        eliminados = cargar_papelera_bd(ruta_bd)
         pjs, rels = cargar_grafo_bd(ruta_bd)
         recursos = cargar_recursos_bd(ruta_bd)
 
@@ -157,6 +159,7 @@ class ProyectoService(QObject):
             carpeta_respaldos=configs.get("carpeta_respaldos") or None,
             pagina=pagina,
             capitulos=[Capitulo.desde_dict(d) for d in docs],
+            papelera=[Capitulo.desde_dict(d) for d in eliminados],
             personajes=pjs,
             relaciones=rels,
             recursos=recursos,
@@ -171,17 +174,27 @@ class ProyectoService(QObject):
         capitulos: List[Capitulo | dict],
         personajes: List[dict],
         relaciones: List[dict],
+        recursos: Optional[List[dict]] = None,
         ultimo_capitulo_id: Optional[str] = None,
         configs_extra: Optional[Dict[str, str]] = None,
+        diario_hoy: Optional[tuple[str, int, str]] = None,
+        vaciar_papelera: bool = False,
+        papelera: Optional[List[Capitulo | dict]] = None,
     ) -> None:
         caps_dict = [c.a_dict() if isinstance(c, Capitulo) else c for c in capitulos]
-        guardar_proyecto_bd(
+        pap_dict = [c.a_dict() if isinstance(c, Capitulo) else c for c in (papelera or [])]
+        guardar_todo_atomico_bd(
             ruta_bd=ruta_bd,
             capitulos=caps_dict,
+            personajes=personajes,
+            relaciones=relaciones,
+            recursos=recursos,
             ultimo_capitulo_id=ultimo_capitulo_id,
             configs_extra=configs_extra,
+            diario_hoy=diario_hoy,
+            vaciar_papelera=vaciar_papelera,
+            papelera=pap_dict,
         )
-        guardar_grafo_bd(ruta_bd=ruta_bd, personajes=personajes, relaciones=relaciones)
         self.proyecto_guardado.emit()
 
 

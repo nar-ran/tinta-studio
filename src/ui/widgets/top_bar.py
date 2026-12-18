@@ -1,10 +1,10 @@
 import sys
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
-    QComboBox, QMenu, QMenuBar, QButtonGroup, QToolButton
+    QComboBox, QFontComboBox, QMenu, QMenuBar, QButtonGroup, QToolButton
 )
 from PySide6.QtCore import Signal, Qt, QSize, QSignalBlocker
-from PySide6.QtGui import QCursor, QAction
+from PySide6.QtGui import QCursor, QAction, QFont
 from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import obtener_paleta, ThemeManager
 
@@ -41,6 +41,7 @@ class TopBar(QFrame):
     generador_nombres = Signal()
     preferencias_solicitadas = Signal()
     acerca_de_solicitado = Signal()
+    limpiar_formato_solicitado = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -270,6 +271,12 @@ class TopBar(QFrame):
         act_al_jus.triggered.connect(lambda: self.btn_align_justify.setChecked(True))
         menu.addAction(act_al_jus)
 
+        menu.addSeparator()
+
+        act_limpiar = QAction("Limpiar formato de la selección", self)
+        act_limpiar.triggered.connect(self.limpiar_formato_solicitado.emit)
+        menu.addAction(act_limpiar)
+
     def _poblar_menu_herramientas(self, menu: QMenu):
         act_ocr = QAction(obtener_icono("mdi6.line-scan", color=self.paleta["text"], tamano=14), "Digitalizar cuaderno (OCR)…", self)
         act_ocr.triggered.connect(self.digitalizar_ocr.emit)
@@ -335,18 +342,19 @@ class TopBar(QFrame):
 
         self._agregar_separador(layout)
 
-        self.combo_fuente = QComboBox()
+        self.combo_fuente = QFontComboBox()
         self.combo_fuente.setObjectName("combo_fuente")
-        self.combo_fuente.setFixedSize(150, 28)
-        self.combo_fuente.addItems(["Georgia", "Times New Roman", "Palatino", "Garamond", "Segoe UI"])
+        self.combo_fuente.setFixedSize(160, 28)
+        self.combo_fuente.setCurrentFont(QFont("Georgia"))
         self.combo_fuente.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.combo_fuente.currentTextChanged.connect(self.fuente_cambiada.emit)
+        self.combo_fuente.currentTextChanged.connect(self._al_cambiar_fuente)
         layout.addWidget(self.combo_fuente)
 
         self.combo_tamano = QComboBox()
         self.combo_tamano.setObjectName("combo_tamano")
-        self.combo_tamano.setFixedSize(70, 28)
-        self.combo_tamano.addItems(["10 pt", "11 pt", "12 pt", "13 pt", "14 pt", "16 pt", "18 pt"])
+        self.combo_tamano.setFixedSize(74, 28)
+        self.combo_tamano.setEditable(True)
+        self.combo_tamano.addItems(["10 pt", "11 pt", "12 pt", "13 pt", "14 pt", "16 pt", "18 pt", "24 pt", "32 pt"])
         self.combo_tamano.setCurrentText("13 pt")
         self.combo_tamano.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.combo_tamano.currentTextChanged.connect(self._al_cambiar_tamano)
@@ -534,10 +542,18 @@ class TopBar(QFrame):
         self.btn_zen.setIcon(obtener_icono("ph.moon-stars", color=color_icono, tamano=14))
         self.fila_herramientas.setVisible(not activo)
 
+    def _al_cambiar_fuente(self, texto: str):
+        if texto and texto.strip():
+            self.fuente_cambiada.emit(texto.strip())
+
     def _al_cambiar_tamano(self, texto: str):
+        limpio = texto.replace("pt", "").strip()
+        if not limpio:
+            return
         try:
-            num = int(texto.replace("pt", "").strip())
-            self.tamano_cambiado.emit(num)
+            num = int(float(limpio))
+            if num > 0:
+                self.tamano_cambiado.emit(num)
         except ValueError:
             pass
 
@@ -607,14 +623,29 @@ class TopBar(QFrame):
                 btn_al.setIcon(btn_al._icon_checked if btn_al.isChecked() else btn_al._icon_normal)
 
             fuente = datos.get("fuente", "Georgia")
-            idx_f = self.combo_fuente.findText(fuente, Qt.MatchFlag.MatchContains)
-            if idx_f >= 0:
-                self.combo_fuente.setCurrentIndex(idx_f)
+            if not fuente:
+                self.combo_fuente.setCurrentIndex(-1)
+                self.combo_fuente.setEditText("")
+            else:
+                idx_f = self.combo_fuente.findText(fuente, Qt.MatchFlag.MatchExactly)
+                if idx_f < 0:
+                    idx_f = self.combo_fuente.findText(fuente, Qt.MatchFlag.MatchContains)
+                if idx_f >= 0:
+                    self.combo_fuente.setCurrentIndex(idx_f)
+                else:
+                    self.combo_fuente.setEditText(fuente)
 
-            tam = f"{datos.get('tamano', 13)} pt"
-            idx_t = self.combo_tamano.findText(tam)
-            if idx_t >= 0:
-                self.combo_tamano.setCurrentIndex(idx_t)
+            tam_val = datos.get("tamano", 13)
+            if not tam_val:
+                self.combo_tamano.setCurrentIndex(-1)
+                self.combo_tamano.setEditText("")
+            else:
+                tam = f"{int(tam_val)} pt"
+                idx_t = self.combo_tamano.findText(tam)
+                if idx_t >= 0:
+                    self.combo_tamano.setCurrentIndex(idx_t)
+                else:
+                    self.combo_tamano.setCurrentText(tam)
 
             if "interlineado" in datos:
                 lh_str = f"{float(datos['interlineado']):.1f}"

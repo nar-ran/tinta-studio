@@ -250,6 +250,7 @@ class ChapterDelegate(QStyledItemDelegate):
 class SidebarManuscript(QFrame):
     capitulo_seleccionado = Signal(dict)
     capitulos_actualizados = Signal(list)
+    antes_de_duplicar = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -322,6 +323,7 @@ class SidebarManuscript(QFrame):
         QShortcut(QKeySequence.StandardKey.Delete, self, activated=self.eliminar_capitulo_seleccionado)
 
         self._papelera: List[Capitulo] = []
+        self._vaciar_papelera_pendiente = False
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
     def _al_cambiar_tema(self, paleta: dict):
@@ -351,6 +353,13 @@ class SidebarManuscript(QFrame):
         if self.modelo.rowCount() > 0:
             idx = max(0, min(seleccionar_indice, self.modelo.rowCount() - 1))
             self._seleccionar_fila(idx)
+
+    def cargar_papelera(self, papelera: list):
+        self._papelera = [
+            c if isinstance(c, Capitulo) else Capitulo.desde_dict(c)
+            for c in (papelera or [])
+        ]
+        self._vaciar_papelera_pendiente = False
 
     def obtener_capitulo_actual(self) -> dict:
         cap = self.modelo.capitulo_en(self._fila_actual())
@@ -438,6 +447,7 @@ class SidebarManuscript(QFrame):
         self.renombrar_capitulo_fila(self._fila_actual())
 
     def duplicar_capitulo_seleccionado(self):
+        self.antes_de_duplicar.emit()
         row = self._fila_actual()
         cap = self.modelo.capitulo_en(row)
         if not cap:
@@ -561,4 +571,23 @@ class SidebarManuscript(QFrame):
         accion_papelera.setEnabled(len(self._papelera) > 0)
         accion_papelera.triggered.connect(self.abrir_papelera)
 
+        accion_vaciar = menu.addAction("Vaciar papelera…")
+        accion_vaciar.setEnabled(len(self._papelera) > 0)
+        accion_vaciar.triggered.connect(self.vaciar_papelera)
+
         menu.exec(self.lista_capitulos.mapToGlobal(pos))
+
+    def vaciar_papelera(self):
+        if not self._papelera:
+            return
+        res = QMessageBox.question(
+            self,
+            "Vaciar papelera",
+            f"¿Eliminar definitivamente los {len(self._papelera)} capítulos de la papelera?\nEsta acción no se puede deshacer.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if res == QMessageBox.StandardButton.Yes:
+            self._papelera.clear()
+            self._vaciar_papelera_pendiente = True
+            self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
