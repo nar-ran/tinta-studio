@@ -18,9 +18,10 @@ from src.core.literary_analysis import franja_horaria_actual
 from src.core.modelo import ProyectoService
 from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
+from src.core.backup_service import ejecutar_respaldo_automatico_si_corresponde
 from src.core.texto import contar_palabras, formatear_encabezado_capitulo
 from src.database.connection import crear_nuevo_proyecto
-from src.database.repository import cargar_diario_bd
+from src.database.repository import cargar_diario_bd, registrar_diario_bd
 from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog
 from src.ui.dialogs.ocr_dialog import OCRDialog
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
@@ -161,7 +162,7 @@ class MainWindow(QMainWindow):
         self.sidebar_izq.capitulos_actualizados.connect(self._on_capitulos_actualizados)
         self.sidebar_izq.antes_de_duplicar.connect(self._sincronizar_contenido_editor)
         self.sidebar_der.notas_cambiadas.connect(self._on_notas_cambiadas)
-        self.sidebar_der.buscar_palabra.connect(self._buscar_palabra_en_editor)
+        self.sidebar_der.buscar_repeticion.connect(self._ir_a_repeticion_en_editor)
         self.editor_canvas.editor_texto.selectionChanged.connect(self._on_seleccion_editor_cambiada)
         self.editor_canvas.busqueda_fuera_limite.connect(self._navegar_busqueda_todo_manuscrito)
         self.editor_canvas.busqueda_actualizada.connect(self._actualizar_etiqueta_busqueda_global)
@@ -285,13 +286,21 @@ class MainWindow(QMainWindow):
 
             self.sidebar_izq.cargar_papelera(proyecto.papelera)
             pjs, rels = proyecto.personajes, proyecto.relaciones
+            self._ejecutar_respaldo_automatico(es_cierre=False)
         except (sqlite3.Error, OSError, ValueError) as e:
             logger.exception("Error al cargar el proyecto: %s", self.ruta_proyecto)
             QMessageBox.critical(self, "Error al abrir proyecto", f"No se pudo abrir el archivo de proyecto:\n{e}")
             self.carga_exitosa = False
             return
 
+        total_inicial = self.sidebar_izq.obtener_total_palabras()
         try:
+            registrar_diario_bd(
+                self.ruta_proyecto,
+                date.today().isoformat(),
+                total_inicial,
+                franja_horaria_actual(),
+            )
             self._registros_diario = cargar_diario_bd(self.ruta_proyecto)
         except (sqlite3.Error, OSError):
             self._registros_diario = []
@@ -359,7 +368,26 @@ class MainWindow(QMainWindow):
 
     def _actualizar_analisis_inspector(self):
         texto = self.editor_canvas.editor_texto.toPlainText()
-        self.sidebar_der.actualizar_analisis(texto, self._registros_diario)
+        nombres_pjs = {
+            p.get("nombre", "")
+            for p in self.vista_personajes.grafo.obtener_todos_los_personajes()
+            if p.get("nombre")
+        }
+        self.sidebar_der.actualizar_analisis(texto, self._registros_diario, nombres_personajes=nombres_pjs)
+
+    def _ir_a_repeticion_en_editor(self, palabra: str, parrafo: int):
+        editor = self.editor_canvas.editor_texto
+        doc = editor.document()
+        bloque = doc.findBlockByNumber(max(0, parrafo - 1))
+        if bloque.isValid():
+            cur = editor.textCursor()
+            cur.setPosition(bloque.position())
+            editor.setTextCursor(cur)
+            found = doc.find(palabra, bloque.position())
+            if not found.isNull():
+                editor.setTextCursor(found)
+        editor.setFocus()
+        self._buscar_palabra_en_editor(palabra)
 
     def _buscar_palabra_en_editor(self, palabra: str):
         self.editor_canvas.search_overlay.input_buscar.setText(palabra)
@@ -681,6 +709,7 @@ class MainWindow(QMainWindow):
             return False
         try:
             self._escribir_estado_en_bd(self.ruta_proyecto)
+            self._actualizar_estadisticas()
 
             self._cambios_pendientes = False
             hora_actual = datetime.now().strftime("%H:%M:%S")
@@ -851,6 +880,7 @@ class MainWindow(QMainWindow):
             if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
                 if self._guardar_en_bd(interactivo=False):
                     self._registrar_en_historial()
+                    self._ejecutar_respaldo_automatico(es_cierre=True)
                     super().closeEvent(event)
                     return
 
@@ -872,7 +902,25 @@ class MainWindow(QMainWindow):
                 return
 
         self._registrar_en_historial()
+        self._ejecutar_respaldo_automatico(es_cierre=True)
         super().closeEvent(event)
+
+    def _ejecutar_respaldo_automatico(self, es_cierre: bool) -> None:
+        if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
+            return
+        settings = QSettings("Tinta Studio", "TintaStudio")
+        modo = str(settings.value("seguridad/respaldo_auto", "nunca"))
+        copias = int(settings.value("seguridad/copias_conservar", 10))
+        try:
+            ejecutar_respaldo_automatico_si_corresponde(
+                self.ruta_proyecto,
+                self.carpeta_respaldos or None,
+                modo=modo,
+                copias_conservar=copias,
+                es_cierre=es_cierre,
+            )
+        except OSError:
+            logger.warning("No se pudo ejecutar respaldo automático para %s", self.ruta_proyecto)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_F11:

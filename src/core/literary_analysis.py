@@ -28,11 +28,34 @@ _STOPWORDS_ES = {
 _RE_PALABRA = re.compile(r"[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ]+")
 _RE_ORACIONES = re.compile(r"[.!?…]+")
 _RE_SILABAS_GRUPO = re.compile(r"[aeiouáéíóúü]+", re.IGNORECASE)
+_VOCALES_FUERTES = set("aeoáéó")
+_VOCALES_DEBILES_TONICAS = set("íú")
 
 
 def _contar_silabas_palabra(palabra: str) -> int:
-    grupos = _RE_SILABAS_GRUPO.findall(palabra)
-    return max(1, len(grupos))
+    """Cuenta sílabas en español aplicando reglas de diptongo, triptongo, hiato y u muda."""
+    limpia = (palabra or "").strip().lower()
+    if not limpia:
+        return 1
+    # Eliminar 'u' muda en qu+e/i y gu+e/i (conservando 'ü')
+    limpia = re.sub(r"([qg])u(?=[eiéí])", r"\1", limpia)
+    grupos = _RE_SILABAS_GRUPO.findall(limpia)
+    if not grupos:
+        return 1
+
+    total = 0
+    for g in grupos:
+        sil = 1
+        for prev, curr in zip(g, g[1:]):
+            if (
+                (prev in _VOCALES_FUERTES and curr in _VOCALES_FUERTES)
+                or prev in _VOCALES_DEBILES_TONICAS
+                or curr in _VOCALES_DEBILES_TONICAS
+                or prev == curr
+            ):
+                sil += 1
+        total += sil
+    return max(1, total)
 
 
 def calcular_fernandez_huerta(texto: str) -> Tuple[float, str]:
@@ -66,20 +89,135 @@ def calcular_fernandez_huerta(texto: str) -> Tuple[float, str]:
     return indice, etiqueta
 
 
-def detectar_repeticiones(texto: str, top_n: int = 5) -> List[Tuple[str, int]]:
-    """Devuelve las palabras > 3 letras más repetidas (excluyendo palabras vacías)."""
-    tokens = [
-        p.lower()
-        for p in _RE_PALABRA.findall(texto or "")
-        if len(p) > 3 and p.lower() not in _STOPWORDS_ES
+def _es_inicio_oracion(texto: str, pos: int) -> bool:
+    i = pos - 1
+    while i >= 0 and texto[i] in " \t\"'«»“”()":
+        i -= 1
+    if i < 0:
+        return True
+    return texto[i] in ".!?…\n—¿¡"
+
+
+def detectar_repeticiones_cercanas(
+    texto: str,
+    top_n: int = 5,
+    nombres_personajes: set[str] | None = None,
+    ventana: int = 200,
+) -> List[dict]:
+    """Detecta palabras repetidas en una ventana cercana (200 palabras), excluyendo nombres propios."""
+    if not texto or not texto.strip():
+        return []
+
+    excluir = set()
+    for nombre in nombres_personajes or ():
+        for parte in _RE_PALABRA.findall(nombre):
+            if parte:
+                excluir.add(parte.lower())
+
+    # Mapear cada párrafo (1-based) y sus tokens válidos
+    ocurrencias: List[Tuple[str, int]] = []  # (palabra_lower, parrafo_1based)
+    offset_base = 0
+    for idx_p, parrafo in enumerate(texto.splitlines(), start=1):
+        for m in _RE_PALABRA.finditer(parrafo):
+            pal = m.group(0)
+            low = pal.lower()
+            if len(low) <= 3 or low in _STOPWORDS_ES or low in excluir:
+                continue
+            if pal[0].isupper() and not _es_inicio_oracion(texto, offset_base + m.start()):
+                continue
+            ocurrencias.append((low, idx_p))
+        offset_base += len(parrafo) + 1
+
+    if not ocurrencias:
+        return []
+
+    mejores: Dict[str, Tuple[int, int]] = {}  # palabra -> (max_cnt, parrafo_inicio)
+    conteo_win: Counter[str] = Counter()
+    izq = 0
+    for der, (pal_der, _par_der) in enumerate(ocurrencias):
+        conteo_win[pal_der] += 1
+        while der - izq >= ventana:
+            pal_izq, _ = ocurrencias[izq]
+            conteo_win[pal_izq] -= 1
+            if conteo_win[pal_izq] <= 0:
+                del conteo_win[pal_izq]
+            izq += 1
+        cnt = conteo_win[pal_der]
+        if cnt >= 2:
+            prev_cnt, _ = mejores.get(pal_der, (0, 0))
+            if cnt > prev_cnt:
+                # Ubicar el primer párrafo dentro de la ventana donde aparece pal_der
+                primer_par = next(
+                    (ocurrencias[k][1] for k in range(izq, der + 1) if ocurrencias[k][0] == pal_der),
+                    _par_der,
+                )
+                mejores[pal_der] = (cnt, primer_par)
+
+    ordenados = sorted(mejores.items(), key=lambda item: (-item[1][0], item[1][1], item[0]))
+    return [
+        {"palabra": pal, "cantidad": cnt, "parrafo": par}
+        for pal, (cnt, par) in ordenados[:top_n]
     ]
-    conteo = Counter(tokens)
-    repetidas = [(pal, cnt) for pal, cnt in conteo.most_common(top_n * 2) if cnt >= 2]
-    return repetidas[:top_n]
+
+
+def detectar_repeticiones(
+    texto: str,
+    top_n: int = 5,
+    nombres_personajes: set[str] | None = None,
+    ventana: int = 200,
+) -> List[Tuple[str, int]]:
+    """Devuelve las palabras > 3 letras más repetidas en ventana cercana (compatibilidad)."""
+    return [
+        (item["palabra"], item["cantidad"])
+        for item in detectar_repeticiones_cercanas(
+            texto, top_n=top_n, nombres_personajes=nombres_personajes, ventana=ventana
+        )
+    ]
+
+
+_FORMAS_IRREGULARES = {
+    "dijo": "decir", "decía": "decir", "dicho": "decir", "digo": "decir", "dicen": "decir",
+    "vio": "ver", "veía": "ver", "visto": "ver", "ven": "ver",
+    "oyó": "oír", "oía": "oír", "oído": "oír",
+    "fue": "ir", "iban": "ir", "ido": "ir",
+    "vino": "venir", "venía": "venir", "venido": "venir",
+    "hizo": "hacer", "hacía": "hacer", "hecho": "hacer",
+    "tuvo": "tener", "tenía": "tener", "tenido": "tener",
+    "supo": "saber", "sabía": "saber", "sabido": "saber",
+    "quiso": "querer", "quería": "querer", "querido": "querer",
+    "sintió": "sentir", "sentía": "sentir", "sentido": "sentir",
+    "durmió": "dormir", "dormía": "dormir", "dormido": "dormir",
+    "murió": "morir", "moría": "morir", "muerto": "morir",
+    "leyó": "leer", "leía": "leer", "leído": "leer",
+    "escribió": "escribir", "escribía": "escribir", "escrito": "escribir",
+}
+
+
+def _candidatos_lema(clave: str) -> List[str]:
+    cands = [clave]
+    if clave in _FORMAS_IRREGULARES:
+        cands.append(_FORMAS_IRREGULARES[clave])
+    if len(clave) > 4 and clave.endswith("ces"):
+        cands.append(clave[:-3] + "z")
+    if len(clave) > 4 and clave.endswith("es"):
+        cands.append(clave[:-2])
+    if len(clave) > 3 and clave.endswith("s"):
+        cands.append(clave[:-1])
+    if len(clave) > 3 and clave.endswith("a"):
+        cands.append(clave[:-1] + "o")
+    for suf in ("ando", "ado", "aba", "aban", "aron", "ó", "é"):
+        if len(clave) > len(suf) + 2 and clave.endswith(suf):
+            cands.append(clave[: -len(suf)] + "ar")
+    for suf in ("iendo", "ido", "ía", "ían", "ieron", "ió"):
+        if len(clave) > len(suf) + 2 and clave.endswith(suf):
+            raiz = clave[: -len(suf)]
+            cands.append(raiz + "er")
+            cands.append(raiz + "ir")
+    return cands
 
 
 def buscar_sinonimos(palabra: str) -> List[str]:
-    """Busca sinónimos locales en assets/sinonimos_es.json sin conexión."""
+    """Busca sinónimos locales en assets/sinonimos_es.json con lematización básica."""
     global _CACHE_SINONIMOS
     if _CACHE_SINONIMOS is None:
         try:
@@ -91,11 +229,12 @@ def buscar_sinonimos(palabra: str) -> List[str]:
     clave = (palabra or "").strip().lower()
     if not clave:
         return []
-    if clave in _CACHE_SINONIMOS:
-        return list(_CACHE_SINONIMOS[clave])
-    for base, lista in _CACHE_SINONIMOS.items():
-        if clave in lista:
-            return [base] + [s for s in lista if s != clave]
+    for cand in _candidatos_lema(clave):
+        if cand in _CACHE_SINONIMOS:
+            return list(_CACHE_SINONIMOS[cand])
+        for base, lista in _CACHE_SINONIMOS.items():
+            if cand in lista:
+                return [base] + [s for s in lista if s != cand]
     return []
 
 
@@ -106,14 +245,14 @@ def calcular_racha_y_franja(registros_diario: List[dict]) -> Tuple[int, str]:
 
     for r in registros_diario or []:
         dif = int(r.get("palabras_fin", 0)) - int(r.get("palabras_inicio", 0))
-        if dif > 0 or int(r.get("palabras_fin", 0)) > 0:
+        if dif > 0:
             try:
                 fechas_activas.add(date.fromisoformat(r["fecha"]))
             except (ValueError, KeyError):
                 continue
-        fr = (r.get("franja_horaria") or "").strip()
-        if fr:
-            franjas[fr] += max(1, dif)
+            fr = (r.get("franja_horaria") or "").strip()
+            if fr:
+                franjas[fr] += dif
 
     if not fechas_activas:
         return 0, "—"

@@ -10,13 +10,14 @@ from src.core.literary_analysis import (
     buscar_sinonimos,
     calcular_fernandez_huerta,
     calcular_racha_y_franja,
-    detectar_repeticiones,
+    detectar_repeticiones_cercanas,
 )
 
 
 class SidebarInspector(QFrame):
     notas_cambiadas = Signal(str)
     buscar_palabra = Signal(str)
+    buscar_repeticion = Signal(str, int)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -144,6 +145,19 @@ class SidebarInspector(QFrame):
         self.lbl_sinonimos.setObjectName("inspector_texto_secundario")
         self.lbl_sinonimos.setWordWrap(True)
         layout.addWidget(self.lbl_sinonimos)
+
+        self._ultima_palabra_sinonimos = ""
+        self.btn_buscar_sinonimos = QPushButton("Buscar en el texto")
+        self.btn_buscar_sinonimos.setObjectName("inspector_btn_repeticion")
+        self.btn_buscar_sinonimos.setFlat(True)
+        self.btn_buscar_sinonimos.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_buscar_sinonimos.clicked.connect(
+            lambda: self.buscar_palabra.emit(self._ultima_palabra_sinonimos)
+            if self._ultima_palabra_sinonimos
+            else None
+        )
+        self.btn_buscar_sinonimos.hide()
+        layout.addWidget(self.btn_buscar_sinonimos)
         return frame
 
     def _crear_bloque_diario(self) -> QFrame:
@@ -221,20 +235,30 @@ class SidebarInspector(QFrame):
 
     def actualizar_sinonimos_palabra(self, palabra: str):
         if not palabra or not palabra.strip():
+            self._ultima_palabra_sinonimos = ""
             self.lbl_sinonimos.setText("Selecciona una palabra en el texto.")
+            self.btn_buscar_sinonimos.hide()
             return
+        self._ultima_palabra_sinonimos = palabra.strip()
         sins = buscar_sinonimos(palabra)
         if sins:
             self.lbl_sinonimos.setText(f"{palabra}: {', '.join(sins[:5])}")
+            self.btn_buscar_sinonimos.hide()
         else:
-            self.lbl_sinonimos.setText(f"Sin sinónimos locales para «{palabra}».")
+            self.lbl_sinonimos.setText(f"«{palabra.strip()}» sin sinónimos en el tesauro local.")
+            self.btn_buscar_sinonimos.show()
 
-    def actualizar_analisis(self, texto: str, registros_diario: list | None = None):
-        if self.bloque_ritmo.isVisible():
+    def actualizar_analisis(
+        self,
+        texto: str,
+        registros_diario: list | None = None,
+        nombres_personajes: set[str] | None = None,
+    ):
+        if not self.bloque_ritmo.isHidden():
             idx, etiq = calcular_fernandez_huerta(texto)
             self.lbl_ritmo_valor.setText(f"{idx} · {etiq}" if idx > 0 else etiq)
 
-        if self.bloque_repeticiones.isVisible():
+        if not self.bloque_repeticiones.isHidden():
             while self.layout_repeticiones.count():
                 item = self.layout_repeticiones.takeAt(0)
                 if item.widget():
@@ -242,24 +266,31 @@ class SidebarInspector(QFrame):
                     w.setParent(None)
                     w.deleteLater()
 
-            reps = detectar_repeticiones(texto, top_n=5)
+            reps = detectar_repeticiones_cercanas(texto, top_n=5, nombres_personajes=nombres_personajes)
             if not reps:
-                lbl = QLabel("Sin repeticiones destacadas.")
+                lbl = QLabel("Sin repeticiones cercanas.")
                 lbl.setObjectName("inspector_texto_secundario")
                 self.layout_repeticiones.addWidget(lbl)
             else:
-                for pal, cnt in reps:
-                    btn = QPushButton(f"{pal} ({cnt})")
+                for item in reps:
+                    pal = item["palabra"]
+                    cnt = item["cantidad"]
+                    par = item["parrafo"]
+                    btn = QPushButton(f"«{pal}» ×{cnt} en 200 pal. · párrafo {par}")
                     btn.setObjectName("inspector_btn_repeticion")
                     btn.setFlat(True)
                     btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-                    btn.clicked.connect(lambda _=False, p=pal: self.buscar_palabra.emit(p))
+                    btn.clicked.connect(lambda _=False, p=pal, n=par: self._emitir_repeticion(p, n))
                     self.layout_repeticiones.addWidget(btn)
 
-        if self.bloque_diario.isVisible():
+        if not self.bloque_diario.isHidden():
             racha, franja = calcular_racha_y_franja(registros_diario or [])
             suf = "día" if racha == 1 else "días"
             self.lbl_diario.setText(f"Racha: {racha} {suf} · Franja: {franja}")
+
+    def _emitir_repeticion(self, palabra: str, parrafo: int):
+        self.buscar_repeticion.emit(palabra, parrafo)
+        self.buscar_palabra.emit(palabra)
 
     @staticmethod
     def calcular_palabras_hoy(registros_diario: list) -> int:

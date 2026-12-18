@@ -90,7 +90,9 @@ class PreferencesDialog(QDialog):
 
         self.combo_idioma = QComboBox()
         self.combo_idioma.addItem("Español", "es")
-        self.combo_idioma.addItem("English", "en")
+        self.combo_idioma.addItem("English (Próximamente)", "en")
+        self.combo_idioma.setEnabled(False)
+        self.combo_idioma.setToolTip("Próximamente")
         form.addRow("Idioma de la interfaz:", self.combo_idioma)
 
         self.combo_tema = QComboBox()
