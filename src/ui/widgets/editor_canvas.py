@@ -34,6 +34,9 @@ class PaginatedTextEdit(QTextEdit):
         self._pagina_actual_previa = 1
         self._ajustando_tamano = False
         self._pegar_sin_formato = False
+        self.comillas_automaticas = QSettings("Tinta Studio", "TintaStudio").value(
+            "editor/comillas_automaticas", True, type=bool
+        )
         self._fuente_proyecto = "Georgia"
         self._tamano_proyecto = 13
 
@@ -81,6 +84,13 @@ class PaginatedTextEdit(QTextEdit):
             self._ajustar_altura()
 
     def keyPressEvent(self, event):
+        if (
+            self.comillas_automaticas
+            and event.text() == '"'
+            and not (event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        ):
+            self.insertar_comillas_latinas()
+            return
         es_enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
         estaba_en_salto = (
             es_enter
@@ -98,12 +108,28 @@ class PaginatedTextEdit(QTextEdit):
                     cur.setBlockFormat(fmt)
                     self.setTextCursor(cur)
 
+    def insertar_comillas_latinas(self) -> None:
+        cur = self.textCursor()
+        if cur.hasSelection():
+            sel = cur.selectedText()
+            cur.insertText(f"«{sel}»")
+            return
+        pos_en_bloque = cur.positionInBlock()
+        texto_antes = cur.block().text()[:pos_en_bloque]
+        if texto_antes.count("«") > texto_antes.count("»"):
+            cur.insertText("»")
+        else:
+            cur.insertText("«")
+
     def pegar_sin_formato(self) -> None:
         self._pegar_sin_formato = True
         try:
             self.paste()
         finally:
             self._pegar_sin_formato = False
+        self.comillas_automaticas = QSettings("Tinta Studio", "TintaStudio").value(
+            "editor/comillas_automaticas", True, type=bool
+        )
 
     def insertFromMimeData(self, source) -> None:
         if self._pegar_sin_formato or not source.hasHtml():
@@ -892,6 +918,24 @@ class EditorCanvas(QFrame):
         finally:
             cursor.endEditBlock()
         self.editor_texto.setTextCursor(cursor)
+        self.editor_texto.setFocus()
+
+    def insertar_comillas_latinas(self):
+        self.editor_texto.insertar_comillas_latinas()
+        self.editor_texto.setFocus()
+
+    def alternar_mayusculas_seleccion(self):
+        cur = self.editor_texto.textCursor()
+        if not cur.hasSelection():
+            return
+        texto = cur.selectedText()
+        if texto.isupper():
+            nuevo = texto.lower()
+        elif texto.islower():
+            nuevo = texto.title()
+        else:
+            nuevo = texto.upper()
+        cur.insertText(nuevo)
         self.editor_texto.setFocus()
 
     def insertar_raya(self):

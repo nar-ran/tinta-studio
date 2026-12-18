@@ -89,6 +89,47 @@ def calcular_fernandez_huerta(texto: str) -> Tuple[float, str]:
     return indice, etiqueta
 
 
+def analizar_ritmo_detallado(
+    texto: str,
+    max_palabras_parrafo: int = 120,
+    max_oraciones_largas: int = 3,
+) -> dict:
+    """Calcula longitudes de oración (para gráfico de ritmo) y detecta párrafos sobrecargados."""
+    if not texto or not texto.strip():
+        return {"longitudes_oraciones": [], "parrafos_sobrecargados": []}
+
+    longitudes: List[int] = []
+    for oracion in _RE_ORACIONES.split(texto):
+        n = len(_RE_PALABRA.findall(oracion))
+        if n > 0:
+            longitudes.append(n)
+
+    sobrecargados: List[dict] = []
+    for idx_p, par in enumerate(texto.splitlines(), start=1):
+        pals_par = len(_RE_PALABRA.findall(par))
+        if pals_par == 0:
+            continue
+        largas_seguidas = 0
+        max_seguidas = 0
+        for orac in _RE_ORACIONES.split(par):
+            n_o = len(_RE_PALABRA.findall(orac))
+            if n_o >= 25:
+                largas_seguidas += 1
+                max_seguidas = max(max_seguidas, largas_seguidas)
+            elif n_o > 0:
+                largas_seguidas = 0
+
+        if pals_par > max_palabras_parrafo:
+            sobrecargados.append({"parrafo": idx_p, "palabras": pals_par, "motivo": "extenso"})
+        elif max_seguidas >= max_oraciones_largas:
+            sobrecargados.append({"parrafo": idx_p, "palabras": pals_par, "motivo": "oraciones largas"})
+
+    return {
+        "longitudes_oraciones": longitudes[:40],
+        "parrafos_sobrecargados": sobrecargados[:5],
+    }
+
+
 def _es_inicio_oracion(texto: str, pos: int) -> bool:
     i = pos - 1
     while i >= 0 and texto[i] in " \t\"'«»“”()":

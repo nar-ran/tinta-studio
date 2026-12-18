@@ -4,20 +4,53 @@ from PySide6.QtWidgets import (
     QScrollArea, QWidget, QPushButton
 )
 from PySide6.QtCore import Qt, Signal, QSignalBlocker, QSettings
-from PySide6.QtGui import QCursor
+from PySide6.QtGui import QColor, QCursor, QPainter
 
 from src.core.literary_analysis import (
+    analizar_ritmo_detallado,
     buscar_sinonimos,
     calcular_fernandez_huerta,
     calcular_racha_y_franja,
     detectar_repeticiones_cercanas,
 )
+from src.core.theme_manager import obtener_paleta
+
+
+class _MiniRitmoBarChart(QWidget):
+    def __init__(self, tema: str = "pergamino", parent=None):
+        super().__init__(parent)
+        self._longitudes: list[int] = []
+        self._tema = tema
+        self.setFixedHeight(34)
+
+    def actualizar(self, longitudes: list[int], tema: str | None = None):
+        self._longitudes = list(longitudes or [])
+        if tema:
+            self._tema = tema
+        self.update()
+
+    def paintEvent(self, event):
+        if not self._longitudes:
+            return
+        painter = QPainter(self)
+        pal = obtener_paleta(self._tema)
+        w = self.width()
+        h = self.height()
+        n = len(self._longitudes)
+        max_len = max(self._longitudes) or 1
+        paso = max(2.0, w / max(1, n))
+        bar_w = max(1.0, paso - 1.5)
+        for i, val in enumerate(self._longitudes):
+            bh = max(3, int((val / max_len) * (h - 4)))
+            col = QColor(pal["gold"] if val >= 25 else pal["blue"])
+            painter.fillRect(int(i * paso), h - bh, int(bar_w), bh, col)
 
 
 class SidebarInspector(QFrame):
     notas_cambiadas = Signal(str)
     buscar_palabra = Signal(str)
     buscar_repeticion = Signal(str, int)
+    ir_a_parrafo = Signal(int)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -92,6 +125,11 @@ class SidebarInspector(QFrame):
         self.lbl_porcentaje = QLabel("0 % · Hoy +0 palabras")
         self.lbl_porcentaje.setObjectName("inspector_texto_secundario")
         layout.addWidget(self.lbl_porcentaje)
+
+        self.lbl_rango_genero = QLabel("")
+        self.lbl_rango_genero.setObjectName("inspector_texto_secundario")
+        self.lbl_rango_genero.setWordWrap(True)
+        layout.addWidget(self.lbl_rango_genero)
         return frame
 
     def _crear_bloque_ritmo(self) -> QFrame:
@@ -109,6 +147,13 @@ class SidebarInspector(QFrame):
         self.lbl_ritmo_valor.setObjectName("inspector_texto_secundario")
         self.lbl_ritmo_valor.setWordWrap(True)
         layout.addWidget(self.lbl_ritmo_valor)
+
+        self.grafico_ritmo = _MiniRitmoBarChart(tema=self.tema)
+        layout.addWidget(self.grafico_ritmo)
+
+        self.layout_parrafos_sobrecargados = QVBoxLayout()
+        self.layout_parrafos_sobrecargados.setSpacing(2)
+        layout.addLayout(self.layout_parrafos_sobrecargados)
         return frame
 
     def _crear_bloque_repeticiones(self) -> QFrame:
@@ -214,8 +259,8 @@ class SidebarInspector(QFrame):
         self.bloque_notas.setVisible(bool(vis.get("notas", True)))
 
     def establecer_genero(self, genero: str):
-        texto = (genero or "Novela").strip().upper()
-        self.lbl_meta_titulo.setText(f"META · {texto}")
+        self._genero_actual = (genero or "Novela").strip()
+        self.lbl_meta_titulo.setText(f"META · {self._genero_actual.upper()}")
 
     def establecer_notas(self, texto: str):
         with QSignalBlocker(self.input_notas):
@@ -232,6 +277,10 @@ class SidebarInspector(QFrame):
         pct = int((palabras_actuales / meta) * 100) if meta > 0 else 0
         hoy_pos = max(0, hoy_palabras)
         self.lbl_porcentaje.setText(f"{pct} % · Hoy +{hoy_pos} palabras")
+        from src.ui.dialogs.project_properties_dialog import evaluar_rango_genero
+        rango_txt = evaluar_rango_genero(getattr(self, "_genero_actual", "Novela"), palabras_actuales)
+        self.lbl_rango_genero.setText(rango_txt)
+        self.lbl_rango_genero.setVisible(bool(rango_txt))
 
     def actualizar_sinonimos_palabra(self, palabra: str):
         if not palabra or not palabra.strip():
@@ -257,6 +306,22 @@ class SidebarInspector(QFrame):
         if not self.bloque_ritmo.isHidden():
             idx, etiq = calcular_fernandez_huerta(texto)
             self.lbl_ritmo_valor.setText(f"{idx} · {etiq}" if idx > 0 else etiq)
+            det = analizar_ritmo_detallado(texto)
+            self.grafico_ritmo.actualizar(det["longitudes_oraciones"], tema=self.tema)
+            while self.layout_parrafos_sobrecargados.count():
+                item = self.layout_parrafos_sobrecargados.takeAt(0)
+                if item.widget():
+                    w = item.widget()
+                    w.setParent(None)
+                    w.deleteLater()
+            for ov in det["parrafos_sobrecargados"]:
+                par_n = ov["parrafo"]
+                btn_ov = QPushButton(f"Párrafo {par_n} sobrecargado ({ov['palabras']} pal.)")
+                btn_ov.setObjectName("inspector_btn_repeticion")
+                btn_ov.setFlat(True)
+                btn_ov.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+                btn_ov.clicked.connect(lambda _=False, n=par_n: self.ir_a_parrafo.emit(n))
+                self.layout_parrafos_sobrecargados.addWidget(btn_ov)
 
         if not self.bloque_repeticiones.isHidden():
             while self.layout_repeticiones.count():

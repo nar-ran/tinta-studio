@@ -132,6 +132,7 @@ class ThemeManager(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._settings = QSettings("Tinta Studio", "TintaStudio")
+        # DECISIÓN: R2-45 — Se mantiene "pergamino" como tema por defecto al arrancar en lugar de oscuro (#181A1F).
         guardado = str(self._settings.value("tema", "pergamino"))
         self._tema = guardado if guardado in TEMAS else "pergamino"
         papel_guardado = str(self._settings.value("papel", "marfil"))

@@ -9,7 +9,7 @@ import uuid
 logger = logging.getLogger(__name__)
 
 APP_ID = 1414090324  # 'TINT'
-VERSION_ACTUAL = 7
+VERSION_ACTUAL = 8
 
 
 def _columnas_tabla(conn: sqlite3.Connection, tabla: str) -> set[str]:
@@ -216,6 +216,15 @@ def _mig_7_tabla_diario(conn: sqlite3.Connection) -> None:
     )
 
 
+def _mig_8_estado_y_categoria(conn: sqlite3.Connection) -> None:
+    if "estado" not in _columnas_tabla(conn, "documento"):
+        conn.execute("ALTER TABLE documento ADD COLUMN estado TEXT NOT NULL DEFAULT 'borrador';")
+    if "personajes" in {
+        r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+    } and "categoria" not in _columnas_tabla(conn, "personajes"):
+        conn.execute("ALTER TABLE personajes ADD COLUMN categoria TEXT NOT NULL DEFAULT 'Personaje';")
+
+
 MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _mig_1_esquema_base),
     (2, _mig_2_notas_papelera_recursos),
@@ -224,6 +233,7 @@ MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (5, _mig_5_ids_capitulo_en_grafo),
     (6, _mig_6_application_id),
     (7, _mig_7_tabla_diario),
+    (8, _mig_8_estado_y_categoria),
 ]
 
 

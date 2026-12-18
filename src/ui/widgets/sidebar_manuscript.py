@@ -229,6 +229,12 @@ class ChapterDelegate(QStyledItemDelegate):
         painter.setPen(QColor(self.paleta["muted"]))
         painter.drawText(QRect(text_left, card_rect.top() + 6, text_w, 14), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, num)
 
+        estado = data.get("estado", "borrador") or "borrador"
+        color_est = {"final": self.paleta["green"], "revisado": self.paleta["gold"]}.get(estado, self.paleta["dim"])
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(color_est))
+        painter.drawEllipse(card_rect.right() - 15, card_rect.top() + 9, 7, 7)
+
         font_title = QFont("Georgia", 10)
         painter.setFont(font_title)
         color_title = self.paleta["head"] if is_selected else self.paleta["text"]
@@ -551,6 +557,16 @@ class SidebarManuscript(QFrame):
             self.capitulo_seleccionado.emit(cap.a_dict())
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
 
+    def _cambiar_estado_fila(self, row: int, estado: str):
+        cap = self.modelo.capitulo_en(row)
+        if not cap:
+            return
+        cap.estado = estado
+        cap._sucio = True
+        self.modelo.notificar_cambio(row)
+        self.lista_capitulos.viewport().update()
+        self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
+
     def _on_filas_reordenadas(self, *args):
         self.lista_capitulos.viewport().update()
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
@@ -575,6 +591,11 @@ class SidebarManuscript(QFrame):
             for etiqueta, tipo_val in [("Prólogo", "prologo"), ("Capítulo", "capitulo"), ("Epílogo", "epilogo")]:
                 act_tipo = menu_tipo.addAction(f"Marcar como {etiqueta.lower()}")
                 act_tipo.triggered.connect(lambda _=False, r=row, tv=tipo_val: self._cambiar_tipo_fila(r, tv))
+
+            menu_estado = menu.addMenu("Estado del capítulo")
+            for etiq_est, val_est in [("Borrador", "borrador"), ("Revisado", "revisado"), ("Final", "final")]:
+                act_est = menu_estado.addAction(etiq_est)
+                act_est.triggered.connect(lambda _=False, r=row, ve=val_est: self._cambiar_estado_fila(r, ve))
 
             menu.addSeparator()
             accion_eliminar = menu.addAction("Eliminar capítulo")

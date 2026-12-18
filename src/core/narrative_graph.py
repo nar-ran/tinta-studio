@@ -10,6 +10,8 @@ ROLES_COLOR = {
     "Secundario": "blue",
 }
 
+CATEGORIAS_NODO = ("Personaje", "Lugar", "Facción", "Objeto", "Hito")
+
 TIPOS_RELACION = [
     "Alianza",
     "Familia",
@@ -63,6 +65,7 @@ class NarrativeGraph:
         estado_vital: str = "Vivo",
         estados_por_capitulo: Optional[Dict] = None,
         notas: str = "",
+        categoria: str = "Personaje",
         x: Optional[float] = None,
         y: Optional[float] = None,
     ) -> None:
@@ -86,6 +89,7 @@ class NarrativeGraph:
             estado_vital=estado_vital,
             estados_por_capitulo=estados,
             notas=notas,
+            categoria=categoria or "Personaje",
             x=x,
             y=y,
         )

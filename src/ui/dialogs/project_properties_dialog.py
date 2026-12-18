@@ -1,0 +1,139 @@
+from PySide6.QtWidgets import (
+    QDialog, QVBoxLayout, QFormLayout, QHBoxLayout,
+    QLineEdit, QComboBox, QSpinBox, QFontComboBox, QPushButton, QLabel
+)
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QCursor, QFont
+
+from src.core.theme_manager import ThemeManager, obtener_estilo_dialogos
+
+RANGOS_GENERO = {
+    "Cuento": (1000, 7500, 5000),
+    "Novela corta": (10000, 40000, 25000),
+    "Novela": (50000, 90000, 60000),
+    "Fantasía/Épica": (90000, None, 100000),
+}
+
+
+def evaluar_rango_genero(genero: str, palabras: int) -> str:
+    """Devuelve si el manuscrito está por debajo, dentro o por encima del rango del género."""
+    rango = RANGOS_GENERO.get(genero)
+    if not rango:
+        return ""
+    min_p, max_p, _def = rango
+    min_txt = f"{min_p:,}".replace(",", ".")
+    if max_p is None:
+        if palabras < min_p:
+            return f"Por debajo del rango ({min_txt}+ pal.)"
+        return f"Dentro del rango ({min_txt}+ pal.)"
+    max_txt = f"{max_p:,}".replace(",", ".")
+    if palabras < min_p:
+        return f"Por debajo del rango ({min_txt}–{max_txt})"
+    if palabras > max_p:
+        return f"Por encima del rango ({min_txt}–{max_txt})"
+    return f"Dentro del rango ({min_txt}–{max_txt})"
+
+
+class ProjectPropertiesDialog(QDialog):
+    """Diálogo para editar título, autor, género, meta y tipografía por defecto del proyecto."""
+
+    def __init__(self, datos: dict, parent=None):
+        super().__init__(parent)
+        self.setObjectName("ProjectPropertiesDialog")
+        self.setWindowTitle("Propiedades del proyecto")
+        self.setFixedWidth(440)
+        self.setModal(True)
+
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(20, 18, 20, 18)
+        raiz.setSpacing(12)
+
+        form = QFormLayout()
+        form.setSpacing(8)
+
+        self.input_titulo = QLineEdit(datos.get("titulo", ""))
+        form.addRow("Título:", self.input_titulo)
+
+        self.input_autor = QLineEdit(datos.get("autor", ""))
+        form.addRow("Autor / seudónimo:", self.input_autor)
+
+        self.combo_genero = QComboBox()
+        self.combo_genero.setEditable(True)
+        self.combo_genero.addItems(list(RANGOS_GENERO.keys()))
+        gen_actual = datos.get("genero", "Novela")
+        self.combo_genero.setCurrentText(gen_actual)
+        self.combo_genero.currentTextChanged.connect(self._on_genero_cambiado)
+        form.addRow("Género:", self.combo_genero)
+
+        self.spin_meta = QSpinBox()
+        self.spin_meta.setRange(100, 1000000)
+        self.spin_meta.setSingleStep(1000)
+        self.spin_meta.setValue(int(datos.get("meta", 60000)))
+        form.addRow("Meta de palabras:", self.spin_meta)
+
+        self.lbl_rango = QLabel("")
+        form.addRow("", self.lbl_rango)
+
+        self.combo_fuente = QFontComboBox()
+        self.combo_fuente.setCurrentFont(QFont(datos.get("fuente", "Georgia")))
+        form.addRow("Fuente por defecto:", self.combo_fuente)
+
+        self.spin_tamano = QSpinBox()
+        self.spin_tamano.setRange(8, 36)
+        self.spin_tamano.setSuffix(" pt")
+        self.spin_tamano.setValue(int(datos.get("tamano_fuente", 13)))
+        form.addRow("Tamaño por defecto:", self.spin_tamano)
+
+        self.combo_interlineado = QComboBox()
+        self.combo_interlineado.addItems(["1.0", "1.5", "2.0"])
+        lh = float(datos.get("interlineado", 1.5))
+        self.combo_interlineado.setCurrentText(str(lh) if str(lh) in ("1.0", "1.5", "2.0") else "1.5")
+        form.addRow("Interlineado por defecto:", self.combo_interlineado)
+
+        raiz.addLayout(form)
+
+        fila_btns = QHBoxLayout()
+        fila_btns.addStretch(1)
+        btn_cancel = QPushButton("Cancelar")
+        btn_cancel.clicked.connect(self.reject)
+        fila_btns.addWidget(btn_cancel)
+
+        btn_ok = QPushButton("Guardar cambios")
+        btn_ok.setObjectName("btn_primario")
+        btn_ok.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_ok.clicked.connect(self.accept)
+        fila_btns.addWidget(btn_ok)
+        raiz.addLayout(fila_btns)
+
+        self._actualizar_hint_rango(gen_actual)
+        self.setStyleSheet(obtener_estilo_dialogos(ThemeManager.instancia().tema_actual()))
+
+    def _on_genero_cambiado(self, genero: str):
+        rango = RANGOS_GENERO.get(genero)
+        if rango:
+            self.spin_meta.setValue(rango[2])
+        self._actualizar_hint_rango(genero)
+
+    def _actualizar_hint_rango(self, genero: str):
+        rango = RANGOS_GENERO.get(genero)
+        if not rango:
+            self.lbl_rango.setText("")
+            return
+        min_p, max_p, _ = rango
+        min_txt = f"{min_p:,}".replace(",", ".")
+        if max_p is None:
+            self.lbl_rango.setText(f"Rango habitual: {min_txt}+ palabras")
+        else:
+            max_txt = f"{max_p:,}".replace(",", ".")
+            self.lbl_rango.setText(f"Rango habitual: {min_txt}–{max_txt} palabras")
+
+    def obtener_datos(self) -> dict:
+        return {
+            "titulo": self.input_titulo.text().strip() or "Sin título",
+            "autor": self.input_autor.text().strip() or "Anónimo",
+            "genero": self.combo_genero.currentText().strip() or "Novela",
+            "meta": self.spin_meta.value(),
+            "fuente": self.combo_fuente.currentFont().family(),
+            "tamano_fuente": self.spin_tamano.value(),
+            "interlineado": float(self.combo_interlineado.currentText()),
+        }

@@ -40,6 +40,7 @@ class Capitulo:
     notas: str = ""
     palabras: int = 0
     orden: int = 0
+    estado: str = "borrador"
     _sucio: bool = False
 
     @classmethod
@@ -52,6 +53,7 @@ class Capitulo:
             notas=data.get("notas", "") or "",
             palabras=int(data.get("palabras", 0) or 0),
             orden=int(data.get("orden", 0) or 0),
+            estado=data.get("estado", "borrador") or "borrador",
             _sucio=bool(data.get("_sucio", False)),
         )
 
@@ -64,6 +66,7 @@ class Capitulo:
             "notas": self.notas,
             "palabras": self.palabras,
             "orden": self.orden,
+            "estado": self.estado,
             "_sucio": self._sucio,
         }
 

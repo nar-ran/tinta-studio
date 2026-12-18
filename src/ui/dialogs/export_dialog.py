@@ -47,6 +47,7 @@ class ExportDialog(QDialog):
 
         self._inicializar_ui()
         self._aplicar_estilo()
+        self._aplicar_preset_exportacion("editorial")
         self._cargar_capitulos()
         self._actualizar_resumen_y_vista_previa()
 
@@ -82,6 +83,25 @@ class ExportDialog(QDialog):
         # --- Columna Izquierda ---
         col_izq = QVBoxLayout()
         col_izq.setSpacing(14)
+
+        fila_presets = QHBoxLayout()
+        fila_presets.setSpacing(8)
+        self.btn_preset_editorial = QPushButton("Estándar editorial / certamen")
+        self.btn_preset_editorial.setObjectName("export_btn_link")
+        self.btn_preset_editorial.setCheckable(True)
+        self.btn_preset_editorial.setChecked(True)
+        self.btn_preset_editorial.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_preset_editorial.clicked.connect(lambda: self._aplicar_preset_exportacion("editorial"))
+        fila_presets.addWidget(self.btn_preset_editorial)
+
+        self.btn_preset_manuscrito = QPushButton("Como en el manuscrito")
+        self.btn_preset_manuscrito.setObjectName("export_btn_link")
+        self.btn_preset_manuscrito.setCheckable(True)
+        self.btn_preset_manuscrito.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_preset_manuscrito.clicked.connect(lambda: self._aplicar_preset_exportacion("manuscrito"))
+        fila_presets.addWidget(self.btn_preset_manuscrito)
+        fila_presets.addStretch(1)
+        col_izq.addLayout(fila_presets)
 
         # Formato de salida
         fila_fmt = QGridLayout()
@@ -184,9 +204,14 @@ class ExportDialog(QDialog):
 
         self.lista_capitulos = QListWidget()
         self.lista_capitulos.setObjectName("lista_capitulos_exportar")
-        self.lista_capitulos.setFixedHeight(145)
+        self.lista_capitulos.setFixedHeight(135)
         self.lista_capitulos.itemChanged.connect(lambda _: self._actualizar_resumen_y_vista_previa())
         col_izq.addWidget(self.lista_capitulos)
+
+        self.chk_solo_final = QCheckBox("Exportar solo capítulos en estado final")
+        self.chk_solo_final.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.chk_solo_final.toggled.connect(self._filtrar_solo_final)
+        col_izq.addWidget(self.chk_solo_final)
 
         # Opciones adicionales
         lbl_opc = QLabel("OPCIONES ADICIONALES")
@@ -303,6 +328,51 @@ class ExportDialog(QDialog):
             item.setCheckState(Qt.CheckState.Checked)
             item.setData(Qt.ItemDataRole.UserRole, cap)
         self.lista_capitulos.blockSignals(False)
+
+    def _aplicar_preset_exportacion(self, modo: str):
+        es_ed = modo == "editorial"
+        self.btn_preset_editorial.setChecked(es_ed)
+        self.btn_preset_manuscrito.setChecked(not es_ed)
+        if es_ed:
+            idx_t = self.combo_tipografia.findData("Times New Roman")
+            if idx_t >= 0:
+                self.combo_tipografia.setCurrentIndex(idx_t)
+            idx_l = self.combo_interlineado.findData(2.0)
+            if idx_l >= 0:
+                self.combo_interlineado.setCurrentIndex(idx_l)
+            idx_m = self.combo_margenes.findData(2.54)
+            if idx_m >= 0:
+                self.combo_margenes.setCurrentIndex(idx_m)
+            idx_s = self.combo_sangria.findData(1.27)
+            if idx_s >= 0:
+                self.combo_sangria.setCurrentIndex(idx_s)
+        else:
+            idx_t = self.combo_tipografia.findData(None)
+            if idx_t >= 0:
+                self.combo_tipografia.setCurrentIndex(idx_t)
+            idx_l = self.combo_interlineado.findData(None)
+            if idx_l >= 0:
+                self.combo_interlineado.setCurrentIndex(idx_l)
+            idx_m = self.combo_margenes.findData("proyecto")
+            if idx_m >= 0:
+                self.combo_margenes.setCurrentIndex(idx_m)
+            idx_s = self.combo_sangria.findData(0.0)
+            if idx_s >= 0:
+                self.combo_sangria.setCurrentIndex(idx_s)
+        self._actualizar_resumen_y_vista_previa()
+
+    def _filtrar_solo_final(self, solo_final: bool):
+        self.lista_capitulos.blockSignals(True)
+        for i in range(self.lista_capitulos.count()):
+            item = self.lista_capitulos.item(i)
+            cap = item.data(Qt.ItemDataRole.UserRole) or {}
+            if solo_final:
+                est = (cap.get("estado") or "borrador").lower()
+                item.setCheckState(Qt.CheckState.Checked if est == "final" else Qt.CheckState.Unchecked)
+            else:
+                item.setCheckState(Qt.CheckState.Checked)
+        self.lista_capitulos.blockSignals(False)
+        self._actualizar_resumen_y_vista_previa()
 
     def _marcar_todos(self, marcar: bool):
         estado = Qt.CheckState.Checked if marcar else Qt.CheckState.Unchecked

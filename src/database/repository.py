@@ -81,11 +81,13 @@ def cargar_proyecto_bd(ruta_bd: str | Path) -> Tuple[List[dict], Dict[str, str]]
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(documento);").fetchall()}
         tiene_notas = "notas" in cols
         tiene_eliminado = "eliminado_en" in cols
+        tiene_estado = "estado" in cols
 
         filtro = "WHERE eliminado_en IS NULL " if tiene_eliminado else ""
         select_sql = (
             "SELECT id, tipo, titulo, contenido, "
             + ("notas, " if tiene_notas else "'' AS notas, ")
+            + ("estado, " if tiene_estado else "'borrador' AS estado, ")
             + f"orden FROM documento {filtro}ORDER BY orden ASC, rowid ASC;"
         )
         filas_doc = conn.execute(select_sql).fetchall()
@@ -102,11 +104,32 @@ def cargar_proyecto_bd(ruta_bd: str | Path) -> Tuple[List[dict], Dict[str, str]]
             "titulo": fila["titulo"],
             "contenido": fila["contenido"] or "",
             "notas": fila["notas"] or "",
+            "estado": fila["estado"] or "borrador",
             "orden": fila["orden"] if fila["orden"] is not None else idx,
             "_sucio": False,
         })
 
     return documentos, configs
+
+
+def actualizar_metadatos_proyecto_bd(
+    ruta_bd: str | Path,
+    titulo: str,
+    autor: str,
+    genero: str,
+    meta_palabras: int,
+) -> None:
+    """Actualiza título, autor, género y meta de palabras en la tabla proyecto."""
+    with abrir_conexion(ruta_bd) as conn:
+        conn.execute(
+            """
+            UPDATE proyecto
+            SET titulo = ?, autor = ?, genero = ?, meta_palabras = ?
+            WHERE id = (SELECT id FROM proyecto LIMIT 1);
+            """,
+            (titulo, autor, genero, int(meta_palabras)),
+        )
+        conn.commit()
 
 
 def cargar_papelera_bd(ruta_bd: str | Path) -> List[dict]:
@@ -186,14 +209,15 @@ def _guardar_proyecto_en_conn(
             continue
         cursor.execute(
             """
-            INSERT INTO documento(id, tipo, titulo, contenido, notas, orden, eliminado_en)
-            VALUES(?, ?, ?, ?, ?, ?, NULL)
+            INSERT INTO documento(id, tipo, titulo, contenido, notas, orden, estado, eliminado_en)
+            VALUES(?, ?, ?, ?, ?, ?, ?, NULL)
             ON CONFLICT(id) DO UPDATE SET
                 tipo = excluded.tipo,
                 titulo = excluded.titulo,
                 contenido = excluded.contenido,
                 notas = excluded.notas,
                 orden = excluded.orden,
+                estado = excluded.estado,
                 eliminado_en = NULL;
             """,
             (
@@ -203,6 +227,7 @@ def _guardar_proyecto_en_conn(
                 cap.get("contenido", ""),
                 cap.get("notas", ""),
                 cap.get("orden", 0),
+                cap.get("estado", "borrador") or "borrador",
             ),
         )
         limpiados.append(cap)
@@ -258,7 +283,8 @@ def _guardar_recursos_en_conn(conn: sqlite3.Connection, recursos: List[dict] | N
         datos = rec.get("datos")
         if not rec_id or not datos:
             continue
-        if f"tinta://recurso/{rec_id}" not in todo_html:
+        es_ocr = str(rec.get("nombre", "")).startswith("ocr_")
+        if not es_ocr and f"tinta://recurso/{rec_id}" not in todo_html:
             continue
         cursor.execute(
             """
@@ -268,8 +294,11 @@ def _guardar_recursos_en_conn(conn: sqlite3.Connection, recursos: List[dict] | N
             (rec_id, rec.get("nombre", ""), rec.get("mime", "image/png"), sqlite3.Binary(datos)),
         )
 
-    existentes = [row["id"] for row in cursor.execute("SELECT id FROM recurso;").fetchall()]
-    no_usados = [rid for rid in existentes if f"tinta://recurso/{rid}" not in todo_html]
+    existentes = [(row["id"], row["nombre"] or "") for row in cursor.execute("SELECT id, nombre FROM recurso;").fetchall()]
+    no_usados = [
+        rid for rid, nom in existentes
+        if not nom.startswith("ocr_") and f"tinta://recurso/{rid}" not in todo_html
+    ]
     if no_usados:
         placeholders = ",".join("?" for _ in no_usados)
         cursor.execute(f"DELETE FROM recurso WHERE id IN ({placeholders});", no_usados)
@@ -293,8 +322,8 @@ def _guardar_grafo_en_conn(conn: sqlite3.Connection, personajes: List[dict], rel
             """
             INSERT INTO personajes(
                 id, nombre, rol, color, arquetipo, motivacion, miedo,
-                primera_aparicion, estado_vital, estados_json, notas, pos_x, pos_y
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                primera_aparicion, estado_vital, estados_json, notas, categoria, pos_x, pos_y
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 nombre = excluded.nombre,
                 rol = excluded.rol,
@@ -306,6 +335,7 @@ def _guardar_grafo_en_conn(conn: sqlite3.Connection, personajes: List[dict], rel
                 estado_vital = excluded.estado_vital,
                 estados_json = excluded.estados_json,
                 notas = excluded.notas,
+                categoria = excluded.categoria,
                 pos_x = excluded.pos_x,
                 pos_y = excluded.pos_y;
             """,
@@ -321,6 +351,7 @@ def _guardar_grafo_en_conn(conn: sqlite3.Connection, personajes: List[dict], rel
                 p.get("estado_vital", "Vivo"),
                 estados_json,
                 p.get("notas", ""),
+                p.get("categoria", "Personaje"),
                 p.get("x"),
                 p.get("y"),
             ),
@@ -497,10 +528,12 @@ def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
             for row in conn.execute("PRAGMA table_info(personajes);").fetchall()
         }
         tiene_estados_json = "estados_json" in cols_pj
+        tiene_categoria = "categoria" in cols_pj
         select_cols = (
             "id, nombre, rol, color, arquetipo, motivacion, miedo, "
             "primera_aparicion, estado_vital, "
             + ("estados_json, " if tiene_estados_json else "'{}' AS estados_json, ")
+            + ("categoria, " if tiene_categoria else "'Personaje' AS categoria, ")
             + "notas, pos_x, pos_y"
         )
         personajes = []
@@ -528,6 +561,7 @@ def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
                 "estado_vital": fila["estado_vital"] or "Vivo",
                 "estados_por_capitulo": estados_dict,
                 "notas": fila["notas"] or "",
+                "categoria": fila["categoria"] or "Personaje",
                 "x": fila["pos_x"],
                 "y": fila["pos_y"],
             })

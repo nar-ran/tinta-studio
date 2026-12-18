@@ -14,7 +14,7 @@ from PySide6.QtGui import (
 )
 
 from src.core.icon_manager import obtener_icono
-from src.core.narrative_graph import NarrativeGraph, ROLES_COLOR, TIPOS_RELACION
+from src.core.narrative_graph import CATEGORIAS_NODO, NarrativeGraph, ROLES_COLOR, TIPOS_RELACION
 from src.core.texto import a_romano, etiqueta_capitulo_en_lista, _normalizar_comparacion
 from src.core.theme_manager import ThemeManager, obtener_paleta, obtener_estilo_dialogos
 
@@ -73,6 +73,12 @@ class _PersonajeDialog(QDialog):
         self.input_nombre = QLineEdit(personaje.get("nombre", "") if personaje else "")
         self.input_nombre.setPlaceholderText("Nombre completo…")
         form.addRow("Nombre:", self.input_nombre)
+
+        self.combo_categoria = QComboBox()
+        self.combo_categoria.addItems(list(CATEGORIAS_NODO))
+        if personaje and personaje.get("categoria") in CATEGORIAS_NODO:
+            self.combo_categoria.setCurrentText(personaje["categoria"])
+        form.addRow("Categoría:", self.combo_categoria)
 
         self.combo_rol = QComboBox()
         self.combo_rol.addItems(list(ROLES_COLOR.keys()))
@@ -141,6 +147,7 @@ class _PersonajeDialog(QDialog):
         rol = self.combo_rol.currentText()
         return {
             "nombre": self.input_nombre.text().strip(),
+            "categoria": self.combo_categoria.currentText(),
             "rol": rol,
             "color": ROLES_COLOR.get(rol, "green"),
             "primera_aparicion": int(self.combo_aparicion.currentData() or 1),
@@ -444,11 +451,30 @@ class NodoPersonajeItem(QGraphicsItem):
         color_clave = self.datos.get("color", "green")
         color_rol = QColor(self.paleta.get(color_clave, self.paleta["green"]))
 
-        # Sombra sutil bajo el círculo
+        # Forma según categoría (círculo, rombo, hexágono, cuadrado)
+        categoria = self.datos.get("categoria", "Personaje") or "Personaje"
+        forma = None
+        if categoria == "Lugar":
+            forma = QPolygonF([QPointF(0, -r), QPointF(r, 0), QPointF(0, r), QPointF(-r, 0)])
+        elif categoria == "Facción":
+            forma = QPolygonF([
+                QPointF(r * math.cos(math.radians(60 * k)), r * math.sin(math.radians(60 * k)))
+                for k in range(6)
+            ])
+
+        def _dibujar_forma(rect_f: QRectF, poly: QPolygonF | None = None):
+            if poly is not None:
+                painter.drawPolygon(poly)
+            elif categoria in ("Objeto", "Hito"):
+                painter.drawRoundedRect(rect_f, 10, 10)
+            else:
+                painter.drawEllipse(rect_f)
+
+        # Sombra sutil bajo el nodo
         sombra_rect = circ_rect.translated(0, 3)
         painter.setBrush(QColor(0, 0, 0, 28))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(sombra_rect)
+        _dibujar_forma(sombra_rect, forma.translated(0, 3) if forma is not None else None)
 
         # Halo dorado si está seleccionado
         if self.seleccionado:
@@ -456,16 +482,16 @@ class NodoPersonajeItem(QGraphicsItem):
             halo_color.setAlpha(75)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(halo_color, 6.0))
-            painter.drawEllipse(circ_rect.adjusted(-2, -2, 2, 2))
+            _dibujar_forma(circ_rect.adjusted(-2, -2, 2, 2), forma)
 
-        # Fondo del círculo y borde de rol
+        # Fondo del nodo y borde de rol
         if self.seleccionado:
             fondo_nodo = QColor(self.paleta["hover"])
         else:
             fondo_nodo = QColor(self.paleta.get("paper", self.paleta["panel"]))
         painter.setBrush(fondo_nodo)
         painter.setPen(QPen(color_rol, 2.2))
-        painter.drawEllipse(circ_rect)
+        _dibujar_forma(circ_rect, forma)
 
         # Inicial arriba centrada
         nombre = self.datos.get("nombre", "?")
@@ -583,6 +609,14 @@ class CharacterGraphView(QFrame):
         self.btn_nueva_rel.setIconSize(QSize(14, 14))
         self.btn_nueva_rel.clicked.connect(self._agregar_relacion_dialogo)
         b_layout.addWidget(self.btn_nueva_rel)
+
+        self.combo_filtro_categoria = QComboBox()
+        self.combo_filtro_categoria.setFixedHeight(28)
+        self.combo_filtro_categoria.addItem("Todas las categorías", "")
+        for cat in CATEGORIAS_NODO:
+            self.combo_filtro_categoria.addItem(cat, cat)
+        self.combo_filtro_categoria.currentIndexChanged.connect(lambda _: self.refrescar_grafo())
+        b_layout.addWidget(self.combo_filtro_categoria)
 
         b_layout.addStretch(1)
 
@@ -968,6 +1002,7 @@ class CharacterGraphView(QFrame):
             rect_txt = vacio_item.boundingRect()
             vacio_item.setPos((900 - rect_txt.width()) / 2, (560 - rect_txt.height()) / 2)
 
+        cat_filtro = self.combo_filtro_categoria.currentData() if hasattr(self, "combo_filtro_categoria") else ""
         for n in todos_pjs:
             estado_cap, _ = self.grafo.obtener_estado_en_capitulo(n["id"], self.capitulo_activo)
             n["_estado_cap"] = estado_cap or "Vivo"
@@ -978,7 +1013,9 @@ class CharacterGraphView(QFrame):
                 on_movido=self._on_nodo_movido,
             )
             item.seleccionado = (n["id"] == self.personaje_seleccionado_id)
-            item.setVisible(self.grafo.pos_capitulo(n.get("primera_aparicion", 1)) <= self.capitulo_activo)
+            visible_cap = self.grafo.pos_capitulo(n.get("primera_aparicion", 1)) <= self.capitulo_activo
+            visible_cat = (not cat_filtro) or ((n.get("categoria") or "Personaje") == cat_filtro)
+            item.setVisible(visible_cap and visible_cat)
             self.scene.addItem(item)
             self._items_nodos[n["id"]] = item
 

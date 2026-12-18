@@ -42,13 +42,17 @@ class TopBar(QFrame):
     configuracion_pagina_solicitada = Signal()
     guardar_solicitado = Signal()
     guardar_como_solicitado = Signal()
+    propiedades_solicitadas = Signal()
     respaldos_solicitado = Signal()
+    restaurar_respaldo_solicitado = Signal()
     herramientas_literarias = Signal()
     generador_nombres = Signal()
     preferencias_solicitadas = Signal()
     atajos_solicitados = Signal()
     acerca_de_solicitado = Signal()
     limpiar_formato_solicitado = Signal()
+    alternar_mayusculas_solicitado = Signal()
+    insertar_comillas_solicitado = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -243,8 +247,14 @@ class TopBar(QFrame):
 
         menu.addSeparator()
 
+        self.act_propiedades = self._crear_accion("Propiedades del proyecto…", self.propiedades_solicitadas.emit)
+        menu.addAction(self.act_propiedades)
+
         self.act_respaldos = self._crear_accion("Respaldos…", self.respaldos_solicitado.emit, None, "ph.shield-check", "green")
         menu.addAction(self.act_respaldos)
+
+        self.act_restaurar_respaldo = self._crear_accion("Restaurar desde respaldo…", self.restaurar_respaldo_solicitado.emit)
+        menu.addAction(self.act_restaurar_respaldo)
 
     def _poblar_menu_editar(self, menu: QMenu):
         self.act_deshacer = self._crear_accion("Deshacer", self.deshacer.emit, QKeySequence.StandardKey.Undo)
@@ -355,6 +365,22 @@ class TopBar(QFrame):
         self.act_limpiar = self._crear_accion("Limpiar formato de la selección", self.limpiar_formato_solicitado.emit)
         menu.addAction(self.act_limpiar)
 
+        self.act_mayusculas = self._crear_accion(
+            "Alternar mayúsculas/minúsculas", self.alternar_mayusculas_solicitado.emit, "Ctrl+Shift+K"
+        )
+        menu.addAction(self.act_mayusculas)
+
+        self.act_comillas = self._crear_accion(
+            "Comillas latinas (« »)", self.insertar_comillas_solicitado.emit, 'Ctrl+Shift+"'
+        )
+        menu.addAction(self.act_comillas)
+
+        submenu_inter = menu.addMenu("Interlineado")
+        for lbl_i, val_i, atajo_i in [("Simple (1.0)", "1.0", "Ctrl+1"), ("1.5 líneas", "1.5", "Ctrl+5"), ("Doble (2.0)", "2.0", "Ctrl+2")]:
+            submenu_inter.addAction(
+                self._crear_accion(lbl_i, lambda _=False, v=val_i: self.combo_interlineado.setCurrentText(v), atajo_i)
+            )
+
         self.act_config_pagina_fmt = self._crear_accion("Configuración de página…", self.configuracion_pagina_solicitada.emit)
         menu.addAction(self.act_config_pagina_fmt)
 
@@ -385,6 +411,13 @@ class TopBar(QFrame):
         act_nombres.setEnabled(False)
         act_nombres.setToolTip("Próximamente")
         menu.addAction(act_nombres)
+
+        # DECISIÓN: R2-42 — LanguageTool requiere Java y choca con el ejecutable sin dependencias;
+        # se deja deshabilitada la entrada "Revisión gramatical (Próximamente)".
+        act_gramatica = self._crear_accion("Revisión gramatical (Próximamente)", lambda: None, None, "ph.check-circle", "muted")
+        act_gramatica.setEnabled(False)
+        act_gramatica.setToolTip("Requiere Java / LanguageTool (Próximamente)")
+        menu.addAction(act_gramatica)
 
     def _poblar_menu_ayuda(self, menu: QMenu):
         self.act_atajos = self._crear_accion("Atajos de teclado…", self.atajos_solicitados.emit)

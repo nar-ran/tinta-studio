@@ -18,11 +18,11 @@ from src.core.literary_analysis import franja_horaria_actual
 from src.core.modelo import ProyectoService
 from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
-from src.core.backup_service import ejecutar_respaldo_automatico_si_corresponde
+from src.core.backup_service import ejecutar_respaldo_automatico_si_corresponde, restaurar_respaldo
 from src.core.texto import contar_palabras, formatear_encabezado_capitulo
 from src.database.connection import crear_nuevo_proyecto
-from src.database.repository import cargar_diario_bd, registrar_diario_bd
-from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog
+from src.database.repository import actualizar_metadatos_proyecto_bd, cargar_diario_bd, registrar_diario_bd
+from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog, ProjectPropertiesDialog
 from src.ui.dialogs.ocr_dialog import OCRDialog
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.widgets import (
@@ -146,7 +146,9 @@ class MainWindow(QMainWindow):
         self.vista_personajes.grafo_modificado.connect(self._marcar_sin_guardar)
         self.top_bar.guardar_solicitado.connect(self.guardar_proyecto)
         self.top_bar.guardar_como_solicitado.connect(self.guardar_proyecto_como)
+        self.top_bar.propiedades_solicitadas.connect(self._abrir_propiedades_proyecto)
         self.top_bar.respaldos_solicitado.connect(self._abrir_respaldos)
+        self.top_bar.restaurar_respaldo_solicitado.connect(self._restaurar_desde_respaldo)
         self.top_bar.exportar_manuscrito.connect(self._abrir_exportar)
         self.top_bar.configuracion_pagina_solicitada.connect(self._abrir_configuracion_pagina)
         self.top_bar.preferencias_solicitadas.connect(self._abrir_preferencias)
@@ -163,6 +165,7 @@ class MainWindow(QMainWindow):
         self.sidebar_izq.antes_de_duplicar.connect(self._sincronizar_contenido_editor)
         self.sidebar_der.notas_cambiadas.connect(self._on_notas_cambiadas)
         self.sidebar_der.buscar_repeticion.connect(self._ir_a_repeticion_en_editor)
+        self.sidebar_der.ir_a_parrafo.connect(lambda n: self._ir_a_repeticion_en_editor("", n))
         self.editor_canvas.editor_texto.selectionChanged.connect(self._on_seleccion_editor_cambiada)
         self.editor_canvas.busqueda_fuera_limite.connect(self._navegar_busqueda_todo_manuscrito)
         self.editor_canvas.busqueda_actualizada.connect(self._actualizar_etiqueta_busqueda_global)
@@ -194,6 +197,8 @@ class MainWindow(QMainWindow):
         self.top_bar.insertar_salto_pagina.connect(self.editor_canvas.insertar_salto_pagina)
         self.top_bar.insertar_imagen.connect(self.editor_canvas.insertar_imagen_dialogo)
         self.top_bar.limpiar_formato_solicitado.connect(self.editor_canvas.limpiar_formato_seleccion)
+        self.top_bar.alternar_mayusculas_solicitado.connect(self.editor_canvas.alternar_mayusculas_seleccion)
+        self.top_bar.insertar_comillas_solicitado.connect(self.editor_canvas.insertar_comillas_latinas)
         self.top_bar.buscar.connect(lambda: self.editor_canvas.abrir_busqueda(False))
         self.top_bar.reemplazar.connect(lambda: self.editor_canvas.abrir_busqueda(True))
 
@@ -350,10 +355,20 @@ class MainWindow(QMainWindow):
 
     def _abrir_ocr(self):
         dlg = OCRDialog(parent=self)
-        dlg.texto_listo.connect(self._insertar_texto_ocr)
+        dlg.texto_listo.connect(lambda txt, dest, d=dlg: self._insertar_texto_ocr(txt, dest, d.ruta_imagen))
         dlg.exec()
 
-    def _insertar_texto_ocr(self, texto: str, destino: str):
+    def _insertar_texto_ocr(self, texto: str, destino: str, ruta_imagen_ocr: str | None = None):
+        if ruta_imagen_ocr and Path(ruta_imagen_ocr).exists():
+            try:
+                datos_img = Path(ruta_imagen_ocr).read_bytes()
+                rec_id = uuid.uuid4().hex
+                nom_img = f"ocr_{Path(ruta_imagen_ocr).name}"
+                self._recursos_proyecto = [r for r in self._recursos_proyecto if r.get("nombre") != nom_img]
+                self._recursos_proyecto.append({"id": rec_id, "nombre": nom_img, "mime": "image/png", "datos": datos_img})
+                self.editor_canvas.registrar_recursos([{"id": rec_id, "nombre": nom_img, "mime": "image/png", "datos": datos_img}])
+            except OSError:
+                logger.warning("No se pudo adjuntar la imagen OCR %s al respaldo.", ruta_imagen_ocr)
         if destino == "capitulo_nuevo":
             self.sidebar_izq.agregar_nuevo_capitulo()
             self.editor_canvas.editor_texto.insertPlainText(texto)
@@ -383,11 +398,13 @@ class MainWindow(QMainWindow):
             cur = editor.textCursor()
             cur.setPosition(bloque.position())
             editor.setTextCursor(cur)
-            found = doc.find(palabra, bloque.position())
-            if not found.isNull():
-                editor.setTextCursor(found)
+            if palabra:
+                found = doc.find(palabra, bloque.position())
+                if not found.isNull():
+                    editor.setTextCursor(found)
         editor.setFocus()
-        self._buscar_palabra_en_editor(palabra)
+        if palabra:
+            self._buscar_palabra_en_editor(palabra)
 
     def _buscar_palabra_en_editor(self, palabra: str):
         self.editor_canvas.search_overlay.input_buscar.setText(palabra)
@@ -743,6 +760,44 @@ class MainWindow(QMainWindow):
             pag_cursor=self.editor_canvas.pagina_cursor(),
         )
 
+    def _abrir_propiedades_proyecto(self):
+        proy = self.servicio_proyecto.proyecto
+        datos_act = {
+            "titulo": proy.titulo if proy else (Path(self.ruta_proyecto).stem if self.ruta_proyecto else "Sin título"),
+            "autor": self.autor_proyecto,
+            "genero": proy.genero if proy else "Novela",
+            "meta": self.meta_proyecto,
+            "fuente": self._fuente_defecto,
+            "tamano_fuente": self._tamano_defecto,
+            "interlineado": self._interlineado_defecto,
+        }
+        dlg = ProjectPropertiesDialog(datos_act, parent=self)
+        if dlg.exec():
+            nuevos = dlg.obtener_datos()
+            self.autor_proyecto = nuevos["autor"]
+            self.meta_proyecto = nuevos["meta"]
+            self._fuente_defecto = nuevos["fuente"]
+            self._tamano_defecto = nuevos["tamano_fuente"]
+            self._interlineado_defecto = nuevos["interlineado"]
+            if proy is not None:
+                proy.titulo = nuevos["titulo"]
+                proy.autor = nuevos["autor"]
+                proy.genero = nuevos["genero"]
+                proy.meta_palabras = nuevos["meta"]
+            self.setWindowTitle(f"Tinta Studio — {nuevos['titulo']}")
+            self.sidebar_der.establecer_genero(nuevos["genero"])
+            self._aplicar_tipografia_proyecto(self._fuente_defecto, self._tamano_defecto, self._interlineado_defecto)
+            self._actualizar_estadisticas()
+            if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+                actualizar_metadatos_proyecto_bd(
+                    self.ruta_proyecto,
+                    nuevos["titulo"],
+                    nuevos["autor"],
+                    nuevos["genero"],
+                    nuevos["meta"],
+                )
+                self._guardar_en_bd(interactivo=True)
+
     def _abrir_respaldos(self):
         if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
             res = QMessageBox.question(
@@ -792,6 +847,27 @@ class MainWindow(QMainWindow):
             parent=self
         )
         dlg.exec()
+
+    def _restaurar_desde_respaldo(self):
+        ruta_zip, _ = QFileDialog.getOpenFileName(
+            self, "Seleccionar respaldo", self.carpeta_respaldos or "", "Respaldos (*.zip)"
+        )
+        if not ruta_zip:
+            return
+        ruta_dest, _ = QFileDialog.getSaveFileName(
+            self, "Guardar proyecto restaurado como…", f"{Path(ruta_zip).stem}_restaurado.tinta", "Proyectos Tinta (*.tinta)"
+        )
+        if not ruta_dest:
+            return
+        try:
+            restaurado = restaurar_respaldo(ruta_zip, ruta_dest)
+            QMessageBox.information(
+                self,
+                "Respaldo restaurado",
+                f"El proyecto se restauró correctamente en:\n{restaurado}",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Error al restaurar", f"No se pudo restaurar el respaldo:\n{exc}")
 
     def _abrir_configuracion_pagina(self):
         dlg = PageSetupDialog(
