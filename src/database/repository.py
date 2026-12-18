@@ -270,6 +270,7 @@ def _guardar_proyecto_en_conn(
             """,
             (clave, str(valor)),
         )
+    cursor.execute("DELETE FROM configuracion WHERE clave = 'pagina_margenes';")
     return limpiados
 
 

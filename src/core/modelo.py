@@ -1,10 +1,12 @@
 from dataclasses import dataclass, field, asdict
+import logging
 from pathlib import Path
 from typing import Dict, List, Optional
 from PySide6.QtCore import QObject, QEvent, Qt, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QPushButton, QToolButton, QComboBox
 
+from src.core.pagina import FORMATOS_BASE
 from src.database.repository import (
     cargar_grafo_bd,
     cargar_metadatos_proyecto_bd,
@@ -138,10 +140,67 @@ class ProyectoService(QObject):
         pjs, rels = cargar_grafo_bd(ruta_bd)
         recursos = cargar_recursos_bd(ruta_bd)
 
+        logger = logging.getLogger(__name__)
+        ids_cap = {d["id"] for d in docs}
+        primer_cap_id = docs[0]["id"] if docs else None
+        num_caps = max(1, len(docs))
+
+        for p in pjs:
+            pa = p.get("primera_aparicion")
+            rota = False
+            if isinstance(pa, str) and not pa.isdigit():
+                rota = pa not in ids_cap
+            else:
+                try:
+                    num = int(pa)
+                    rota = num < 1 or num > num_caps
+                except (TypeError, ValueError):
+                    rota = True
+            if rota and primer_cap_id:
+                logger.warning(
+                    "Referencia rota primera_aparicion=%r en personaje %s; reasignada al primer capítulo.",
+                    pa,
+                    p.get("nombre", p.get("id")),
+                )
+                p["primera_aparicion"] = primer_cap_id
+
+        for r in rels:
+            cid = r.get("capitulo_id") or ""
+            cap_num = r.get("capitulo", 1)
+            rota_cid = bool(cid) and cid not in ids_cap
+            try:
+                rota_num = int(cap_num) < 1 or int(cap_num) > num_caps
+            except (TypeError, ValueError):
+                rota_num = True
+            if (rota_cid or rota_num) and primer_cap_id:
+                logger.warning(
+                    "Referencia rota capitulo_id=%r / capitulo=%r en relación %s->%s; reasignada al primer capítulo.",
+                    cid,
+                    cap_num,
+                    r.get("origen"),
+                    r.get("destino"),
+                )
+                r["capitulo_id"] = primer_cap_id
+                r["capitulo"] = 1
+
+        tamano_pg = configs.get("pagina_tamano", "A4")
+        ancho_pg = int(configs.get("pagina_ancho_mm", 210))
+        alto_pg = int(configs.get("pagina_alto_mm", 297))
+        if tamano_pg in FORMATOS_BASE:
+            base_pg = FORMATOS_BASE[tamano_pg]
+            if (ancho_pg, alto_pg) != (base_pg["ancho_mm"], base_pg["alto_mm"]):
+                logger.warning(
+                    "Formato de página %r no coincide con %sx%s mm; se ajusta a 'Personalizado'.",
+                    tamano_pg,
+                    ancho_pg,
+                    alto_pg,
+                )
+                tamano_pg = "Personalizado"
+
         pagina = ConfiguracionPagina(
-            tamano=configs.get("pagina_tamano", "A4"),
-            ancho_mm=int(configs.get("pagina_ancho_mm", 210)),
-            alto_mm=int(configs.get("pagina_alto_mm", 297)),
+            tamano=tamano_pg,
+            ancho_mm=ancho_pg,
+            alto_mm=alto_pg,
             orientacion=configs.get("pagina_orientacion", "vertical"),
             margen_preset=configs.get("pagina_margen_preset", "Normal"),
             margen_sup_mm=int(configs.get("pagina_margen_sup_mm", 16)),
