@@ -290,6 +290,12 @@ def obtener_estilo_lanzador(nombre_tema: str = "pergamino") -> str:
         border-left: 1px solid {t['line']};
     }}
 
+    QComboBox::down-arrow {{
+        image: url("{RUTA_CHEVRON}");
+        width: 12px;
+        height: 12px;
+    }}
+
     QComboBox QAbstractItemView {{
         background-color: {t['panel']};
         border: 1px solid {t['line']};
@@ -689,25 +695,51 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         padding: 0px;
     }}
 
-    #lista_capitulos QScrollBar:vertical {{
+    QScrollBar:vertical {{
         background: transparent;
-        width: 6px;
+        width: 7px;
         margin: 0px;
     }}
 
-    #lista_capitulos QScrollBar::handle:vertical {{
+    QScrollBar::handle:vertical {{
         background: {t['line']};
         min-height: 20px;
         border-radius: 3px;
     }}
 
-    #lista_capitulos QScrollBar::handle:vertical:hover {{
+    QScrollBar::handle:vertical:hover {{
         background: {t['dim']};
     }}
 
-    #lista_capitulos QScrollBar::add-line:vertical,
-    #lista_capitulos QScrollBar::sub-line:vertical {{
+    QScrollBar::add-line:vertical,
+    QScrollBar::sub-line:vertical,
+    QScrollBar::add-page:vertical,
+    QScrollBar::sub-page:vertical {{
         height: 0px;
+        background: none;
+    }}
+
+    QScrollBar:horizontal {{
+        background: transparent;
+        height: 7px;
+        margin: 0px;
+    }}
+
+    QScrollBar::handle:horizontal {{
+        background: {t['line']};
+        min-width: 20px;
+        border-radius: 3px;
+    }}
+
+    QScrollBar::handle:horizontal:hover {{
+        background: {t['dim']};
+    }}
+
+    QScrollBar::add-line:horizontal,
+    QScrollBar::sub-line:horizontal,
+    QScrollBar::add-page:horizontal,
+    QScrollBar::sub-page:horizontal {{
+        width: 0px;
         background: none;
     }}
 
@@ -743,9 +775,28 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         color: {ink};
     }}
 
-    #sidebar_inspector {{
+    #sidebar_inspector,
+    #inspector_scroll,
+    #inspector_viewport,
+    #inspector_contenedor {{
         background-color: {t['panel']};
+    }}
+
+    #sidebar_inspector {{
         border-left: 1px solid {t['line']};
+    }}
+
+    #inspector_btn_repeticion {{
+        background: transparent;
+        border: none;
+        text-align: left;
+        padding: 2px 0px;
+        color: {t['text']};
+        font-size: 12px;
+    }}
+
+    #inspector_btn_repeticion:hover {{
+        color: {t['gold']};
     }}
 
     #inspector_subtitulo {{
@@ -793,6 +844,20 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
     #status_bar {{
         background-color: {t['panel']};
         border-top: 1px solid {t['line']};
+    }}
+
+    #status_bar_zoom_btn {{
+        background: transparent;
+        border: none;
+        color: {t['muted']};
+        font-size: 11px;
+        padding: 2px 5px;
+        border-radius: 3px;
+    }}
+
+    #status_bar_zoom_btn:hover {{
+        background-color: {t['hover']};
+        color: {t['text']};
     }}
 
     #status_bar_texto {{
@@ -854,6 +919,17 @@ def obtener_estilo_dialogos(nombre_tema: str = "pergamino") -> str:
         padding: 4px 8px;
         color: {t['head']};
     }}
+    QComboBox::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: top right;
+        width: 22px;
+        border-left: 1px solid {t['line']};
+    }}
+    QComboBox::down-arrow {{
+        image: url("{RUTA_CHEVRON}");
+        width: 10px;
+        height: 10px;
+    }}
     QPushButton {{
         background: transparent;
         border: 1px solid {t['line']};
@@ -872,6 +948,63 @@ def obtener_estilo_dialogos(nombre_tema: str = "pergamino") -> str:
     }}
     #btn_primario:hover {{
         background-color: {t['gold_hover']};
+    }}
+    #btn_primario:disabled {{
+        background-color: {t['line']};
+        color: {t['muted']};
+    }}
+    QListWidget, QTableWidget {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        color: {t['text']};
+        gridline-color: {t['line']};
+    }}
+    QHeaderView::section {{
+        background-color: {t['bg']};
+        color: {t['muted']};
+        border: none;
+        border-bottom: 1px solid {t['line']};
+        padding: 5px 8px;
+        font-weight: 600;
+    }}
+    QTabWidget::pane {{
+        border: 1px solid {t['line']};
+        border-radius: 6px;
+        background-color: {t['bg']};
+        padding: 8px;
+    }}
+    QTabBar::tab {{
+        background-color: {t['panel']};
+        color: {t['muted']};
+        border: 1px solid {t['line']};
+        border-bottom: none;
+        border-top-left-radius: 6px;
+        border-top-right-radius: 6px;
+        padding: 6px 12px;
+        margin-right: 3px;
+    }}
+    QTabBar::tab:selected {{
+        background-color: {t['bg']};
+        color: {t['gold']};
+        font-weight: 600;
+    }}
+    QSlider::groove:horizontal {{
+        height: 4px;
+        background: {t['line']};
+        border-radius: 2px;
+    }}
+    QSlider::sub-page:horizontal {{
+        background: {t['gold']};
+        border-radius: 2px;
+    }}
+    QSlider::handle:horizontal {{
+        background: {t['gold']};
+        border: 2px solid {t['panel']};
+        width: 14px;
+        height: 14px;
+        margin: -5px 0;
+        border-radius: 7px;
     }}
     #btn_peligro {{
         border-color: {t['red']};

@@ -1,5 +1,5 @@
 from PySide6.QtWidgets import (
-    QFrame, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton,
+    QFrame, QVBoxLayout, QHBoxLayout, QGridLayout, QLineEdit, QPushButton,
     QLabel, QCheckBox, QGraphicsDropShadowEffect
 )
 from PySide6.QtCore import Signal, Qt, QSize
@@ -151,26 +151,26 @@ class SearchOverlay(QFrame):
         self.panel_reemplazo.hide()
         layout.addWidget(self.panel_reemplazo)
 
-        fila_opciones = QHBoxLayout()
+        fila_opciones = QGridLayout()
         fila_opciones.setContentsMargins(28, 0, 0, 0)
-        fila_opciones.setSpacing(12)
+        fila_opciones.setHorizontalSpacing(14)
+        fila_opciones.setVerticalSpacing(4)
 
         self.chk_mayusculas = QCheckBox("Coincidir mayúsculas")
         self.chk_mayusculas.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.chk_mayusculas.toggled.connect(lambda _: self.buscar_cambiado.emit())
-        fila_opciones.addWidget(self.chk_mayusculas)
+        fila_opciones.addWidget(self.chk_mayusculas, 0, 0)
 
         self.chk_palabras_completas = QCheckBox("Solo palabras completas")
         self.chk_palabras_completas.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.chk_palabras_completas.toggled.connect(lambda _: self.buscar_cambiado.emit())
-        fila_opciones.addWidget(self.chk_palabras_completas)
+        fila_opciones.addWidget(self.chk_palabras_completas, 0, 1)
 
         self.chk_todo_manuscrito = QCheckBox("Todo el manuscrito")
         self.chk_todo_manuscrito.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.chk_todo_manuscrito.toggled.connect(lambda _: self.buscar_cambiado.emit())
-        fila_opciones.addWidget(self.chk_todo_manuscrito)
+        fila_opciones.addWidget(self.chk_todo_manuscrito, 1, 0, 1, 2)
 
-        fila_opciones.addStretch(1)
         layout.addLayout(fila_opciones)
 
         self.adjustSize()
@@ -181,6 +181,9 @@ class SearchOverlay(QFrame):
             self.anterior_solicitado.emit()
         else:
             self.siguiente_solicitado.emit()
+
+    def modo_reemplazo(self) -> bool:
+        return self._modo_reemplazo
 
     def alternar_reemplazo(self):
         self.set_modo_reemplazo(not self._modo_reemplazo)

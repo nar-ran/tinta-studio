@@ -1,4 +1,5 @@
 import re
+import unicodedata
 
 _CARACTERES_INVALIDOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _NOMBRES_RESERVADOS_WINDOWS = {
@@ -52,3 +53,42 @@ def a_romano(num: int) -> str:
             res += sim
             num -= val
     return res
+
+
+def _normalizar_comparacion(texto: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", (texto or "").strip())
+    return "".join(c for c in nfkd if not unicodedata.combining(c)).lower()
+
+
+def formatear_encabezado_capitulo(etiqueta: str, titulo: str) -> str:
+    """Formatea el encabezado de capítulo evitando repeticiones tipo 'PRÓLOGO: PROLOGO'."""
+    etiq = (etiqueta or "").strip()
+    tit = (titulo or "").strip()
+    if not tit:
+        if etiq.startswith("Cap. "):
+            return f"CAPÍTULO {etiq[5:].strip()}".upper()
+        return (etiq or "CAPÍTULO").upper()
+    if etiq and _normalizar_comparacion(tit) == _normalizar_comparacion(etiq):
+        return etiq.upper()
+    if etiq:
+        return f"{etiq}: {tit}".upper()
+    return tit.upper()
+
+
+def etiqueta_capitulo_en_lista(capitulos: list, idx: int) -> str:
+    """Devuelve la etiqueta canónica (Prólogo, Epílogo, Cap. I...) igual que la lista de capítulos."""
+    if not capitulos or idx < 0 or idx >= len(capitulos):
+        return f"Cap. {a_romano(max(1, idx + 1))}"
+    cap = capitulos[idx]
+    tipo = cap.get("tipo", "capitulo") if isinstance(cap, dict) else getattr(cap, "tipo", "capitulo")
+    if tipo == "prologo":
+        return "Prólogo"
+    if tipo == "epilogo":
+        return "Epílogo"
+    num_cap = 0
+    for i in range(idx + 1):
+        c = capitulos[i]
+        t = c.get("tipo", "capitulo") if isinstance(c, dict) else getattr(c, "tipo", "capitulo")
+        if t == "capitulo":
+            num_cap += 1
+    return f"Cap. {a_romano(max(1, num_cap))}"

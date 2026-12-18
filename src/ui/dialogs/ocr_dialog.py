@@ -73,6 +73,7 @@ class OCRDialog(QDialog):
         self.setMinimumSize(820, 520)
         self.setAcceptDrops(True)
         self.ruta_imagen: Optional[str] = None
+        self._imagen_original = None
 
         self._inicializar_ui()
         self.setStyleSheet(obtener_estilo_dialogos(ThemeManager.instancia().tema_actual()))
@@ -81,6 +82,13 @@ class OCRDialog(QDialog):
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(16, 16, 16, 16)
         raiz.setSpacing(12)
+
+        t = ThemeManager.instancia().paleta_actual()
+        lbl_cabecera = QLabel("DIGITALIZACIÓN DE CUADERNOS FÍSICOS (OCR LOCAL)")
+        lbl_cabecera.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; letter-spacing: 1px; color: {t['muted']};"
+        )
+        raiz.addWidget(lbl_cabecera)
 
         cuerpo = QHBoxLayout()
         cuerpo.setSpacing(16)
@@ -111,7 +119,12 @@ class OCRDialog(QDialog):
         self.slider_umbral = QSlider(Qt.Orientation.Horizontal)
         self.slider_umbral.setRange(0, 220)
         self.slider_umbral.setValue(140)
+        self.lbl_umbral_val = QLabel("140")
+        self.lbl_umbral_val.setMinimumWidth(28)
+        self.lbl_umbral_val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.slider_umbral.valueChanged.connect(self._on_umbral_cambiado)
         fila_umbral.addWidget(self.slider_umbral, 1)
+        fila_umbral.addWidget(self.lbl_umbral_val)
         col_izq.addLayout(fila_umbral)
 
         self.btn_reconocer = QPushButton("Reconocer texto")
@@ -181,13 +194,54 @@ class OCRDialog(QDialog):
         p = Path(ruta)
         if not p.exists():
             return
+        from PIL import Image
         self.ruta_imagen = str(p)
-        pix = QPixmap.fromImage(QImage(self.ruta_imagen))
+        try:
+            self._imagen_original = Image.open(self.ruta_imagen).convert("RGB")
+        except OSError:
+            self._imagen_original = None
+        self._actualizar_preview()
+        self.btn_reconocer.setEnabled(True)
+
+    def _on_umbral_cambiado(self, valor: int):
+        self.lbl_umbral_val.setText(str(valor))
+        self._actualizar_preview()
+
+    def _actualizar_preview(self):
+        if self._imagen_original is None:
+            if self.ruta_imagen:
+                pix = QPixmap.fromImage(QImage(self.ruta_imagen))
+                if not pix.isNull():
+                    self.lbl_preview.setPixmap(
+                        pix.scaled(
+                            self.lbl_preview.size(),
+                            Qt.AspectRatioMode.KeepAspectRatio,
+                            Qt.TransformationMode.SmoothTransformation,
+                        )
+                    )
+            return
+        from PIL import ImageOps
+        umbral = self.slider_umbral.value()
+        img = self._imagen_original
+        if umbral > 0:
+            gris = ImageOps.autocontrast(img.convert("L"))
+            img = gris.point(lambda p: 255 if p > umbral else 0).convert("RGB")
+        datos = img.tobytes("raw", "RGB")
+        qimg = QImage(datos, img.width, img.height, img.width * 3, QImage.Format.Format_RGB888).copy()
+        pix = QPixmap.fromImage(qimg)
         if not pix.isNull():
             self.lbl_preview.setPixmap(
-                pix.scaled(self.lbl_preview.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                pix.scaled(
+                    self.lbl_preview.size(),
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
             )
-        self.btn_reconocer.setEnabled(True)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.ruta_imagen:
+            self._actualizar_preview()
 
     def _procesar_ocr(self):
         if not self.ruta_imagen:

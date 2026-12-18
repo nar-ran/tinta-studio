@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (
     QComboBox, QFontComboBox, QMenu, QMenuBar, QButtonGroup, QToolButton
 )
 from PySide6.QtCore import Signal, Qt, QSize, QSignalBlocker
-from PySide6.QtGui import QCursor, QAction, QFont
+from PySide6.QtGui import QCursor, QAction, QFont, QKeySequence
 from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import obtener_paleta, ThemeManager
 
@@ -24,11 +24,17 @@ class TopBar(QFrame):
 
     deshacer = Signal()
     rehacer = Signal()
+    cortar = Signal()
+    copiar = Signal()
+    pegar = Signal()
+    pegar_sin_formato_solicitado = Signal()
+    seleccionar_todo = Signal()
     insertar_imagen = Signal()
     insertar_separador = Signal()
     insertar_raya = Signal()
     insertar_salto_pagina = Signal()
     buscar = Signal()
+    reemplazar = Signal()
 
     digitalizar_ocr = Signal()
     exportar_manuscrito = Signal()
@@ -40,6 +46,7 @@ class TopBar(QFrame):
     herramientas_literarias = Signal()
     generador_nombres = Signal()
     preferencias_solicitadas = Signal()
+    atajos_solicitados = Signal()
     acerca_de_solicitado = Signal()
     limpiar_formato_solicitado = Signal()
 
@@ -67,8 +74,46 @@ class TopBar(QFrame):
     def _al_cambiar_tema(self, paleta: dict) -> None:
         self.tema = paleta.get("id", self.tema)
         self.paleta = dict(paleta)
+        self._actualizar_iconos_tema()
         self.set_modo_zen(self.btn_zen.isChecked())
         self._cambiar_modo("manuscrito" if self.btn_modo_manuscrito.isChecked() else "personajes")
+
+    def _actualizar_iconos_tema(self) -> None:
+        if hasattr(self, "_lbl_lh"):
+            self._lbl_lh.setPixmap(obtener_icono("ph.arrows-down-up", color=self.paleta["muted"], tamano=16).pixmap(16, 16))
+        if hasattr(self, "btn_imagen"):
+            self.btn_imagen.setIcon(obtener_icono("ph.image", color=self.paleta["blue"], tamano=16))
+        for btn in (
+            getattr(self, "btn_toggle_izq", None),
+            getattr(self, "btn_salto", None),
+            getattr(self, "btn_buscar", None),
+            getattr(self, "btn_toggle_der", None),
+        ):
+            if btn is not None and hasattr(btn, "_icono_id"):
+                btn.setIcon(obtener_icono(btn._icono_id, color=self.paleta["muted"], tamano=16))
+        for btn in (getattr(self, "btn_undo", None), getattr(self, "btn_redo", None)):
+            if btn is not None and hasattr(btn, "_icono_id"):
+                col = self.paleta["muted"] if btn.isEnabled() else self.paleta["dim"]
+                btn.setIcon(obtener_icono(btn._icono_id, color=col, tamano=16))
+        for btn in (
+            getattr(self, "btn_bold", None),
+            getattr(self, "btn_italic", None),
+            getattr(self, "btn_underline", None),
+            getattr(self, "btn_strike", None),
+            getattr(self, "btn_align_left", None),
+            getattr(self, "btn_align_center", None),
+            getattr(self, "btn_align_right", None),
+            getattr(self, "btn_align_justify", None),
+        ):
+            if btn is not None and hasattr(btn, "_icono_id"):
+                btn._icon_normal = obtener_icono(btn._icono_id, color=self.paleta["text"], tamano=16)
+                btn._icon_checked = obtener_icono(btn._icono_id, color=self.paleta["gold"], tamano=16)
+                btn.setIcon(btn._icon_checked if btn.isChecked() else btn._icon_normal)
+        for act in self.findChildren(QAction):
+            icono_id = act.property("icono_id")
+            color_key = act.property("icono_color") or "text"
+            if icono_id:
+                act.setIcon(obtener_icono(icono_id, color=self.paleta[color_key], tamano=14))
 
     def _crear_fila_superior(self) -> QFrame:
         frame = QFrame()
@@ -164,156 +209,204 @@ class TopBar(QFrame):
         btn.setMenu(menu)
         return btn
 
-    def _poblar_menu_archivo(self, menu: QMenu):
-        act_guardar = QAction(obtener_icono("ph.floppy-disk", color=self.paleta["text"], tamano=14), "Guardar\tCtrl+S", self)
-        act_guardar.triggered.connect(self.guardar_solicitado.emit)
-        menu.addAction(act_guardar)
+    def _crear_accion(
+        self,
+        texto: str,
+        receptor,
+        atajo: str | QKeySequence.StandardKey | None = None,
+        icono: str | None = None,
+        color_key: str = "text",
+        checkable: bool = False,
+        checked: bool = False,
+    ) -> QAction:
+        if icono:
+            act = QAction(obtener_icono(icono, color=self.paleta[color_key], tamano=14), texto, self)
+            act.setProperty("icono_id", icono)
+            act.setProperty("icono_color", color_key)
+        else:
+            act = QAction(texto, self)
+        if atajo is not None:
+            act.setShortcut(QKeySequence(atajo))
+            act.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        if checkable:
+            act.setCheckable(True)
+            act.setChecked(checked)
+        act.triggered.connect(receptor)
+        return act
 
-        act_guardar_como = QAction(obtener_icono("ph.file-arrow-down", color=self.paleta["text"], tamano=14), "Guardar como…\tCtrl+Shift+S", self)
-        act_guardar_como.triggered.connect(self.guardar_como_solicitado.emit)
-        menu.addAction(act_guardar_como)
+    def _poblar_menu_archivo(self, menu: QMenu):
+        self.act_guardar = self._crear_accion("Guardar", self.guardar_solicitado.emit, QKeySequence.StandardKey.Save, "ph.floppy-disk")
+        menu.addAction(self.act_guardar)
+
+        self.act_guardar_como = self._crear_accion("Guardar como…", self.guardar_como_solicitado.emit, "Ctrl+Shift+S", "ph.file-arrow-down")
+        menu.addAction(self.act_guardar_como)
 
         menu.addSeparator()
 
-        act_respaldos = QAction(obtener_icono("ph.shield-check", color=self.paleta["green"], tamano=14), "Respaldos…", self)
-        act_respaldos.triggered.connect(self.respaldos_solicitado.emit)
-        menu.addAction(act_respaldos)
+        self.act_respaldos = self._crear_accion("Respaldos…", self.respaldos_solicitado.emit, None, "ph.shield-check", "green")
+        menu.addAction(self.act_respaldos)
 
     def _poblar_menu_editar(self, menu: QMenu):
-        act_deshacer = QAction("Deshacer\tCtrl+Z", self)
-        act_deshacer.triggered.connect(self.deshacer.emit)
-        menu.addAction(act_deshacer)
+        self.act_deshacer = self._crear_accion("Deshacer", self.deshacer.emit, QKeySequence.StandardKey.Undo)
+        self.act_deshacer.setEnabled(False)
+        menu.addAction(self.act_deshacer)
 
-        act_rehacer = QAction("Rehacer\tCtrl+Y", self)
-        act_rehacer.triggered.connect(self.rehacer.emit)
-        menu.addAction(act_rehacer)
+        self.act_rehacer = self._crear_accion("Rehacer", self.rehacer.emit, QKeySequence.StandardKey.Redo)
+        self.act_rehacer.setEnabled(False)
+        menu.addAction(self.act_rehacer)
 
         menu.addSeparator()
 
-        act_buscar = QAction("Buscar y reemplazar…\tCtrl+F", self)
-        act_buscar.triggered.connect(self.buscar.emit)
-        menu.addAction(act_buscar)
+        self.act_cortar = self._crear_accion("Cortar", self.cortar.emit, QKeySequence.StandardKey.Cut)
+        menu.addAction(self.act_cortar)
+
+        self.act_copiar = self._crear_accion("Copiar", self.copiar.emit, QKeySequence.StandardKey.Copy)
+        menu.addAction(self.act_copiar)
+
+        self.act_pegar = self._crear_accion("Pegar", self.pegar.emit, QKeySequence.StandardKey.Paste)
+        menu.addAction(self.act_pegar)
+
+        self.act_pegar_sin_formato = self._crear_accion(
+            "Pegar sin formato", self.pegar_sin_formato_solicitado.emit, "Ctrl+Shift+V"
+        )
+        menu.addAction(self.act_pegar_sin_formato)
+
+        self.act_seleccionar_todo = self._crear_accion("Seleccionar todo", self.seleccionar_todo.emit, QKeySequence.StandardKey.SelectAll)
+        menu.addAction(self.act_seleccionar_todo)
+
+        menu.addSeparator()
+
+        self.act_buscar = self._crear_accion("Buscar…", self.buscar.emit, QKeySequence.StandardKey.Find)
+        menu.addAction(self.act_buscar)
+
+        self.act_reemplazar = self._crear_accion("Reemplazar…", self.reemplazar.emit, "Ctrl+H")
+        menu.addAction(self.act_reemplazar)
 
     def _poblar_menu_ver(self, menu: QMenu):
-        act_izq = QAction("Panel de capítulos", self)
-        act_izq.triggered.connect(self.toggle_sidebar_izq.emit)
-        menu.addAction(act_izq)
+        self.act_panel_izq = self._crear_accion("Panel de capítulos", self.toggle_sidebar_izq.emit, checkable=True, checked=True)
+        menu.addAction(self.act_panel_izq)
 
-        act_der = QAction("Panel de métricas", self)
-        act_der.triggered.connect(self.toggle_sidebar_der.emit)
-        menu.addAction(act_der)
+        self.act_panel_der = self._crear_accion("Panel de métricas", self.toggle_sidebar_der.emit, checkable=True, checked=True)
+        menu.addAction(self.act_panel_der)
 
         menu.addSeparator()
 
-        act_man = QAction("Modo Manuscrito", self)
-        act_man.triggered.connect(lambda: self._cambiar_modo("manuscrito"))
-        menu.addAction(act_man)
+        self.act_manuscrito = self._crear_accion("Modo Manuscrito", lambda: self._cambiar_modo("manuscrito"))
+        menu.addAction(self.act_manuscrito)
 
-        act_per = QAction("Modo Personajes", self)
-        act_per.triggered.connect(lambda: self._cambiar_modo("personajes"))
-        menu.addAction(act_per)
+        self.act_personajes = self._crear_accion("Modo Personajes", lambda: self._cambiar_modo("personajes"))
+        menu.addAction(self.act_personajes)
 
         menu.addSeparator()
 
-        act_zen = QAction("Modo Zen\tF11", self)
-        act_zen.triggered.connect(self.toggle_zen.emit)
-        menu.addAction(act_zen)
+        self.act_zen = self._crear_accion("Modo Zen", self.toggle_zen.emit, "F11", checkable=True, checked=False)
+        menu.addAction(self.act_zen)
 
     def _poblar_menu_insertar(self, menu: QMenu):
-        act_img = QAction("Imagen…\tCtrl+Shift+I", self)
-        act_img.triggered.connect(self.insertar_imagen.emit)
-        menu.addAction(act_img)
+        self.act_img = self._crear_accion("Imagen…", self.insertar_imagen.emit, "Ctrl+Shift+I")
+        menu.addAction(self.act_img)
 
-        act_sep = QAction("Separador de escena (* * *)\tCtrl+Shift+8", self)
-        act_sep.triggered.connect(self.insertar_separador.emit)
-        menu.addAction(act_sep)
+        self.act_sep = self._crear_accion("Separador de escena (* * *)", self.insertar_separador.emit, "Ctrl+Shift+8")
+        menu.addAction(self.act_sep)
 
-        act_raya = QAction("Raya de diálogo (—)\tAlt+-", self)
-        act_raya.triggered.connect(self.insertar_raya.emit)
-        menu.addAction(act_raya)
+        self.act_raya = self._crear_accion("Raya de diálogo (—)", self.insertar_raya.emit, "Alt+-")
+        menu.addAction(self.act_raya)
 
-        act_salto = QAction("Salto de página\tCtrl+Enter", self)
-        act_salto.triggered.connect(self.insertar_salto_pagina.emit)
-        menu.addAction(act_salto)
+        self.act_salto = self._crear_accion("Salto de página", self.insertar_salto_pagina.emit, "Ctrl+Return")
+        menu.addAction(self.act_salto)
 
     def _poblar_menu_formato(self, menu: QMenu):
-        act_b = QAction("Negrita\tCtrl+B", self)
-        act_b.triggered.connect(lambda: self.btn_bold.toggle())
-        menu.addAction(act_b)
+        self.act_b = self._crear_accion("Negrita", lambda: self.btn_bold.toggle(), "Ctrl+B")
+        menu.addAction(self.act_b)
 
-        act_i = QAction("Cursiva\tCtrl+I", self)
-        act_i.triggered.connect(lambda: self.btn_italic.toggle())
-        menu.addAction(act_i)
+        self.act_i = self._crear_accion("Cursiva", lambda: self.btn_italic.toggle(), "Ctrl+I")
+        menu.addAction(self.act_i)
 
-        act_u = QAction("Subrayado\tCtrl+U", self)
-        act_u.triggered.connect(lambda: self.btn_underline.toggle())
-        menu.addAction(act_u)
+        self.act_u = self._crear_accion("Subrayado", lambda: self.btn_underline.toggle(), "Ctrl+U")
+        menu.addAction(self.act_u)
 
-        act_s = QAction("Tachado", self)
-        act_s.triggered.connect(lambda: self.btn_strike.toggle())
-        menu.addAction(act_s)
+        self.act_s = self._crear_accion("Tachado", lambda: self.btn_strike.toggle())
+        menu.addAction(self.act_s)
 
         menu.addSeparator()
 
-        act_al_izq = QAction("Alinear a la izquierda\tCtrl+L", self)
-        act_al_izq.triggered.connect(lambda: self.btn_align_left.setChecked(True))
-        menu.addAction(act_al_izq)
+        self.act_al_izq = self._crear_accion("Alinear a la izquierda", lambda: self.btn_align_left.setChecked(True), "Ctrl+L")
+        menu.addAction(self.act_al_izq)
 
-        act_al_cen = QAction("Centrar\tCtrl+E", self)
-        act_al_cen.triggered.connect(lambda: self.btn_align_center.setChecked(True))
-        menu.addAction(act_al_cen)
+        self.act_al_cen = self._crear_accion("Centrar", lambda: self.btn_align_center.setChecked(True), "Ctrl+E")
+        menu.addAction(self.act_al_cen)
 
-        act_al_der = QAction("Alinear a la derecha\tCtrl+R", self)
-        act_al_der.triggered.connect(lambda: self.btn_align_right.setChecked(True))
-        menu.addAction(act_al_der)
+        self.act_al_der = self._crear_accion("Alinear a la derecha", lambda: self.btn_align_right.setChecked(True), "Ctrl+R")
+        menu.addAction(self.act_al_der)
 
-        act_al_jus = QAction("Justificar\tCtrl+J", self)
-        act_al_jus.triggered.connect(lambda: self.btn_align_justify.setChecked(True))
-        menu.addAction(act_al_jus)
+        self.act_al_jus = self._crear_accion("Justificar", lambda: self.btn_align_justify.setChecked(True), "Ctrl+J")
+        menu.addAction(self.act_al_jus)
 
         menu.addSeparator()
 
-        act_limpiar = QAction("Limpiar formato de la selección", self)
-        act_limpiar.triggered.connect(self.limpiar_formato_solicitado.emit)
-        menu.addAction(act_limpiar)
+        submenu_estilo = menu.addMenu("Estilo de párrafo")
+        for nombre_estilo in ("Párrafo normal", "Título de capítulo", "Subtítulo / escena", "Cita en bloque"):
+            submenu_estilo.addAction(
+                self._crear_accion(nombre_estilo, lambda _=False, est=nombre_estilo: self.estilo_parrafo_cambiado.emit(est))
+            )
+
+        menu.addSeparator()
+
+        self.act_limpiar = self._crear_accion("Limpiar formato de la selección", self.limpiar_formato_solicitado.emit)
+        menu.addAction(self.act_limpiar)
+
+        self.act_config_pagina_fmt = self._crear_accion("Configuración de página…", self.configuracion_pagina_solicitada.emit)
+        menu.addAction(self.act_config_pagina_fmt)
 
     def _poblar_menu_herramientas(self, menu: QMenu):
-        act_ocr = QAction(obtener_icono("mdi6.line-scan", color=self.paleta["text"], tamano=14), "Digitalizar cuaderno (OCR)…", self)
-        act_ocr.triggered.connect(self.digitalizar_ocr.emit)
-        menu.addAction(act_ocr)
+        self.act_ocr = self._crear_accion("Digitalizar cuaderno (OCR)…", self.digitalizar_ocr.emit, None, "mdi6.line-scan")
+        menu.addAction(self.act_ocr)
 
-        act_exportar = QAction(obtener_icono("ph.file-text", color=self.paleta["text"], tamano=14), "Exportar manuscrito…\tCtrl+Shift+E", self)
-        act_exportar.triggered.connect(self.exportar_manuscrito.emit)
-        menu.addAction(act_exportar)
+        self.act_exportar = self._crear_accion("Exportar manuscrito…", self.exportar_manuscrito.emit, "Ctrl+Shift+E", "ph.file-text")
+        menu.addAction(self.act_exportar)
 
         menu.addSeparator()
 
-        act_preferencias = QAction(obtener_icono("ph.sliders-horizontal", color=self.paleta["text"], tamano=14), "Preferencias…", self)
-        act_preferencias.triggered.connect(self.preferencias_solicitadas.emit)
-        menu.addAction(act_preferencias)
+        self.act_preferencias = self._crear_accion("Preferencias…", self.preferencias_solicitadas.emit, None, "ph.sliders-horizontal")
+        menu.addAction(self.act_preferencias)
 
-        act_temas = QAction(obtener_icono("ph.palette", color=self.paleta["text"], tamano=14), "Temas…", self)
-        act_temas.triggered.connect(self.abrir_temas.emit)
-        menu.addAction(act_temas)
+        self.act_temas = self._crear_accion("Temas…", self.abrir_temas.emit, None, "ph.palette")
+        menu.addAction(self.act_temas)
 
-        act_config_pagina = QAction(obtener_icono("ph.file-dotted", color=self.paleta["text"], tamano=14), "Configuración de página…", self)
-        act_config_pagina.triggered.connect(self.configuracion_pagina_solicitada.emit)
-        menu.addAction(act_config_pagina)
+        self.act_config_pagina = self._crear_accion("Configuración de página…", self.configuracion_pagina_solicitada.emit, None, "ph.file-dotted")
+        menu.addAction(self.act_config_pagina)
 
-        act_plugins = QAction(obtener_icono("ri.quill-pen-line", color=self.paleta["muted"], tamano=14), "Herramientas literarias…", self)
+        act_plugins = self._crear_accion("Herramientas literarias…", lambda: None, None, "ri.quill-pen-line", "muted")
         act_plugins.setEnabled(False)
         act_plugins.setToolTip("Próximamente")
         menu.addAction(act_plugins)
 
-        act_nombres = QAction(obtener_icono("mdi6.card-account-details-outline", color=self.paleta["muted"], tamano=14), "Generador de nombres", self)
+        act_nombres = self._crear_accion("Generador de nombres", lambda: None, None, "mdi6.card-account-details-outline", "muted")
         act_nombres.setEnabled(False)
         act_nombres.setToolTip("Próximamente")
         menu.addAction(act_nombres)
 
     def _poblar_menu_ayuda(self, menu: QMenu):
-        act_acerca = QAction("Acerca de Tinta Studio…", self)
-        act_acerca.triggered.connect(self.acerca_de_solicitado.emit)
-        menu.addAction(act_acerca)
+        self.act_atajos = self._crear_accion("Atajos de teclado…", self.atajos_solicitados.emit)
+        menu.addAction(self.act_atajos)
+
+        self.act_acerca = self._crear_accion("Acerca de Tinta Studio…", self.acerca_de_solicitado.emit)
+        menu.addAction(self.act_acerca)
+
+    def obtener_acciones_con_atajo(self) -> list[QAction]:
+        return [act for act in self.findChildren(QAction) if not act.shortcut().isEmpty()]
+
+    def actualizar_deshacer(self, disponible: bool) -> None:
+        self.btn_undo.setEnabled(disponible)
+        self.act_deshacer.setEnabled(disponible)
+        col = self.paleta["muted"] if disponible else self.paleta["dim"]
+        self.btn_undo.setIcon(obtener_icono("ph.arrow-counter-clockwise", color=col, tamano=16))
+
+    def actualizar_rehacer(self, disponible: bool) -> None:
+        self.btn_redo.setEnabled(disponible)
+        self.act_rehacer.setEnabled(disponible)
+        col = self.paleta["muted"] if disponible else self.paleta["dim"]
+        self.btn_redo.setIcon(obtener_icono("ph.arrow-clockwise", color=col, tamano=16))
 
     def _crear_fila_herramientas(self) -> QFrame:
         frame = QFrame()
@@ -332,11 +425,13 @@ class TopBar(QFrame):
 
         self._agregar_separador(layout)
 
-        self.btn_undo = self._crear_boton_icono("ph.arrow-counter-clockwise", "Deshacer (Ctrl+Z)", 30, 30)
+        self.btn_undo = self._crear_boton_icono("ph.arrow-counter-clockwise", "Deshacer (Ctrl+Z)", 30, 30, color=self.paleta["dim"])
+        self.btn_undo.setEnabled(False)
         self.btn_undo.clicked.connect(self.deshacer.emit)
         layout.addWidget(self.btn_undo)
 
         self.btn_redo = self._crear_boton_icono("ph.arrow-clockwise", "Rehacer (Ctrl+Y)", 30, 30, color=self.paleta["dim"])
+        self.btn_redo.setEnabled(False)
         self.btn_redo.clicked.connect(self.rehacer.emit)
         layout.addWidget(self.btn_redo)
 
@@ -395,6 +490,7 @@ class TopBar(QFrame):
         lbl_lh = QLabel()
         lbl_lh.setPixmap(obtener_icono("ph.arrows-down-up", color=self.paleta["muted"], tamano=16).pixmap(16, 16))
         lbl_lh.setToolTip("Interlineado")
+        self._lbl_lh = lbl_lh
         layout.addWidget(lbl_lh)
 
         self.combo_interlineado = QComboBox()
@@ -466,6 +562,7 @@ class TopBar(QFrame):
     def _crear_boton_icono(self, id_icono: str, tip: str, w: int = 30, h: int = 30, color: str = None) -> QPushButton:
         btn = QPushButton()
         btn.setObjectName("btn_icon_tool")
+        btn._icono_id = id_icono
         btn.setFixedSize(w, h)
         btn.setToolTip(tip)
         btn.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
@@ -478,6 +575,7 @@ class TopBar(QFrame):
     def _crear_boton_formato(self, id_icono: str, tip: str, clave_formato: str) -> QPushButton:
         btn = QPushButton()
         btn.setObjectName("btn_fmt")
+        btn._icono_id = id_icono
         btn.setFixedSize(30, 30)
         btn.setCheckable(True)
         btn.setToolTip(tip)
@@ -498,6 +596,7 @@ class TopBar(QFrame):
     def _crear_boton_alineacion(self, id_icono: str, tip: str, alineacion: str) -> QPushButton:
         btn = QPushButton()
         btn.setObjectName("btn_align")
+        btn._icono_id = id_icono
         btn.setFixedSize(30, 30)
         btn.setCheckable(True)
         btn.setToolTip(tip)

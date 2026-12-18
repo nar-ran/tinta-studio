@@ -30,11 +30,14 @@ class SidebarInspector(QFrame):
         raiz.setSpacing(0)
 
         scroll = QScrollArea()
+        scroll.setObjectName("inspector_scroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.viewport().setObjectName("inspector_viewport")
 
         contenedor = QWidget()
+        contenedor.setObjectName("inspector_contenedor")
         layout = QVBoxLayout(contenedor)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(14)
@@ -69,9 +72,9 @@ class SidebarInspector(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
-        lbl_seccion = QLabel("META · NOVELA")
-        lbl_seccion.setObjectName("inspector_subtitulo")
-        layout.addWidget(lbl_seccion)
+        self.lbl_meta_titulo = QLabel("META · NOVELA")
+        self.lbl_meta_titulo.setObjectName("inspector_subtitulo")
+        layout.addWidget(self.lbl_meta_titulo)
 
         self.lbl_conteo_meta = QLabel("0 / 60.000")
         self.lbl_conteo_meta.setObjectName("inspector_conteo_grande")
@@ -196,6 +199,10 @@ class SidebarInspector(QFrame):
         self.bloque_diario.setVisible(bool(vis.get("diario", True)))
         self.bloque_notas.setVisible(bool(vis.get("notas", True)))
 
+    def establecer_genero(self, genero: str):
+        texto = (genero or "Novela").strip().upper()
+        self.lbl_meta_titulo.setText(f"META · {texto}")
+
     def establecer_notas(self, texto: str):
         with QSignalBlocker(self.input_notas):
             self.input_notas.setPlainText(texto or "")
@@ -243,9 +250,9 @@ class SidebarInspector(QFrame):
             else:
                 for pal, cnt in reps:
                     btn = QPushButton(f"{pal} ({cnt})")
+                    btn.setObjectName("inspector_btn_repeticion")
                     btn.setFlat(True)
                     btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-                    btn.setStyleSheet("text-align: left; border: none; padding: 1px 0;")
                     btn.clicked.connect(lambda _=False, p=pal: self.buscar_palabra.emit(p))
                     self.layout_repeticiones.addWidget(btn)
 

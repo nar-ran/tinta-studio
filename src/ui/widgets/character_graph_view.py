@@ -15,12 +15,45 @@ from PySide6.QtGui import (
 
 from src.core.icon_manager import obtener_icono
 from src.core.narrative_graph import NarrativeGraph, ROLES_COLOR, TIPOS_RELACION
-from src.core.texto import a_romano
-from src.core.theme_manager import obtener_paleta, obtener_estilo_dialogos
+from src.core.texto import a_romano, etiqueta_capitulo_en_lista, _normalizar_comparacion
+from src.core.theme_manager import ThemeManager, obtener_paleta, obtener_estilo_dialogos
+
+
+def _poblar_combo_capitulos(
+    combo: QComboBox,
+    capitulos_info: Optional[List[dict]],
+    max_cap: int,
+    valor_actual: int = 1,
+) -> None:
+    caps = capitulos_info or []
+    total = max(len(caps), max_cap, 1)
+    for pos in range(1, total + 1):
+        idx = pos - 1
+        if idx < len(caps):
+            etiq = etiqueta_capitulo_en_lista(caps, idx)
+            tit = (caps[idx].get("titulo") or "").strip()
+            texto = (
+                f"{etiq}: {tit}"
+                if tit and _normalizar_comparacion(tit) != _normalizar_comparacion(etiq)
+                else etiq
+            )
+        else:
+            texto = f"Cap. {a_romano(pos)}"
+        combo.addItem(texto, pos)
+    idx_sel = combo.findData(max(1, int(valor_actual)))
+    if idx_sel >= 0:
+        combo.setCurrentIndex(idx_sel)
 
 
 class _PersonajeDialog(QDialog):
-    def __init__(self, personaje: Optional[dict] = None, max_cap: int = 8, tema: str = "pergamino", parent=None):
+    def __init__(
+        self,
+        personaje: Optional[dict] = None,
+        max_cap: int = 8,
+        tema: str = "pergamino",
+        parent=None,
+        capitulos_info: Optional[List[dict]] = None,
+    ):
         super().__init__(parent)
         self.personaje = personaje
         self.paleta = obtener_paleta(tema)
@@ -47,10 +80,10 @@ class _PersonajeDialog(QDialog):
             self.combo_rol.setCurrentText(personaje["rol"])
         form.addRow("Rol:", self.combo_rol)
 
-        self.spin_aparicion = QSpinBox()
-        self.spin_aparicion.setRange(1, max(12, max_cap))
-        self.spin_aparicion.setValue(int(personaje.get("primera_aparicion", 1)) if personaje else 1)
-        form.addRow("Primera aparición (Cap.):", self.spin_aparicion)
+        self.combo_aparicion = QComboBox()
+        val_ap = int(personaje.get("primera_aparicion", 1)) if personaje else 1
+        _poblar_combo_capitulos(self.combo_aparicion, capitulos_info, max(12, max_cap), val_ap)
+        form.addRow("Primera aparición:", self.combo_aparicion)
 
         self.input_arquetipo = QLineEdit(personaje.get("arquetipo", "") if personaje else "")
         self.input_arquetipo.setPlaceholderText("Ej. El Errante, La Mentora…")
@@ -110,7 +143,7 @@ class _PersonajeDialog(QDialog):
             "nombre": self.input_nombre.text().strip(),
             "rol": rol,
             "color": ROLES_COLOR.get(rol, "green"),
-            "primera_aparicion": self.spin_aparicion.value(),
+            "primera_aparicion": int(self.combo_aparicion.currentData() or 1),
             "arquetipo": self.input_arquetipo.text().strip(),
             "motivacion": self.input_motivacion.toPlainText().strip(),
             "miedo": self.input_miedo.toPlainText().strip(),
@@ -127,6 +160,7 @@ class _RelacionDialog(QDialog):
         relacion: Optional[dict] = None,
         tema: str = "pergamino",
         parent=None,
+        capitulos_info: Optional[List[dict]] = None,
     ):
         super().__init__(parent)
         self.paleta = obtener_paleta(tema)
@@ -171,11 +205,10 @@ class _RelacionDialog(QDialog):
         form.addRow("Tipo de vínculo:", self.combo_tipo)
 
         limite_cap = max(1, max_cap)
-        self.spin_capitulo = QSpinBox()
-        self.spin_capitulo.setRange(1, limite_cap)
-        val_cap = int(relacion.get("capitulo", capitulo_actual)) if relacion else capitulo_actual
-        self.spin_capitulo.setValue(max(1, min(limite_cap, val_cap)))
-        form.addRow("Surge en capítulo:", self.spin_capitulo)
+        self.combo_capitulo = QComboBox()
+        val_cap = int(relacion.get("capitulo", capitulo_actual)) if relacion else int(capitulo_actual)
+        _poblar_combo_capitulos(self.combo_capitulo, capitulos_info, limite_cap, val_cap)
+        form.addRow("Surge en capítulo:", self.combo_capitulo)
 
         self.spin_fuerza = QSpinBox()
         self.spin_fuerza.setRange(1, 5)
@@ -223,7 +256,7 @@ class _RelacionDialog(QDialog):
             "origen": self.combo_origen.currentData(),
             "destino": self.combo_destino.currentData(),
             "tipo": self.combo_tipo.currentText().strip(),
-            "capitulo": self.spin_capitulo.value(),
+            "capitulo": int(self.combo_capitulo.currentData() or 1),
             "fuerza": self.spin_fuerza.value(),
         }
 
@@ -506,6 +539,7 @@ class CharacterGraphView(QFrame):
         self.zoom_pct = 100
         self._items_nodos: Dict[str, NodoPersonajeItem] = {}
         self._items_aristas: List[AristaRelacionItem] = []
+        self._aros_leyenda: list[tuple[QLabel, str]] = []
 
         self.setObjectName("character_graph_view")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -513,6 +547,7 @@ class CharacterGraphView(QFrame):
         self._inicializar_ui()
         self._aplicar_estilo()
         self.refrescar_grafo()
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
     def _inicializar_ui(self):
         raiz = QVBoxLayout(self)
@@ -562,6 +597,7 @@ class CharacterGraphView(QFrame):
             aro.setStyleSheet(
                 f"background: transparent; border: 2px solid {self.paleta[color_key]}; border-radius: 5px;"
             )
+            self._aros_leyenda.append((aro, color_key))
             lbl = QLabel(texto_leg)
             lbl.setObjectName("graph_leyenda")
             b_layout.addWidget(aro)
@@ -832,7 +868,9 @@ class CharacterGraphView(QFrame):
             if indices[-1] != max_cap:
                 indices.append(max_cap)
         for pos, idx_r in enumerate(indices):
-            lbl_r = QLabel(a_romano(idx_r))
+            etiq_r = etiqueta_capitulo_en_lista(self.capitulos_info, idx_r - 1)
+            corto = "Pról." if etiq_r == "Prólogo" else ("Epíl." if etiq_r == "Epílogo" else etiq_r.replace("Cap. ", ""))
+            lbl_r = QLabel(corto)
             lbl_r.setObjectName("graph_tl_romano")
             lbl_r.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.fila_romanos.addWidget(lbl_r)
@@ -880,12 +918,15 @@ class CharacterGraphView(QFrame):
 
     def _actualizar_etiqueta_capitulo(self):
         cap_idx = self.capitulo_activo - 1
-        romano = a_romano(self.capitulo_activo)
+        etiq = etiqueta_capitulo_en_lista(self.capitulos_info, cap_idx)
         if 0 <= cap_idx < len(self.capitulos_info):
-            tit = self.capitulos_info[cap_idx].get("titulo", "")
-            self.lbl_cap_activo.setText(f"Cap. {romano}: {tit}")
+            tit = (self.capitulos_info[cap_idx].get("titulo") or "").strip()
+            if tit and _normalizar_comparacion(tit) != _normalizar_comparacion(etiq):
+                self.lbl_cap_activo.setText(f"{etiq}: {tit}")
+            else:
+                self.lbl_cap_activo.setText(etiq)
         else:
-            self.lbl_cap_activo.setText(f"Cap. {romano}")
+            self.lbl_cap_activo.setText(etiq)
 
     def _mover_capitulo(self, delta: int):
         nuevo = max(1, min(self.slider_capitulo.maximum(), self.capitulo_activo + delta))
@@ -1006,9 +1047,9 @@ class CharacterGraphView(QFrame):
         self.grafo_modificado.emit()
 
     def _actualizar_ficha(self):
-        romano = a_romano(self.capitulo_activo)
-        self.lbl_estado_titulo.setText(f"Estado vital en Cap. {romano}")
-        self.lbl_rels_titulo.setText(f"Relaciones hasta Cap. {romano}")
+        etiq_cap = etiqueta_capitulo_en_lista(self.capitulos_info, self.capitulo_activo - 1)
+        self.lbl_estado_titulo.setText(f"Estado vital en {etiq_cap}")
+        self.lbl_rels_titulo.setText(f"Relaciones hasta {etiq_cap}")
 
         while self.layout_relaciones.count():
             child = self.layout_relaciones.takeAt(0)
@@ -1045,13 +1086,14 @@ class CharacterGraphView(QFrame):
                 btn.setChecked(est == estado_vital)
 
             if estado_vital != "Vivo" and cap_cambio:
-                self.lbl_vital_nota.setText(f"{estado_vital} desde Cap. {a_romano(cap_cambio)}")
+                etiq_cambio = etiqueta_capitulo_en_lista(self.capitulos_info, cap_cambio - 1)
+                self.lbl_vital_nota.setText(f"{estado_vital} desde {etiq_cambio}")
                 self.lbl_vital_nota.show()
             else:
                 self.lbl_vital_nota.hide()
 
         cap_ap = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1))
-        self.lbl_ficha_aparicion.setText(f"Capítulo {a_romano(cap_ap)}")
+        self.lbl_ficha_aparicion.setText(etiqueta_capitulo_en_lista(self.capitulos_info, cap_ap - 1))
         self.lbl_ficha_arquetipo.setText(pj.get("arquetipo") or "—")
         self.lbl_ficha_motivacion.setText(pj.get("motivacion") or "—")
         self.lbl_ficha_miedo.setText(pj.get("miedo") or "—")
@@ -1119,7 +1161,12 @@ class CharacterGraphView(QFrame):
         self.grafo_modificado.emit()
 
     def _agregar_personaje_dialogo(self):
-        dlg = _PersonajeDialog(max_cap=self.slider_capitulo.maximum(), tema=self.tema, parent=self)
+        dlg = _PersonajeDialog(
+            max_cap=self.slider_capitulo.maximum(),
+            tema=self.tema,
+            parent=self,
+            capitulos_info=self.capitulos_info,
+        )
         if dlg.exec():
             datos = dlg.obtener_datos()
             pos_ap = int(datos["primera_aparicion"])
@@ -1142,7 +1189,13 @@ class CharacterGraphView(QFrame):
             return
         pj_dlg = dict(pj)
         pj_dlg["primera_aparicion"] = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1))
-        dlg = _PersonajeDialog(personaje=pj_dlg, max_cap=self.slider_capitulo.maximum(), tema=self.tema, parent=self)
+        dlg = _PersonajeDialog(
+            personaje=pj_dlg,
+            max_cap=self.slider_capitulo.maximum(),
+            tema=self.tema,
+            parent=self,
+            capitulos_info=self.capitulos_info,
+        )
         if dlg.exec():
             if dlg.eliminar_solicitado:
                 resp = QMessageBox.question(
@@ -1175,6 +1228,7 @@ class CharacterGraphView(QFrame):
             max_cap=self.slider_capitulo.maximum(),
             tema=self.tema,
             parent=self,
+            capitulos_info=self.capitulos_info,
         )
         if dlg.exec():
             d = dlg.obtener_datos()
@@ -1194,6 +1248,7 @@ class CharacterGraphView(QFrame):
             relacion=relacion,
             tema=self.tema,
             parent=self,
+            capitulos_info=self.capitulos_info,
         )
         if dlg.exec():
             rel_id = relacion.get("id")
@@ -1206,6 +1261,24 @@ class CharacterGraphView(QFrame):
                 self.grafo.agregar_relacion(**d)
             self.refrescar_grafo()
             self.grafo_modificado.emit()
+
+    def _al_cambiar_tema(self, paleta: dict):
+        self.tema = paleta.get("id", self.tema)
+        self.paleta = dict(paleta)
+        self.view.paleta = dict(paleta)
+        self.scene.setBackgroundBrush(QBrush(QColor(self.paleta["bg"])))
+        self.btn_nuevo_pj.setIcon(obtener_icono("ph.user-plus", color=self.paleta["blue"], tamano=14))
+        self.btn_nueva_rel.setIcon(obtener_icono("ph.arrow-right", color=self.paleta["blue"], tamano=14))
+        self.btn_cap_prev.setIcon(obtener_icono("ph.caret-left", color=self.paleta["text"], tamano=13))
+        self.btn_cap_next.setIcon(obtener_icono("ph.caret-right", color=self.paleta["text"], tamano=13))
+        self.btn_editar_ficha.setIcon(obtener_icono("ph.pencil-simple", color=self.paleta["gold"], tamano=14))
+        for aro, color_key in self._aros_leyenda:
+            aro.setStyleSheet(
+                f"background: transparent; border: 2px solid {self.paleta[color_key]}; border-radius: 5px;"
+            )
+        self._aplicar_estilo()
+        self.refrescar_grafo()
+        self.view.viewport().update()
 
     def _aplicar_estilo(self):
         t = self.paleta

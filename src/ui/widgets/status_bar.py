@@ -2,16 +2,20 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton
 from PySide6.QtCore import Qt, Signal, QSize
 from PySide6.QtGui import QCursor
 from src.core.icon_manager import obtener_icono
-from src.core.theme_manager import obtener_paleta
+from src.core.theme_manager import ThemeManager, obtener_paleta
 
 
 class StatusBar(QFrame):
     sprint_clickeado = Signal()
+    zoom_menos = Signal()
+    zoom_mas = Signal()
+    zoom_ajustar = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
         self.tema = tema
         self.paleta = obtener_paleta(tema)
+        self._ultimo_guardado = (True, None, None)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("status_bar")
         self.setFixedHeight(28)
@@ -67,6 +71,41 @@ class StatusBar(QFrame):
         self.btn_sprint.hide()
         layout.addWidget(self.btn_sprint)
 
+        self.btn_zoom_menos = QToolButton()
+        self.btn_zoom_menos.setObjectName("status_bar_zoom_btn")
+        self.btn_zoom_menos.setText("–")
+        self.btn_zoom_menos.setToolTip("Alejar (Ctrl+Rueda)")
+        self.btn_zoom_menos.setAutoRaise(True)
+        self.btn_zoom_menos.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_zoom_menos.clicked.connect(self.zoom_menos.emit)
+        layout.addWidget(self.btn_zoom_menos)
+
+        self.lbl_zoom = QLabel("100 %")
+        self.lbl_zoom.setObjectName("status_bar_texto")
+        self.lbl_zoom.setMinimumWidth(42)
+        self.lbl_zoom.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.lbl_zoom)
+
+        self.btn_zoom_mas = QToolButton()
+        self.btn_zoom_mas.setObjectName("status_bar_zoom_btn")
+        self.btn_zoom_mas.setText("+")
+        self.btn_zoom_mas.setToolTip("Acercar (Ctrl+Rueda)")
+        self.btn_zoom_mas.setAutoRaise(True)
+        self.btn_zoom_mas.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_zoom_mas.clicked.connect(self.zoom_mas.emit)
+        layout.addWidget(self.btn_zoom_mas)
+
+        self.btn_zoom_ajustar = QToolButton()
+        self.btn_zoom_ajustar.setObjectName("status_bar_zoom_btn")
+        self.btn_zoom_ajustar.setText("Ajustar")
+        self.btn_zoom_ajustar.setToolTip("Ajustar papel al ancho disponible")
+        self.btn_zoom_ajustar.setAutoRaise(True)
+        self.btn_zoom_ajustar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_zoom_ajustar.clicked.connect(self.zoom_ajustar.emit)
+        layout.addWidget(self.btn_zoom_ajustar)
+
+        layout.addWidget(self._crear_separador())
+
         self.frame_guardado = QFrame()
         self.frame_guardado.setObjectName("status_bar_guardado")
         layout_guardado = QHBoxLayout(self.frame_guardado)
@@ -80,6 +119,14 @@ class StatusBar(QFrame):
         layout_guardado.addWidget(self.icon_guardado)
         layout_guardado.addWidget(self.lbl_guardado_texto)
         layout.addWidget(self.frame_guardado)
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def _al_cambiar_tema(self, paleta: dict):
+        self.tema = paleta.get("id", self.tema)
+        self.paleta = dict(paleta)
+        self.btn_sprint.setIcon(obtener_icono("ph.timer", color=self.paleta["gold"], tamano=13))
+        guardado, hora, error = self._ultimo_guardado
+        self.actualizar_estado_guardado(guardado, hora=hora, error=error)
 
     def _crear_separador(self) -> QLabel:
         lbl = QLabel("|")
@@ -97,8 +144,11 @@ class StatusBar(QFrame):
         self.lbl_capitulo.setText(f"{self.capitulo_nombre} · {str_cap} palabras")
         self.lbl_total.setText(f"Total: {str_tot} palabras")
 
-    def actualizar_paginacion(self, pag_actual: int, total_paginas: int, formato: str = None):
-        texto = f"Pág. {pag_actual} de {total_paginas}"
+    def actualizar_paginacion(self, pag_actual: int, total_paginas: int, formato: str = None, pag_cursor: int = None):
+        if pag_cursor is not None and pag_cursor != pag_actual:
+            texto = f"Pág. {pag_actual} (cursor {pag_cursor}) de {total_paginas}"
+        else:
+            texto = f"Pág. {pag_actual} de {total_paginas}"
         if formato:
             texto += f" ({formato})"
         self.lbl_paginas.setText(texto)
@@ -119,7 +169,11 @@ class StatusBar(QFrame):
         self.btn_sprint.setText(f"Sprint {tiempo_str} · {palabras}/{meta}")
         self.btn_sprint.show()
 
+    def actualizar_zoom(self, zoom_pct: int):
+        self.lbl_zoom.setText(f"{zoom_pct} %")
+
     def actualizar_estado_guardado(self, guardado: bool, hora: str = None, error: str = None):
+        self._ultimo_guardado = (guardado, hora, error)
         if error:
             self.icon_guardado.setPixmap(obtener_icono("ph.warning-circle", color=self.paleta["red"], tamano=13).pixmap(13, 13))
             self.lbl_guardado_texto.setStyleSheet(f"color: {self.paleta['red']};")

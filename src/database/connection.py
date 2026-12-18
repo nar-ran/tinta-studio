@@ -29,7 +29,7 @@ def crear_nuevo_proyecto(ruta_archivo: Path, titulo_novela: str, autor: str = 'A
         cursor.execute(
             """
             INSERT INTO documento(id, tipo, titulo, contenido, orden)
-            VALUES(?, 'capitulo', 'Capítulo 1', '<p>Érase una vez...</p>', 1);
+            VALUES(?, 'capitulo', 'Capítulo 1', '', 1);
             """,
             (id_primer_capitulo,),
         )

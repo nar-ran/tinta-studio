@@ -15,5 +15,5 @@ def test_smoke_launcher_y_main_window(qtbot, tmp_path):
     ventana = MainWindow(ruta_proyecto=str(ruta_tinta))
     qtbot.addWidget(ventana)
     assert "Obra de Prueba" in ventana.windowTitle()
-    assert ventana.editor_canvas.editor_texto.toPlainText() == "Érase una vez..."
+    assert ventana.editor_canvas.editor_texto.toPlainText() == ""
     ventana.close()

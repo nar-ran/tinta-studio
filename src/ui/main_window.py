@@ -8,17 +8,17 @@ import tempfile
 import uuid
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QFileDialog, QMessageBox, QStackedWidget,
-    QApplication, QSplitter
+    QSplitter
 )
 from PySide6.QtCore import Qt, QTimer, QSettings
 from PySide6.QtGui import QTextDocument, QKeySequence, QAction
 
 from src.core.icon_manager import obtener_icono_app
 from src.core.literary_analysis import franja_horaria_actual
-from src.core.modelo import CursorManoFilter, ProyectoService
+from src.core.modelo import ProyectoService
 from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager
 from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
-from src.core.texto import contar_palabras
+from src.core.texto import contar_palabras, formatear_encabezado_capitulo
 from src.database.connection import crear_nuevo_proyecto
 from src.database.repository import cargar_diario_bd
 from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog
@@ -71,11 +71,6 @@ class MainWindow(QMainWindow):
         self._inicializar_ui()
         self._conectar_senales()
         self._aplicar_tema()
-
-        self._filtro_cursor = CursorManoFilter(self)
-        app = QApplication.instance()
-        if app is not None:
-            app.installEventFilter(self._filtro_cursor)
 
     def _configurar_titulo(self):
         if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
@@ -155,6 +150,7 @@ class MainWindow(QMainWindow):
         self.top_bar.configuracion_pagina_solicitada.connect(self._abrir_configuracion_pagina)
         self.top_bar.preferencias_solicitadas.connect(self._abrir_preferencias)
         self.top_bar.abrir_temas.connect(self._abrir_preferencias)
+        self.top_bar.atajos_solicitados.connect(lambda: self._abrir_preferencias(tab_inicial=3))
         self.top_bar.digitalizar_ocr.connect(self._abrir_ocr)
         self.top_bar.acerca_de_solicitado.connect(self._mostrar_acerca_de)
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
@@ -169,9 +165,23 @@ class MainWindow(QMainWindow):
         self.editor_canvas.editor_texto.selectionChanged.connect(self._on_seleccion_editor_cambiada)
         self.editor_canvas.busqueda_fuera_limite.connect(self._navegar_busqueda_todo_manuscrito)
         self.editor_canvas.busqueda_actualizada.connect(self._actualizar_etiqueta_busqueda_global)
+        self.editor_canvas.zoom_cambiado.connect(self.barra_estado.actualizar_zoom)
+        self.barra_estado.zoom_menos.connect(
+            lambda: self.editor_canvas.establecer_zoom(self.editor_canvas.zoom_porcentaje() - 10)
+        )
+        self.barra_estado.zoom_mas.connect(
+            lambda: self.editor_canvas.establecer_zoom(self.editor_canvas.zoom_porcentaje() + 10)
+        )
+        self.barra_estado.zoom_ajustar.connect(self.editor_canvas.ajustar_al_ancho)
+        self.barra_estado.actualizar_zoom(self.editor_canvas.zoom_porcentaje())
 
         self.top_bar.deshacer.connect(self.editor_canvas.deshacer)
         self.top_bar.rehacer.connect(self.editor_canvas.rehacer)
+        self.top_bar.cortar.connect(self.editor_canvas.editor_texto.cut)
+        self.top_bar.copiar.connect(self.editor_canvas.editor_texto.copy)
+        self.top_bar.pegar.connect(self.editor_canvas.editor_texto.paste)
+        self.top_bar.pegar_sin_formato_solicitado.connect(self.editor_canvas.pegar_sin_formato)
+        self.top_bar.seleccionar_todo.connect(self.editor_canvas.editor_texto.selectAll)
         self.top_bar.formato_cambiado.connect(self.editor_canvas.aplicar_formato)
         self.top_bar.alineacion_cambiada.connect(self.editor_canvas.aplicar_alineacion)
         self.top_bar.fuente_cambiada.connect(self._on_fuente_cambiada)
@@ -184,7 +194,10 @@ class MainWindow(QMainWindow):
         self.top_bar.insertar_imagen.connect(self.editor_canvas.insertar_imagen_dialogo)
         self.top_bar.limpiar_formato_solicitado.connect(self.editor_canvas.limpiar_formato_seleccion)
         self.top_bar.buscar.connect(lambda: self.editor_canvas.abrir_busqueda(False))
+        self.top_bar.reemplazar.connect(lambda: self.editor_canvas.abrir_busqueda(True))
 
+        self.editor_canvas.deshacer_disponible.connect(self.top_bar.actualizar_deshacer)
+        self.editor_canvas.rehacer_disponible.connect(self.top_bar.actualizar_rehacer)
         self.editor_canvas.formato_actual_cambiado.connect(self._on_formato_editor_cambiado)
         self.editor_canvas.texto_editado.connect(self._on_texto_editado)
         self.editor_canvas.conteo_palabras_actualizado.connect(self._on_conteo_palabras)
@@ -192,31 +205,22 @@ class MainWindow(QMainWindow):
         self.editor_canvas.imagen_insertada.connect(self._on_imagen_insertada)
 
     def _registrar_atajos_centrales(self):
-        atajos = [
-            ("Guardar proyecto", QKeySequence.StandardKey.Save, self.guardar_proyecto),
-            ("Guardar como", QKeySequence("Ctrl+Shift+S"), self.guardar_proyecto_como),
-            ("Exportar manuscrito", QKeySequence("Ctrl+Shift+E"), self._abrir_exportar),
-            ("Buscar", QKeySequence.StandardKey.Find, lambda: self.editor_canvas.abrir_busqueda(False)),
-            ("Buscar y reemplazar", QKeySequence("Ctrl+H"), lambda: self.editor_canvas.abrir_busqueda(True)),
-            ("Negrita", QKeySequence("Ctrl+B"), self.top_bar.btn_bold.toggle),
-            ("Cursiva", QKeySequence("Ctrl+I"), self.top_bar.btn_italic.toggle),
-            ("Subrayado", QKeySequence("Ctrl+U"), self.top_bar.btn_underline.toggle),
-            ("Alinear a la izquierda", QKeySequence("Ctrl+L"), lambda: self.top_bar.btn_align_left.setChecked(True)),
-            ("Centrar", QKeySequence("Ctrl+E"), lambda: self.top_bar.btn_align_center.setChecked(True)),
-            ("Alinear a la derecha", QKeySequence("Ctrl+R"), lambda: self.top_bar.btn_align_right.setChecked(True)),
-            ("Justificar", QKeySequence("Ctrl+J"), lambda: self.top_bar.btn_align_justify.setChecked(True)),
-            ("Insertar imagen", QKeySequence("Ctrl+Shift+I"), self.editor_canvas.insertar_imagen_dialogo),
-            ("Insertar separador", QKeySequence("Ctrl+Shift+8"), self.editor_canvas.insertar_separador),
-            ("Insertar raya", QKeySequence("Alt+-"), self.editor_canvas.insertar_raya),
-            ("Pegar sin formato", QKeySequence("Ctrl+Shift+V"), self.editor_canvas.pegar_sin_formato),
+        acciones = self.top_bar.obtener_acciones_con_atajo()
+        self._atajos_info = []
+        for accion in acciones:
+            sec_str = accion.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+            self._atajos_info.append((accion.text().replace("…", ""), sec_str))
+
+        globales = [
+            ("Nuevo capítulo", QKeySequence("Ctrl+N"), self.sidebar_izq.agregar_nuevo_capitulo),
+            ("Renombrar capítulo", QKeySequence("F2"), self.sidebar_izq.renombrar_capitulo_seleccionado),
         ]
-        self._atajos_info = [(desc, QKeySequence(sec).toString(QKeySequence.SequenceFormat.NativeText)) for desc, sec, _ in atajos]
-        self._atajos_info.append(("Modo Zen", "F11"))
-        for _desc, secuencia, receptor in atajos:
-            accion = QAction(self)
+        for desc, secuencia, receptor in globales:
+            accion = QAction(desc, self)
             accion.setShortcut(secuencia)
             accion.triggered.connect(receptor)
             self.addAction(accion)
+            self._atajos_info.append((desc, QKeySequence(secuencia).toString(QKeySequence.SequenceFormat.NativeText)))
 
     def _cargar_datos_proyecto(self):
         self.editor_canvas.limpiar_cache_documentos()
@@ -248,6 +252,7 @@ class MainWindow(QMainWindow):
 
         try:
             proyecto = self.servicio_proyecto.cargar(self.ruta_proyecto)
+            self.sidebar_der.establecer_genero(proyecto.genero)
             self._recursos_proyecto = proyecto.recursos
             self.editor_canvas.registrar_recursos(self._recursos_proyecto)
 
@@ -313,12 +318,13 @@ class MainWindow(QMainWindow):
         self.tema = paleta.get("id", self.tema)
         self._aplicar_tema()
 
-    def _abrir_preferencias(self):
+    def _abrir_preferencias(self, tab_inicial: int = 0):
         dlg = PreferencesDialog(
             ruta_proyecto=self.ruta_proyecto,
             carpeta_respaldos=self.carpeta_respaldos,
             atajos_info=self._atajos_info,
             antes_de_respaldar=self.guardar_proyecto,
+            tab_inicial=tab_inicial,
             parent=self,
         )
         dlg.preferencias_aplicadas.connect(self._aplicar_preferencias)
@@ -383,7 +389,7 @@ class MainWindow(QMainWindow):
         caps = self.sidebar_izq.obtener_todos_los_capitulos()
         if not caps:
             return
-        actual = max(0, self.sidebar_izq._fila_actual())
+        actual = max(0, self.sidebar_izq.fila_actual())
         mayus, completas = so.obtener_opciones()
         paso = 1 if direccion == "siguiente" else -1
         for offset in range(1, len(caps) + 1):
@@ -394,8 +400,8 @@ class MainWindow(QMainWindow):
             )
             if self._contar_coincidencias_en_texto(texto_plano, termino, mayus, completas) > 0:
                 if idx != actual:
-                    self.sidebar_izq._seleccionar_fila(idx)
-                    self.editor_canvas.abrir_busqueda(so._modo_reemplazo)
+                    self.sidebar_izq.seleccionar_fila(idx)
+                    self.editor_canvas.abrir_busqueda(so.modo_reemplazo())
                 if direccion == "anterior":
                     self.editor_canvas.enfocar_ultima_coincidencia()
                 self._actualizar_etiqueta_busqueda_global()
@@ -409,7 +415,7 @@ class MainWindow(QMainWindow):
         if not termino:
             return
         caps = self.sidebar_izq.obtener_todos_los_capitulos()
-        actual = self.sidebar_izq._fila_actual()
+        actual = self.sidebar_izq.fila_actual()
         mayus, completas = so.obtener_opciones()
 
         total_global = 0
@@ -427,8 +433,8 @@ class MainWindow(QMainWindow):
             so.actualizar_contador(0, 0)
             return
 
-        if self.editor_canvas._coincidencias_busqueda and self.editor_canvas._indice_busqueda >= 0:
-            pos_global = previos + self.editor_canvas._indice_busqueda + 1
+        if self.editor_canvas.coincidencias_busqueda() and self.editor_canvas.indice_busqueda() >= 0:
+            pos_global = previos + self.editor_canvas.indice_busqueda() + 1
             etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
             so.actualizar_contador(pos_global, total_global, sufijo=etiqueta)
         else:
@@ -440,14 +446,14 @@ class MainWindow(QMainWindow):
                     cap["id"], cap.get("contenido", "")
                 )
                 if self._contar_coincidencias_en_texto(texto_plano, termino, mayus, completas) > 0:
-                    self.sidebar_izq._seleccionar_fila(idx)
-                    self.editor_canvas.abrir_busqueda(so._modo_reemplazo)
+                    self.sidebar_izq.seleccionar_fila(idx)
+                    self.editor_canvas.abrir_busqueda(so.modo_reemplazo())
                     return
 
     def _on_capitulo_seleccionado(self, cap: dict):
         if not cap:
             return
-        cap_anterior_id = self.editor_canvas._capitulo_actual_id
+        cap_anterior_id = self.editor_canvas.capitulo_actual_id()
         if cap_anterior_id and cap_anterior_id != cap.get("id"):
             editor = self.editor_canvas.editor_texto
             texto_plano = editor.toPlainText()
@@ -459,7 +465,7 @@ class MainWindow(QMainWindow):
         titulo = cap.get("titulo", "")
         contenido = cap.get("contenido", "")
 
-        encabezado = f"{etiqueta}: {titulo}".upper() if etiqueta else titulo.upper()
+        encabezado = formatear_encabezado_capitulo(etiqueta, titulo)
 
         self._bloqueo_edicion_capitulo = True
         self.editor_canvas.cargar_capitulo(
@@ -483,7 +489,7 @@ class MainWindow(QMainWindow):
         if cap:
             etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
             titulo = cap.get("titulo", "")
-            encabezado = f"{etiqueta}: {titulo}".upper() if etiqueta else titulo.upper()
+            encabezado = formatear_encabezado_capitulo(etiqueta, titulo)
             self.editor_canvas.establecer_titulo_capitulo(encabezado)
         self._actualizar_estadisticas()
         self._on_paginacion_cambiada(
@@ -606,7 +612,8 @@ class MainWindow(QMainWindow):
         html_actual = editor.toHtml()
         contenido = html_actual if texto_plano.strip() or "<img" in html_actual or "<hr" in html_actual else ""
         self.sidebar_izq.actualizar_contenido_capitulo_actual(contenido)
-        for cap in self.sidebar_izq.modelo._capitulos:
+        self.sidebar_izq.actualizar_palabras_capitulo_actual(contar_palabras(texto_plano))
+        for cap in self.sidebar_izq.capitulos_modelo():
             html_doc = self.editor_canvas.obtener_contenido_de_documento(cap.id)
             if html_doc is not None and html_doc != cap.contenido:
                 cap.contenido = html_doc
@@ -621,7 +628,7 @@ class MainWindow(QMainWindow):
         total_palabras = self.sidebar_izq.obtener_total_palabras()
         recursos_lista = [
             {"id": rid, "nombre": nom, "mime": mime, "datos": datos}
-            for rid, (nom, mime, datos) in self.editor_canvas._recursos_cache.items()
+            for rid, (nom, mime, datos) in self.editor_canvas.recursos_cache().items()
         ]
 
         self.servicio_proyecto.guardar(
@@ -647,10 +654,10 @@ class MainWindow(QMainWindow):
                 **({"carpeta_respaldos": self.carpeta_respaldos} if self.carpeta_respaldos else {}),
             },
             diario_hoy=(date.today().isoformat(), total_palabras, franja_horaria_actual()),
-            vaciar_papelera=self.sidebar_izq._vaciar_papelera_pendiente,
-            papelera=list(self.sidebar_izq._papelera),
+            vaciar_papelera=self.sidebar_izq.vaciar_papelera_pendiente(),
+            papelera=self.sidebar_izq.papelera(),
         )
-        self.sidebar_izq._vaciar_papelera_pendiente = False
+        self.sidebar_izq.limpiar_vaciar_papelera_pendiente()
         try:
             self._registros_diario = cargar_diario_bd(ruta_bd)
         except (sqlite3.Error, OSError):
@@ -703,7 +710,8 @@ class MainWindow(QMainWindow):
         self.barra_estado.actualizar_paginacion(
             pag_actual,
             total_paginas,
-            formato=self.editor_canvas.pagina_tamano
+            formato=self.editor_canvas.pagina_tamano,
+            pag_cursor=self.editor_canvas.pagina_cursor(),
         )
 
     def _abrir_respaldos(self):
@@ -778,10 +786,14 @@ class MainWindow(QMainWindow):
         self.barra_estado.actualizar_tipografia(fuente=fuente, tamano=tamano)
 
     def _toggle_sidebar_izq(self):
-        self.sidebar_izq.setVisible(not self.sidebar_izq.isVisible())
+        visible = not self.sidebar_izq.isVisible()
+        self.sidebar_izq.setVisible(visible)
+        self.top_bar.act_panel_izq.setChecked(visible)
 
     def _toggle_sidebar_der(self):
-        self.sidebar_der.setVisible(not self.sidebar_der.isVisible())
+        visible = not self.sidebar_der.isVisible()
+        self.sidebar_der.setVisible(visible)
+        self.top_bar.act_panel_der.setChecked(visible)
 
     def _toggle_zen(self):
         self.es_modo_zen = not self.es_modo_zen
@@ -797,6 +809,9 @@ class MainWindow(QMainWindow):
             if getattr(self, "_sidebar_der_pre_zen", True):
                 self.sidebar_der.show()
             self.top_bar.set_modo_zen(False)
+        self.top_bar.act_zen.setChecked(self.es_modo_zen)
+        self.top_bar.act_panel_izq.setChecked(self.sidebar_izq.isVisible())
+        self.top_bar.act_panel_der.setChecked(self.sidebar_der.isVisible())
 
     def _contar_palabras_contenido(self, contenido: str) -> int:
         if not contenido:

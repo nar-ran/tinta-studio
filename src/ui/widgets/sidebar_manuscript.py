@@ -14,7 +14,7 @@ from PySide6.QtGui import (
 )
 
 from src.core.modelo import Capitulo
-from src.core.texto import a_romano
+from src.core.texto import etiqueta_capitulo_en_lista
 from src.core.theme_manager import obtener_paleta, fuente_interfaz, ThemeManager
 from src.core.icon_manager import obtener_icono
 
@@ -157,19 +157,12 @@ class ChapterDelegate(QStyledItemDelegate):
         self.icon_drag = obtener_icono("ph.dots-six-vertical", color=self.paleta["dim"], tamano=13)
 
     def _etiqueta_para_index(self, index) -> str:
-        data = index.data(Qt.ItemDataRole.UserRole) or {}
-        tipo = data.get("tipo", "capitulo")
-        if tipo == "prologo":
-            return "Prólogo"
-        if tipo == "epilogo":
-            return "Epílogo"
         modelo = index.model()
-        num_cap = 0
-        for row in range(index.row() + 1):
-            d = modelo.index(row, 0).data(Qt.ItemDataRole.UserRole) or {}
-            if d.get("tipo", "capitulo") == "capitulo":
-                num_cap += 1
-        return f"Cap. {a_romano(max(1, num_cap))}"
+        caps = [
+            modelo.index(row, 0).data(Qt.ItemDataRole.UserRole) or {}
+            for row in range(modelo.rowCount())
+        ]
+        return etiqueta_capitulo_en_lista(caps, index.row())
 
     def sizeHint(self, option, index):
         return QSize(206, 48)
@@ -318,9 +311,12 @@ class SidebarManuscript(QFrame):
 
         layout.addWidget(self.lista_capitulos, 1)
 
-        QShortcut(QKeySequence("Ctrl+N"), self, activated=self.agregar_nuevo_capitulo)
-        QShortcut(QKeySequence("F2"), self, activated=self.renombrar_capitulo_seleccionado)
-        QShortcut(QKeySequence.StandardKey.Delete, self, activated=self.eliminar_capitulo_seleccionado)
+        QShortcut(
+            QKeySequence.StandardKey.Delete,
+            self.lista_capitulos,
+            activated=self.eliminar_capitulo_seleccionado,
+            context=Qt.ShortcutContext.WidgetWithChildrenShortcut,
+        )
 
         self._papelera: List[Capitulo] = []
         self._vaciar_papelera_pendiente = False
@@ -332,6 +328,24 @@ class SidebarManuscript(QFrame):
         self.btn_nuevo.setIcon(obtener_icono("ph.plus", color=self.paleta["blue"], tamano=12))
         self.delegate.actualizar_tema(self.tema)
         self.lista_capitulos.viewport().update()
+
+    def fila_actual(self) -> int:
+        return self._fila_actual()
+
+    def seleccionar_fila(self, row: int) -> None:
+        self._seleccionar_fila(row)
+
+    def capitulos_modelo(self) -> list:
+        return self.modelo._capitulos
+
+    def papelera(self) -> list:
+        return list(self._papelera)
+
+    def vaciar_papelera_pendiente(self) -> bool:
+        return self._vaciar_papelera_pendiente
+
+    def limpiar_vaciar_papelera_pendiente(self) -> None:
+        self._vaciar_papelera_pendiente = False
 
     def _fila_actual(self) -> int:
         idx = self.lista_capitulos.currentIndex()

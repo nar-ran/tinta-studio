@@ -137,10 +137,18 @@ def obtener_info_archivo_tinta(ruta_archivo: Path) -> Dict[str, Any]:
             for txt in filas_doc:
                 contenido = txt["contenido"]
                 if contenido:
-                    limpio = re.sub(r"<(head|style)[^>]*>.*?</\1>", " ", contenido, flags=re.IGNORECASE | re.DOTALL)
-                    limpio = re.sub(r"<[^>]+>", " ", limpio)
-                    limpio = html.unescape(limpio)
-                    total_palabras += contar_palabras(limpio)
+                    from PySide6.QtGui import QTextDocument
+                    from PySide6.QtWidgets import QApplication
+                    if QApplication.instance() is not None:
+                        doc = QTextDocument()
+                        doc.setHtml(contenido)
+                        texto_plano = doc.toPlainText()
+                    else:
+                        limpio = re.sub(r"<(head|style)[^>]*>.*?</\1>", "", contenido, flags=re.IGNORECASE | re.DOTALL)
+                        limpio = re.sub(r"</?(p|div|br|li|h[1-6]|tr)[^>]*>", "\n", limpio, flags=re.IGNORECASE)
+                        limpio = re.sub(r"<[^>]+>", "", limpio)
+                        texto_plano = html.unescape(limpio)
+                    total_palabras += contar_palabras(texto_plano)
             info["palabras"] = total_palabras
     except (sqlite3.Error, OSError) as exc:
         logger.warning("No se pudo leer información de %s: %s", ruta_archivo, exc)

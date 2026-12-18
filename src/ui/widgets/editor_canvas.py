@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QLabel, QTextEdit,
     QScrollArea, QWidget, QFileDialog, QMessageBox
 )
-from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer
+from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QSettings, QEvent
 from PySide6.QtGui import (
     QFont, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
     QPainter, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor,
@@ -261,6 +261,9 @@ class EditorCanvas(QFrame):
     imagen_insertada = Signal(str, str, str, bytes)
     busqueda_fuera_limite = Signal(str)
     busqueda_actualizada = Signal()
+    zoom_cambiado = Signal(int)
+    deshacer_disponible = Signal(bool)
+    rehacer_disponible = Signal(bool)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -268,7 +271,10 @@ class EditorCanvas(QFrame):
         self.fuente_defecto = "Georgia"
         self.tamano_defecto = 13
         self.interlineado_defecto = 1.5
-        self._zoom_factor = 1.0
+        settings = QSettings("Tinta Studio", "TintaStudio")
+        self._zoom_auto = settings.value("editor/zoom_auto", True, type=bool)
+        zoom_guardado = max(50, min(200, settings.value("editor/zoom_pct", 100, type=int)))
+        self._zoom_factor = zoom_guardado / 100.0
         self._documentos_cache: dict[str, QTextDocument] = {}
         self._recursos_cache: dict[str, tuple[str, str, bytes]] = {}
         self._capitulo_actual_id: str | None = None
@@ -329,6 +335,8 @@ class EditorCanvas(QFrame):
         self.editor_texto.textChanged.connect(self._on_texto_cambiado)
         self.editor_texto.cursorPositionChanged.connect(self._on_posicion_cursor_cambiada)
         self.editor_texto.paginacion_actualizada.connect(self.paginacion_cambiada.emit)
+        self.editor_texto.undoAvailable.connect(self.deshacer_disponible.emit)
+        self.editor_texto.redoAvailable.connect(self.rehacer_disponible.emit)
         self.hoja_layout.addWidget(self.editor_texto)
 
         scroll_layout.addWidget(self.hoja_papel)
@@ -358,11 +366,23 @@ class EditorCanvas(QFrame):
         self.search_overlay.cerrar_solicitado.connect(self.cerrar_busqueda)
 
         self.configurar_pagina(self.config_pagina)
+        self.scroll_area.verticalScrollBar().valueChanged.connect(self._on_scroll_cambiado)
+        self.scroll_area.viewport().installEventFilter(self)
+        self.editor_texto.viewport().installEventFilter(self)
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Wheel and (event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            delta = 10 if event.angleDelta().y() > 0 else -10
+            self.establecer_zoom(self.zoom_porcentaje() + delta)
+            return True
+        return super().eventFilter(obj, event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._posicionar_busqueda()
+        if self._zoom_auto:
+            self.ajustar_al_ancho(guardar=False)
 
     def _posicionar_busqueda(self):
         if hasattr(self, "search_overlay"):
@@ -526,10 +546,33 @@ class EditorCanvas(QFrame):
             edit_cur.endEditBlock()
         self._actualizar_busqueda(conservar_indice=False)
 
-    def establecer_zoom(self, zoom_pct: int) -> None:
+    def zoom_porcentaje(self) -> int:
+        return int(round(self._zoom_factor * 100))
+
+    def establecer_zoom(self, zoom_pct: int, auto: bool = False, guardar: bool = True) -> None:
         zoom_pct = max(50, min(200, int(zoom_pct)))
+        self._zoom_auto = auto
         self._zoom_factor = zoom_pct / 100.0
+        if guardar:
+            settings = QSettings("Tinta Studio", "TintaStudio")
+            settings.setValue("editor/zoom_pct", zoom_pct)
+            settings.setValue("editor/zoom_auto", auto)
         self.configurar_pagina(self.config_pagina)
+        self.zoom_cambiado.emit(zoom_pct)
+
+    def ajustar_al_ancho(self, guardar: bool = True) -> None:
+        cfg = self.config_pagina
+        ancho_mm = int(cfg.get("ancho_mm", 210))
+        alto_mm = int(cfg.get("alto_mm", 297))
+        if cfg.get("orientacion") == "horizontal":
+            ancho_mm = alto_mm
+        w_base_px = max(1, mm_a_px(ancho_mm, zoom=1.0))
+        ancho_disp = max(200, self.scroll_area.viewport().width() - 48)
+        if w_base_px <= ancho_disp:
+            pct = 100
+        else:
+            pct = max(50, min(200, int((ancho_disp / w_base_px) * 100)))
+        self.establecer_zoom(pct, auto=True, guardar=guardar)
 
     def configurar_pagina(self, config: dict):
         tamano = config.get("tamano", "A4")
@@ -583,6 +626,9 @@ class EditorCanvas(QFrame):
     def _on_texto_cambiado(self):
         self.texto_editado.emit()
         self._timer_conteo.start()
+        doc = self.editor_texto.document()
+        self.deshacer_disponible.emit(doc.isUndoAvailable())
+        self.rehacer_disponible.emit(doc.isRedoAvailable())
 
     def _emitir_conteo_palabras(self):
         texto = self.editor_texto.toPlainText()
@@ -1009,6 +1055,9 @@ class EditorCanvas(QFrame):
         finally:
             del bloqueo
 
+        self.deshacer_disponible.emit(doc.isUndoAvailable())
+        self.rehacer_disponible.emit(doc.isRedoAvailable())
+
         self._on_posicion_cursor_cambiada()
         self.conteo_palabras_actualizado.emit(contar_palabras(self.editor_texto.toPlainText()))
         if self.search_overlay.isVisible():
@@ -1032,8 +1081,33 @@ class EditorCanvas(QFrame):
     def establecer_titulo_capitulo(self, titulo: str) -> None:
         self.lbl_titulo_capitulo.setText(titulo)
 
-    def pagina_actual(self) -> int:
+    def pagina_cursor(self) -> int:
         return self.editor_texto._pagina_actual_previa
+
+    def pagina_visible(self) -> int:
+        sb = self.scroll_area.verticalScrollBar()
+        y_top = sb.value() + max(0, self.scroll_area.viewport().height() // 4)
+        y_editor = max(0, y_top - self.editor_texto.y())
+        pag = int(y_editor // max(1, self.editor_texto.page_h)) + 1
+        return max(1, min(self.total_paginas(), pag))
+
+    def pagina_actual(self) -> int:
+        return self.pagina_visible()
+
+    def _on_scroll_cambiado(self, _valor: int) -> None:
+        self.paginacion_cambiada.emit(self.pagina_visible(), self.total_paginas())
+
+    def capitulo_actual_id(self) -> str | None:
+        return self._capitulo_actual_id
+
+    def coincidencias_busqueda(self) -> list:
+        return self._coincidencias_busqueda
+
+    def indice_busqueda(self) -> int:
+        return self._indice_busqueda
+
+    def recursos_cache(self) -> dict:
+        return self._recursos_cache
 
     def total_paginas(self) -> int:
         return max(1, self.editor_texto.document().pageCount())
