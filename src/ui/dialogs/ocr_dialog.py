@@ -1,4 +1,5 @@
 from pathlib import Path
+import shutil
 from typing import Optional
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
@@ -11,19 +12,88 @@ from PySide6.QtGui import QPixmap, QImage
 from src.core.tareas_async import TareaRunnable
 from src.core.theme_manager import obtener_estilo_dialogos, ThemeManager
 
+# DECISIÓN: R2-35 — Se mantiene RapidOCR como motor por defecto sin dependencias externas,
+# cargando el modelo latino de PP-OCRv3 para español (áéíóúñü¿¡) y seleccionando modelo según idioma,
+# con soporte opcional de Tesseract si está instalado en el sistema.
+_DIR_OCR = Path(__file__).resolve().parent.parent.parent.parent / "assets" / "ocr"
+_MODELO_LATIN = _DIR_OCR / "latin_PP-OCRv3_rec_infer.onnx"
+_DICT_LATIN = _DIR_OCR / "latin_dict.txt"
+_MOTORES_RAPIDOCR: dict[str, object] = {}
 
-_MOTOR_RAPIDOCR = None
 
-
-def _obtener_motor_ocr():
-    global _MOTOR_RAPIDOCR
-    if _MOTOR_RAPIDOCR is None:
+def _obtener_motor_ocr(idioma: str = "spa"):
+    clave = idioma or "spa"
+    if clave not in _MOTORES_RAPIDOCR:
         from rapidocr_onnxruntime import RapidOCR
-        _MOTOR_RAPIDOCR = RapidOCR()
-    return _MOTOR_RAPIDOCR
+        if clave == "spa" and _MODELO_LATIN.exists() and _DICT_LATIN.exists():
+            _MOTORES_RAPIDOCR[clave] = RapidOCR(
+                rec_model_path=str(_MODELO_LATIN),
+                rec_keys_path=str(_DICT_LATIN),
+            )
+        elif _MODELO_LATIN.exists() and _DICT_LATIN.exists():
+            _MOTORES_RAPIDOCR[clave] = RapidOCR(
+                rec_model_path=str(_MODELO_LATIN),
+                rec_keys_path=str(_DICT_LATIN),
+            )
+        else:
+            _MOTORES_RAPIDOCR[clave] = RapidOCR()
+    return _MOTORES_RAPIDOCR[clave]
 
 
-def _ejecutar_ocr_local(ruta_imagen: str, idioma: str, umbral: int) -> dict:
+def _unir_lineas_en_parrafos(resultado: list) -> str:
+    """Une las líneas detectadas en párrafos continuos según separación vertical y puntuación."""
+    if not resultado:
+        return ""
+
+    items = []
+    for item in resultado:
+        texto_linea = str(item[1] or "").strip()
+        if not texto_linea:
+            continue
+        box = item[0] or [[0, 0], [100, 0], [100, 20], [0, 20]]
+        ys = [pt[1] for pt in box]
+        xs = [pt[0] for pt in box]
+        top, bottom = min(ys), max(ys)
+        ancho = max(1.0, max(xs) - min(xs))
+        alto = max(8.0, bottom - top)
+        items.append((top, bottom, alto, ancho, texto_linea))
+
+    if not items:
+        return ""
+
+    altos = sorted(it[2] for it in items)
+    alto_medio = altos[len(altos) // 2]
+    anchos = sorted(it[3] for it in items)
+    ancho_ref = anchos[int(len(anchos) * 0.75)] if anchos else 100.0
+
+    parrafos: list[str] = [items[0][4]]
+    for prev, curr in zip(items, items[1:]):
+        _p_top, p_bot, _p_alto, p_ancho, p_txt = prev
+        c_top, _c_bot, _c_alto, _c_ancho, c_txt = curr
+        salto_vertical = c_top - p_bot
+        fin_oracion = p_txt.endswith((".", "!", "?", "…"))
+        linea_corta = p_ancho < ancho_ref * 0.72
+        if salto_vertical > alto_medio * 1.3 or (fin_oracion and linea_corta):
+            parrafos.append(c_txt)
+        elif parrafos[-1].endswith("-") and len(parrafos[-1]) > 1:
+            parrafos[-1] = parrafos[-1][:-1] + c_txt
+        else:
+            parrafos[-1] = f"{parrafos[-1]} {c_txt}"
+
+    return "\n\n".join(parrafos)
+
+
+def _tesseract_disponible() -> bool:
+    if shutil.which("tesseract") is None:
+        return False
+    try:
+        import pytesseract  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _ejecutar_ocr_local(ruta_imagen: str, idioma: str, umbral: int, usar_tesseract: bool = False) -> dict:
     import numpy as np
     from PIL import Image, ImageOps
 
@@ -31,23 +101,43 @@ def _ejecutar_ocr_local(ruta_imagen: str, idioma: str, umbral: int) -> dict:
     if umbral > 0:
         gris = ImageOps.autocontrast(img.convert("L"))
         binaria = gris.point(lambda p: 255 if p > umbral else 0)
-        img_arr = np.array(binaria.convert("RGB"))
+        img_proc = binaria.convert("RGB")
     else:
-        img_arr = np.array(img)
+        img_proc = img
 
-    motor = _obtener_motor_ocr()
+    if usar_tesseract and _tesseract_disponible():
+        import pytesseract
+        datos = pytesseract.image_to_data(img_proc, lang=idioma or "spa", output_type=pytesseract.Output.DICT)
+        palabras = []
+        confs = []
+        bajas = []
+        for txt, conf in zip(datos.get("text", []), datos.get("conf", [])):
+            t = str(txt or "").strip()
+            if not t:
+                continue
+            palabras.append(t)
+            try:
+                c = max(0.0, float(conf))
+            except (TypeError, ValueError):
+                c = 0.0
+            confs.append(c)
+            if c < 65.0:
+                bajas.append(f"{t} ({int(c)}%)")
+        texto_final = " ".join(palabras)
+        conf_media = round(sum(confs) / len(confs), 1) if confs else 0.0
+        return {"texto": texto_final, "confianza": conf_media, "bajas": bajas[:20]}
+
+    img_arr = np.array(img_proc)
+    motor = _obtener_motor_ocr(idioma or "spa")
     resultado, _ = motor(img_arr)
 
-    lineas = []
     confs = []
     bajas = []
     if resultado:
         for item in resultado:
-            # item = [box, text, score]
             texto_linea = str(item[1] or "").strip()
             if not texto_linea:
                 continue
-            lineas.append(texto_linea)
             try:
                 c_pct = round(float(item[2]) * 100.0, 1)
             except (TypeError, ValueError):
@@ -56,13 +146,13 @@ def _ejecutar_ocr_local(ruta_imagen: str, idioma: str, umbral: int) -> dict:
             if c_pct < 65.0:
                 bajas.append(f"{texto_linea} ({int(c_pct)}%)")
 
-    texto_final = "\n".join(lineas)
+    texto_final = _unir_lineas_en_parrafos(resultado or [])
     conf_media = round(sum(confs) / len(confs), 1) if confs else 0.0
     return {"texto": texto_final, "confianza": conf_media, "bajas": bajas[:20]}
 
 
 class OCRDialog(QDialog):
-    """Pantalla 03 · Digitalización de cuadernos con Tesseract OCR local."""
+    """Pantalla 03 · Digitalización de cuadernos con OCR local (RapidOCR latino / Tesseract opcional)."""
 
     texto_listo = Signal(str, str)  # (texto, destino: cursor | capitulo_nuevo | final_capitulo)
 
