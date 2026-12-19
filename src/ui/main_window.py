@@ -172,6 +172,9 @@ class MainWindow(QMainWindow):
         self.top_bar.guardar_solicitado.connect(self.guardar_proyecto)
         self.top_bar.guardar_como_solicitado.connect(self.guardar_proyecto_como)
         self.top_bar.propiedades_solicitadas.connect(self._abrir_propiedades_proyecto)
+        self.top_bar.restaurar_papelera_solicitado.connect(self.sidebar_izq.abrir_papelera)
+        self.top_bar.vaciar_papelera_solicitado.connect(self.sidebar_izq.vaciar_papelera)
+        self.top_bar.enviar_papelera_solicitado.connect(self.sidebar_izq.eliminar_capitulo_seleccionado)
         self.top_bar.respaldos_solicitado.connect(self._abrir_respaldos)
         self.top_bar.restaurar_respaldo_solicitado.connect(self._restaurar_desde_respaldo)
         self.top_bar.exportar_manuscrito.connect(self._abrir_exportar)
@@ -188,6 +191,7 @@ class MainWindow(QMainWindow):
 
         self.sidebar_izq.capitulo_seleccionado.connect(self._on_capitulo_seleccionado)
         self.sidebar_izq.capitulos_actualizados.connect(self._on_capitulos_actualizados)
+        self.sidebar_izq.papelera_cambiada.connect(self.top_bar.actualizar_papelera)
         self.sidebar_izq.antes_de_duplicar.connect(self._sincronizar_contenido_editor)
         self.sidebar_der.notas_cambiadas.connect(self._on_notas_cambiadas)
         self.sidebar_der.buscar_repeticion.connect(self._ir_a_repeticion_en_editor)
@@ -320,6 +324,7 @@ class MainWindow(QMainWindow):
                 self.sidebar_izq.cargar_capitulos(cap_inicial, seleccionar_indice=0)
 
             self.sidebar_izq.cargar_papelera(proyecto.papelera)
+            self.top_bar.actualizar_papelera(len(self.sidebar_izq.papelera()))
             pjs, rels = proyecto.personajes, proyecto.relaciones
             self._ejecutar_respaldo_automatico(es_cierre=False)
         except (sqlite3.Error, OSError, ValueError) as e:

@@ -844,14 +844,14 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
     #top_bar_menu_bar {{
         background-color: transparent;
         border: none;
-        font-size: 13px;
+        font-size: 12px;
         color: {t['head']};
     }}
 
     #top_bar_menu_bar::item {{
         background-color: transparent;
         border-radius: 4px;
-        padding: 4px 8px;
+        padding: 4px 4px;
         color: {t['head']};
     }}
 
@@ -929,7 +929,7 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         background-color: transparent;
         border: none;
         border-radius: 4px;
-        padding: 3px 10px;
+        padding: 3px 8px;
         font-size: 12px;
         color: {t['muted']};
     }}

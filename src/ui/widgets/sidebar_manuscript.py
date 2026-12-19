@@ -1,3 +1,4 @@
+from datetime import datetime
 import uuid
 from typing import List
 from PySide6.QtWidgets import (
@@ -258,6 +259,7 @@ class SidebarManuscript(QFrame):
     capitulo_seleccionado = Signal(dict)
     capitulos_actualizados = Signal(list)
     antes_de_duplicar = Signal()
+    papelera_cambiada = Signal(int)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -388,6 +390,7 @@ class SidebarManuscript(QFrame):
             for c in (papelera or [])
         ]
         self._vaciar_papelera_pendiente = False
+        self.papelera_cambiada.emit(len(self._papelera))
 
     def obtener_capitulo_actual(self) -> dict:
         cap = self.modelo.capitulo_en(self._fila_actual())
@@ -520,19 +523,23 @@ class SidebarManuscript(QFrame):
 
         eliminado = self.modelo.remover_capitulo(row)
         if eliminado:
+            eliminado._orden_original = row
+            eliminado._fecha_borrado = datetime.now().strftime("%d/%m/%Y %H:%M")
             self._papelera.append(eliminado)
         nuevo_row = max(0, min(row, self.modelo.rowCount() - 1))
         self._seleccionar_fila(nuevo_row)
         self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
+        self.papelera_cambiada.emit(len(self._papelera))
 
     def abrir_papelera(self):
         if not self._papelera:
             QMessageBox.information(self, "Papelera", "La papelera está vacía.")
             return
-        opciones = [
-            f"{c.titulo} ({c.palabras} pal.)"
-            for c in reversed(self._papelera)
-        ]
+        opciones = []
+        for c in reversed(self._papelera):
+            fecha = getattr(c, "_fecha_borrado", "") or ""
+            etiq_fecha = f" · {fecha}" if fecha else ""
+            opciones.append(f"{c.titulo} ({c.palabras} pal.{etiq_fecha})")
         elegido, ok = QInputDialog.getItem(
             self, "Papelera de capítulos", "Selecciona un capítulo para restaurar:", opciones, 0, False
         )
@@ -541,10 +548,12 @@ class SidebarManuscript(QFrame):
             idx_real = len(self._papelera) - 1 - idx_rev
             cap = self._papelera.pop(idx_real)
             cap._sucio = True
-            pos = self.modelo.rowCount()
+            pos_orig = getattr(cap, "_orden_original", getattr(cap, "orden", self.modelo.rowCount()))
+            pos = max(0, min(int(pos_orig), self.modelo.rowCount()))
             self.modelo.insertar_capitulo(pos, cap)
             self._seleccionar_fila(pos)
             self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
+            self.papelera_cambiada.emit(len(self._papelera))
 
     def _on_indice_cambiado(self, current: QModelIndex, _previous: QModelIndex):
         if self._bloquear_senal_seleccion or not current.isValid():
@@ -634,3 +643,4 @@ class SidebarManuscript(QFrame):
             self._papelera.clear()
             self._vaciar_papelera_pendiente = True
             self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
+            self.papelera_cambiada.emit(0)

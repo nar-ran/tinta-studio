@@ -2,9 +2,9 @@ from pathlib import Path
 import sys
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
-    QComboBox, QFontComboBox, QMenu, QMenuBar, QButtonGroup, QToolButton
+    QComboBox, QFontComboBox, QMenu, QMenuBar, QButtonGroup, QToolButton, QSizePolicy
 )
-from PySide6.QtCore import Signal, Qt, QSize, QSignalBlocker
+from PySide6.QtCore import Signal, Qt, QSize, QSignalBlocker, QTimer
 from PySide6.QtGui import QCursor, QAction, QActionGroup, QFont, QKeySequence
 from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import obtener_paleta, ThemeManager
@@ -50,6 +50,9 @@ class TopBar(QFrame):
     guardar_solicitado = Signal()
     guardar_como_solicitado = Signal()
     propiedades_solicitadas = Signal()
+    restaurar_papelera_solicitado = Signal()
+    vaciar_papelera_solicitado = Signal()
+    enviar_papelera_solicitado = Signal()
     respaldos_solicitado = Signal()
     restaurar_respaldo_solicitado = Signal()
     herramientas_literarias = Signal()
@@ -127,17 +130,31 @@ class TopBar(QFrame):
                 act.setIcon(obtener_icono(icono_id, color=self.paleta[color_key], tamano=16))
 
     def _crear_fila_superior(self) -> QFrame:
-        frame = QFrame()
+        top_bar_ref = self
+
+        class _FilaSuperiorFrame(QFrame):
+            def resizeEvent(self, event):
+                super().resizeEvent(event)
+                top_bar_ref._reposicionar_selector_modo()
+                QTimer.singleShot(0, top_bar_ref._reposicionar_selector_modo)
+
+            def showEvent(self, event):
+                super().showEvent(event)
+                top_bar_ref._reposicionar_selector_modo()
+                QTimer.singleShot(0, top_bar_ref._reposicionar_selector_modo)
+
+        frame = _FilaSuperiorFrame()
         frame.setObjectName("top_bar_fila_superior")
         frame.setFixedHeight(36)
 
         layout = QHBoxLayout(frame)
-        layout.setContentsMargins(8, 0, 10, 0)
+        layout.setContentsMargins(6, 0, 10, 0)
         layout.setSpacing(2)
 
         self.menu_bar = QMenuBar()
         self.menu_bar.setObjectName("top_bar_menu_bar")
         self.menu_bar.setNativeMenuBar(sys.platform == "darwin")
+        self.menu_bar.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
         self.menu_archivo = self.menu_bar.addMenu("&Archivo")
         self._poblar_menu_archivo(self.menu_archivo)
@@ -155,15 +172,15 @@ class TopBar(QFrame):
         self._poblar_menu_ayuda(self.menu_ayuda)
 
         layout.addWidget(self.menu_bar)
+        layout.addStretch(1)
 
-        layout.addSpacing(36)
+        # Selector Manuscrito | Personajes como hijo directo de fila_superior para centrado exacto (R5-06)
+        self.frame_modos = QFrame(frame)
+        self.frame_modos.setObjectName("frame_modos")
+        self.frame_modos.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.frame_modos.setFixedHeight(28)
 
-        frame_modos = QFrame()
-        frame_modos.setObjectName("frame_modos")
-        frame_modos.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        frame_modos.setFixedHeight(28)
-
-        layout_modos = QHBoxLayout(frame_modos)
+        layout_modos = QHBoxLayout(self.frame_modos)
         layout_modos.setContentsMargins(3, 3, 3, 3)
         layout_modos.setSpacing(3)
 
@@ -188,10 +205,7 @@ class TopBar(QFrame):
 
         layout_modos.addWidget(self.btn_modo_manuscrito)
         layout_modos.addWidget(self.btn_modo_personajes)
-        layout.addWidget(frame_modos, 0, Qt.AlignmentFlag.AlignVCenter)
-
-        layout.addSpacing(24)
-        layout.addStretch(1)
+        self.frame_modos.adjustSize()
 
         self.btn_zen = QPushButton("Modo Zen  F11")
         self.btn_zen.setObjectName("btn_zen")
@@ -204,6 +218,24 @@ class TopBar(QFrame):
         layout.addWidget(self.btn_zen, 0, Qt.AlignmentFlag.AlignVCenter)
 
         return frame
+
+    def _reposicionar_selector_modo(self) -> None:
+        if not hasattr(self, "fila_superior") or not hasattr(self, "frame_modos"):
+            return
+        self.frame_modos.adjustSize()
+        w = self.fila_superior.width()
+        wm = self.frame_modos.width()
+        if w <= 0 or wm <= 0:
+            return
+        x_ideal = round((w - wm) / 2)
+        ayuda_rect = self.menu_bar.actionGeometry(self.menu_ayuda.menuAction())
+        ancho_menus = (ayuda_rect.right() + 1) if ayuda_rect.isValid() else self.menu_bar.sizeHint().width()
+        menu_fin = self.menu_bar.x() + ancho_menus + 6
+        zen_ini = (self.btn_zen.x() - wm - 8) if self.btn_zen.isVisible() else (w - wm - 8)
+        x = max(menu_fin, min(x_ideal, max(menu_fin, zen_ini)))
+        y = (self.fila_superior.height() - self.frame_modos.height()) // 2
+        self.frame_modos.move(x, y)
+        self.frame_modos.raise_()
 
     def _crear_boton_menu(self, texto: str, id_obj: str = None) -> QToolButton:
         btn = QToolButton()
@@ -291,6 +323,18 @@ class TopBar(QFrame):
         )
         menu.addAction(self.act_propiedades)
 
+        self.menu_papelera = menu.addMenu("Papelera de capítulos")
+        self.menu_papelera.setIcon(obtener_icono("ph.trash", color=self.paleta["muted"], tamano=16))
+        self.act_restaurar_papelera = self._crear_accion(
+            "Restaurar… (0)", self.restaurar_papelera_solicitado.emit, None, "ph.arrow-counter-clockwise"
+        )
+        self.act_vaciar_papelera = self._crear_accion(
+            "Vaciar papelera…", self.vaciar_papelera_solicitado.emit, None, "ph.trash"
+        )
+        self.menu_papelera.addAction(self.act_restaurar_papelera)
+        self.menu_papelera.addAction(self.act_vaciar_papelera)
+        self.actualizar_papelera(0)
+
         self.act_respaldos = self._crear_accion(
             "Respaldos…", self.respaldos_solicitado.emit, None, "ph.shield-check"
         )
@@ -337,6 +381,14 @@ class TopBar(QFrame):
         act_limpiar.setEnabled(bool(entradas))
         self.menu_recientes.addAction(act_limpiar)
 
+    def actualizar_papelera(self, cantidad: int) -> None:
+        if not hasattr(self, "act_restaurar_papelera"):
+            return
+        n = max(0, int(cantidad))
+        self.act_restaurar_papelera.setText(f"Restaurar… ({n})")
+        self.act_restaurar_papelera.setEnabled(n > 0)
+        self.act_vaciar_papelera.setEnabled(n > 0)
+
     def _poblar_menu_editar(self, menu: QMenu):
         self.act_deshacer = self._crear_accion(
             "Deshacer", self.deshacer.emit, QKeySequence.StandardKey.Undo, "ph.arrow-counter-clockwise"
@@ -370,6 +422,11 @@ class TopBar(QFrame):
             "Seleccionar todo", self.seleccionar_todo.emit, QKeySequence.StandardKey.SelectAll, "ph.selection-all"
         )
         menu.addAction(self.act_seleccionar_todo)
+
+        self.act_enviar_papelera = self._crear_accion(
+            "Enviar capítulo a la papelera", self.enviar_papelera_solicitado.emit, "Ctrl+Delete", "ph.trash"
+        )
+        menu.addAction(self.act_enviar_papelera)
 
         menu.addSeparator()
 
