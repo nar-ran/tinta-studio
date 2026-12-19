@@ -1119,7 +1119,7 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         font-family: 'Georgia', serif;
         font-size: 20px;
         color: {ink};
-        letter-spacing: 1px;
+        letter-spacing: 3px;
     }}
 
     #editor_texto {{
