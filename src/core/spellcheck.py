@@ -146,13 +146,17 @@ class CorrectorOrtograficoHighlighter(QSyntaxHighlighter):
         self._activo = activo
         self._fmt_error = QTextCharFormat()
         self._fmt_error.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SpellCheckUnderline)
-        self._fmt_error.setUnderlineColor(QColor("#E06C75"))
+        self._fmt_error.setUnderlineColor(QColor("#D94A56"))
         self._re_palabra = QRegularExpression(
             r"\b[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,}\b",
             QRegularExpression.PatternOption.UseUnicodePropertiesOption,
         )
         if parent is not None and document is not None:
             self.setDocument(document)
+
+    def actualizar_color_papel(self, paper_hex: str) -> None:
+        es_oscuro = QColor(paper_hex).lightnessF() < 0.4
+        self._fmt_error.setUnderlineColor(QColor("#FF7A85" if es_oscuro else "#D94A56"))
 
     def activo(self) -> bool:
         return self._activo

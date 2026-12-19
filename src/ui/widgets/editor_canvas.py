@@ -773,6 +773,7 @@ class EditorCanvas(QFrame):
             activo=settings.value("editor/corrector_ortografico", False, type=bool),
             parent=self.editor_texto,
         )
+        self._highlighter.actualizar_color_papel(ThemeManager.instancia().paleta_actual().get("paper", "#FDFBF7"))
         self.editor_texto._highlighter_ref = self._highlighter
         self.editor_texto.palabra_ignorada.connect(self._al_ignorar_palabra)
         self.editor_texto.palabra_diccionario.connect(self._al_agregar_diccionario)
@@ -1813,6 +1814,7 @@ class EditorCanvas(QFrame):
         self.editor_texto.actualizar_tema(self.tema, paleta)
         self._export_pag_cache_key = None
         self._emitir_paginacion_export()
+        self._highlighter.actualizar_color_papel(paleta.get("paper", "#FDFBF7"))
         self._highlighter.rehighlight()
         if self._coincidencias_busqueda:
             self._resaltar_coincidencias()

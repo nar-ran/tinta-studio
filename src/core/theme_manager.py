@@ -393,7 +393,9 @@ TEMAS: Dict[str, Dict[str, Any]] = {
         "red": "#E06C75",
         "ink": "#2C2825",
         "on": "#181A1F",
-        "canvas": "#121418"
+        "canvas": "#121418",
+        "paper": "#282C34",
+        "paper_ink": "#E2E4EA",
     },
     "pergamino": {
         "id": "pergamino",
@@ -414,7 +416,9 @@ TEMAS: Dict[str, Dict[str, Any]] = {
         "red": "#A83B44",
         "ink": "#2C2825",
         "on": "#FFFFFF",
-        "canvas": "#D9D2C5"
+        "canvas": "#D9D2C5",
+        "paper": "#FDFBF7",
+        "paper_ink": "#2C2825",
     },
     "bosque": {
         "id": "bosque",
@@ -435,7 +439,9 @@ TEMAS: Dict[str, Dict[str, Any]] = {
         "red": "#D9776E",
         "ink": "#262A26",
         "on": "#131916",
-        "canvas": "#0E1210"
+        "canvas": "#0E1210",
+        "paper": "#1F2823",
+        "paper_ink": "#DCE5DF",
     },
     "contraste": {
         "id": "contraste",
@@ -456,7 +462,9 @@ TEMAS: Dict[str, Dict[str, Any]] = {
         "red": "#FF6B7A",
         "ink": "#000000",
         "on": "#000000",
-        "canvas": "#000000"
+        "canvas": "#000000",
+        "paper": "#141414",
+        "paper_ink": "#FFFFFF",
     }
 }
 
@@ -485,19 +493,44 @@ def _es_tema_oscuro(nombre_tema: Optional[str]) -> bool:
     return QColor(pal.get("bg", "#E7E1D6")).lightnessF() < 0.4
 
 
-def resolver_papel(nombre_papel: str = "marfil", nombre_tema: Optional[str] = None) -> str:
+def _derivar_papel_tema(paleta: Dict[str, Any]) -> tuple[str, str]:
+    """Devuelve (paper, paper_ink) propios del tema, o los deriva según R6-05."""
+    p_def = str(paleta.get("paper") or "").strip().upper()
+    t_def = str(paleta.get("paper_ink") or "").strip().upper()
+    if not p_def:
+        bg_c = QColor(str(paleta.get("bg", "#E7E1D6")))
+        if bg_c.lightnessF() >= 0.4:
+            r = round(255 * 0.85 + bg_c.red() * 0.15)
+            g = round(255 * 0.85 + bg_c.green() * 0.15)
+            b = round(255 * 0.85 + bg_c.blue() * 0.15)
+            p_def = QColor(r, g, b).name().upper()
+        else:
+            pan_c = QColor(str(paleta.get("panel", "#21252B")))
+            p_def = pan_c.lighter(106).name().upper()
+    if not t_def:
+        t_def = str(paleta.get("ink") or paleta.get("text") or "#2C2825").strip().upper()
+    return p_def, t_def
+
+
+def resolver_papel(nombre_papel: str = "auto", nombre_tema: Optional[str] = None) -> str:
     if nombre_papel == "auto":
-        return "grafito" if _es_tema_oscuro(nombre_tema) else "marfil"
-    return nombre_papel if nombre_papel in PAPELES_TINTAS else "marfil"
+        return "auto"
+    return nombre_papel if nombre_papel in PAPELES_TINTAS else "auto"
 
 
-def obtener_color_papel(nombre_papel: str = "marfil", nombre_tema: Optional[str] = None) -> str:
+def obtener_color_papel(nombre_papel: str = "auto", nombre_tema: Optional[str] = None) -> str:
     clave = resolver_papel(nombre_papel, nombre_tema)
+    if clave == "auto":
+        pal = TEMAS.get(nombre_tema or "pergamino", TEMAS["pergamino"])
+        return _derivar_papel_tema(pal)[0]
     return PAPELES_COLORES.get(clave, PAPELES_COLORES["marfil"])
 
 
-def obtener_tinta_papel(nombre_papel: str = "marfil", nombre_tema: Optional[str] = None) -> str:
+def obtener_tinta_papel(nombre_papel: str = "auto", nombre_tema: Optional[str] = None) -> str:
     clave = resolver_papel(nombre_papel, nombre_tema)
+    if clave == "auto":
+        pal = TEMAS.get(nombre_tema or "pergamino", TEMAS["pergamino"])
+        return _derivar_papel_tema(pal)[1]
     return PAPELES_TINTAS.get(clave, PAPELES_TINTAS["marfil"])
 
 
@@ -550,8 +583,14 @@ def validar_tema_dict(datos: Any) -> tuple[Optional[Dict[str, Any]], list[str], 
     papel_opc = datos.get("papel")
     if papel_opc is not None and str(papel_opc).strip() != "":
         p_norm = str(papel_opc).strip()
-        if p_norm not in ("marfil", "blanco", "sepia", "grafito", "noche_calida"):
+        if p_norm not in ("marfil", "blanco", "sepia", "grafito", "noche_calida", "auto"):
             errores.append(f"La clave opcional «papel» tiene un valor no válido: {p_norm!r}.")
+
+    for clave_pap in ("paper", "paper_ink"):
+        val_p = datos.get(clave_pap)
+        if val_p is not None and str(val_p).strip() != "":
+            if not _HEX_RE.match(str(val_p).strip()):
+                errores.append(f"La clave opcional «{clave_pap}» debe tener formato #RRGGBB (recibido: {val_p!r}).")
 
     if errores:
         return None, errores, advertencias
@@ -566,6 +605,13 @@ def validar_tema_dict(datos: Any) -> tuple[Optional[Dict[str, Any]], list[str], 
         norm[clave] = str(datos[clave]).strip().upper()
     if papel_opc is not None and str(papel_opc).strip() != "":
         norm["papel"] = str(papel_opc).strip()
+    for clave_pap in ("paper", "paper_ink"):
+        val_p = datos.get(clave_pap)
+        if val_p is not None and str(val_p).strip() != "":
+            norm[clave_pap] = str(val_p).strip().upper()
+    paper_der, ink_der = _derivar_papel_tema(norm)
+    norm.setdefault("paper", paper_der)
+    norm.setdefault("paper_ink", ink_der)
 
     ratio_text = contraste_wcag(norm["text"], norm["bg"])
     if ratio_text < 4.5:
@@ -643,6 +689,10 @@ def exportar_tema_json(tema_id: str, ruta_destino: str | Path) -> None:
         salida[clave] = t[clave]
     if t.get("papel"):
         salida["papel"] = t["papel"]
+    if t.get("paper"):
+        salida["paper"] = t["paper"]
+    if t.get("paper_ink"):
+        salida["paper_ink"] = t["paper_ink"]
     Path(ruta_destino).write_text(json.dumps(salida, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
@@ -659,8 +709,8 @@ class ThemeManager(QObject):
         # DECISIÓN: R2-45 — Se mantiene "pergamino" como tema por defecto al arrancar en lugar de oscuro (#181A1F).
         guardado = str(self._settings.value("tema", "pergamino"))
         self._tema = guardado if guardado in TEMAS else "pergamino"
-        papel_guardado = str(self._settings.value("papel", "marfil"))
-        self._papel = papel_guardado if papel_guardado in PAPELES_COLORES else "marfil"
+        papel_guardado = str(self._settings.value("papel", "auto"))
+        self._papel = papel_guardado if papel_guardado in PAPELES_COLORES else "auto"
         self._qss_extra_path = str(self._settings.value("qss_personalizado", ""))
         self._idioma = str(self._settings.value("idioma_ui", "es"))
         self.aplicar_a_aplicacion()
