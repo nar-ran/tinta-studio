@@ -632,11 +632,11 @@ class TopBar(QFrame):
     def _crear_fila_herramientas(self) -> QFrame:
         frame = QFrame()
         frame.setObjectName("top_bar_fila_herramientas")
-        frame.setFixedHeight(44)
+        frame.setFixedHeight(50)
 
         layout = QHBoxLayout(frame)
-        layout.setContentsMargins(10, 0, 10, 0)
-        layout.setSpacing(6)
+        layout.setContentsMargins(16, 6, 16, 6)
+        layout.setSpacing(8)
 
         self.btn_toggle_izq = self._crear_boton_icono(
             "ri.side-bar-line", "Panel de capítulos", 30, 30

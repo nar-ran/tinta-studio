@@ -918,17 +918,20 @@ class CharacterGraphView(QFrame):
         raiz.setContentsMargins(0, 0, 0, 0)
         raiz.setSpacing(0)
 
-        # Barra superior del grafo (44 px)
+        # Barra superior del grafo en 2 filas limpias (evita recortes a 1000-1280 px)
         barra = QFrame()
         barra.setObjectName("graph_toolbar")
-        barra.setFixedHeight(44)
-        b_layout = QHBoxLayout(barra)
-        b_layout.setContentsMargins(14, 0, 14, 0)
-        b_layout.setSpacing(8)
+        barra_v = QVBoxLayout(barra)
+        barra_v.setContentsMargins(16, 6, 16, 6)
+        barra_v.setSpacing(6)
+
+        fila_1 = QHBoxLayout()
+        fila_1.setContentsMargins(0, 0, 0, 0)
+        fila_1.setSpacing(10)
 
         lbl_tit = QLabel("Vínculos de personajes")
         lbl_tit.setObjectName("graph_titulo")
-        b_layout.addWidget(lbl_tit)
+        fila_1.addWidget(lbl_tit)
 
         seg_sub = QFrame()
         seg_sub.setObjectName("seg_grupo")
@@ -950,7 +953,7 @@ class CharacterGraphView(QFrame):
         self.btn_subvista_timeline.clicked.connect(lambda: self._cambiar_subvista(1))
         ls.addWidget(self.btn_subvista_mapa)
         ls.addWidget(self.btn_subvista_timeline)
-        b_layout.addWidget(seg_sub)
+        fila_1.addWidget(seg_sub)
 
         self.btn_nuevo_pj = QPushButton("Personaje")
         self.btn_nuevo_pj.setObjectName("graph_btn_accion")
@@ -959,7 +962,7 @@ class CharacterGraphView(QFrame):
         self.btn_nuevo_pj.setIcon(obtener_icono("ph.user-plus", color=self.paleta["blue"], tamano=14))
         self.btn_nuevo_pj.setIconSize(QSize(14, 14))
         self.btn_nuevo_pj.clicked.connect(self._agregar_personaje_dialogo)
-        b_layout.addWidget(self.btn_nuevo_pj)
+        fila_1.addWidget(self.btn_nuevo_pj)
 
         self.btn_nueva_rel = QPushButton("Relación")
         self.btn_nueva_rel.setObjectName("graph_btn_accion")
@@ -968,61 +971,9 @@ class CharacterGraphView(QFrame):
         self.btn_nueva_rel.setIcon(obtener_icono("ph.arrow-right", color=self.paleta["blue"], tamano=14))
         self.btn_nueva_rel.setIconSize(QSize(14, 14))
         self.btn_nueva_rel.clicked.connect(self._agregar_relacion_dialogo)
-        b_layout.addWidget(self.btn_nueva_rel)
+        fila_1.addWidget(self.btn_nueva_rel)
 
-        self.combo_filtro_categoria = QComboBox()
-        self.combo_filtro_categoria.setFixedHeight(28)
-        self.combo_filtro_categoria.addItem("Todas las categorías", "")
-        for cat in CATEGORIAS_NODO:
-            self.combo_filtro_categoria.addItem(cat, cat)
-        self.combo_filtro_categoria.currentIndexChanged.connect(lambda _: self.refrescar_grafo())
-        b_layout.addWidget(self.combo_filtro_categoria)
-
-        self.chk_mostrar_mundo = QCheckBox("Mostrar mundo")
-        self.chk_mostrar_mundo.setChecked(True)
-        self.chk_mostrar_mundo.toggled.connect(lambda _: self.refrescar_grafo())
-        b_layout.addWidget(self.chk_mostrar_mundo)
-
-        # Modo de vista (Acumulado | Este capítulo | Reparto completo)
-        seg_vista = QFrame()
-        seg_vista.setObjectName("seg_grupo")
-        lv = QHBoxLayout(seg_vista)
-        lv.setContentsMargins(2, 2, 2, 2)
-        lv.setSpacing(2)
-        grp_vista = QButtonGroup(seg_vista)
-        grp_vista.setExclusive(True)
-        self._btns_vista: dict[str, QPushButton] = {}
-        for txt_v, key_v in [("Acumulado", "acumulado"), ("Este capítulo", "capitulo"), ("Reparto completo", "todos")]:
-            bv = QPushButton(txt_v)
-            bv.setCheckable(True)
-            bv.setFixedHeight(22)
-            bv.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-            if key_v == "acumulado":
-                bv.setChecked(True)
-            bv.clicked.connect(lambda _=False, k=key_v: self._seleccionar_modo_vista(k))
-            grp_vista.addButton(bv)
-            lv.addWidget(bv)
-            self._btns_vista[key_v] = bv
-        b_layout.addWidget(seg_vista)
-
-        self.btn_reordenar = QPushButton("Reordenar")
-        self.btn_reordenar.setObjectName("graph_btn_accion")
-        self.btn_reordenar.setFixedHeight(28)
-        self.btn_reordenar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_reordenar.clicked.connect(self._reordenar_visibles)
-        b_layout.addWidget(self.btn_reordenar)
-
-        self.btn_filtro_olvidados = QPushButton("Olvidados (0)")
-        self.btn_filtro_olvidados.setObjectName("graph_btn_accion")
-        self.btn_filtro_olvidados.setCheckable(True)
-        self.btn_filtro_olvidados.setFixedHeight(28)
-        self.btn_filtro_olvidados.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_filtro_olvidados.setIcon(obtener_icono("ph.clock", color=self.paleta["gold"], tamano=14))
-        self.btn_filtro_olvidados.setIconSize(QSize(14, 14))
-        self.btn_filtro_olvidados.toggled.connect(lambda _: self._actualizar_por_capitulo())
-        b_layout.addWidget(self.btn_filtro_olvidados)
-
-        b_layout.addStretch(1)
+        fila_1.addStretch(1)
 
         for texto_leg, color_key in [
             ("Protagonista", "gold"),
@@ -1038,14 +989,75 @@ class CharacterGraphView(QFrame):
             self._aros_leyenda.append((aro, color_key))
             lbl = QLabel(texto_leg)
             lbl.setObjectName("graph_leyenda")
-            b_layout.addWidget(aro)
-            b_layout.addWidget(lbl)
-            b_layout.addSpacing(8)
+            fila_1.addWidget(aro)
+            fila_1.addWidget(lbl)
+            fila_1.addSpacing(8)
 
         lbl_fut = QLabel("--- Aún no ocurre")
         lbl_fut.setObjectName("graph_leyenda")
-        b_layout.addWidget(lbl_fut)
+        fila_1.addWidget(lbl_fut)
+        barra_v.addLayout(fila_1)
 
+        self.barra_filtros_grafo = QWidget()
+        fila_2 = QHBoxLayout(self.barra_filtros_grafo)
+        fila_2.setContentsMargins(0, 0, 0, 0)
+        fila_2.setSpacing(10)
+
+        self.combo_filtro_categoria = QComboBox()
+        self.combo_filtro_categoria.setFixedHeight(28)
+        self.combo_filtro_categoria.setMinimumWidth(160)
+        self.combo_filtro_categoria.addItem("Todas las categorías", "")
+        for cat in CATEGORIAS_NODO:
+            self.combo_filtro_categoria.addItem(cat, cat)
+        self.combo_filtro_categoria.currentIndexChanged.connect(lambda _: self.refrescar_grafo())
+        fila_2.addWidget(self.combo_filtro_categoria)
+
+        self.chk_mostrar_mundo = QCheckBox("Mostrar mundo")
+        self.chk_mostrar_mundo.setChecked(True)
+        self.chk_mostrar_mundo.toggled.connect(lambda _: self.refrescar_grafo())
+        fila_2.addWidget(self.chk_mostrar_mundo)
+
+        # Modo de vista (Acumulado | Este capítulo | Reparto completo)
+        seg_vista = QFrame()
+        seg_vista.setObjectName("seg_grupo")
+        lv = QHBoxLayout(seg_vista)
+        lv.setContentsMargins(2, 2, 2, 2)
+        lv.setSpacing(2)
+        grp_vista = QButtonGroup(seg_vista)
+        grp_vista.setExclusive(True)
+        self._btns_vista: dict[str, QPushButton] = {}
+        for txt_v, key_v in [("Acumulado", "acumulado"), ("Este capítulo", "capitulo"), ("Reparto completo", "todos")]:
+            bv = QPushButton(txt_v)
+            bv.setCheckable(True)
+            bv.setFixedHeight(24)
+            bv.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            if key_v == "acumulado":
+                bv.setChecked(True)
+            bv.clicked.connect(lambda _=False, k=key_v: self._seleccionar_modo_vista(k))
+            grp_vista.addButton(bv)
+            lv.addWidget(bv)
+            self._btns_vista[key_v] = bv
+        fila_2.addWidget(seg_vista)
+
+        self.btn_reordenar = QPushButton("Reordenar")
+        self.btn_reordenar.setObjectName("graph_btn_accion")
+        self.btn_reordenar.setFixedHeight(28)
+        self.btn_reordenar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_reordenar.clicked.connect(self._reordenar_visibles)
+        fila_2.addWidget(self.btn_reordenar)
+
+        self.btn_filtro_olvidados = QPushButton("Olvidados (0)")
+        self.btn_filtro_olvidados.setObjectName("graph_btn_accion")
+        self.btn_filtro_olvidados.setCheckable(True)
+        self.btn_filtro_olvidados.setFixedHeight(28)
+        self.btn_filtro_olvidados.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_filtro_olvidados.setIcon(obtener_icono("ph.clock", color=self.paleta["gold"], tamano=14))
+        self.btn_filtro_olvidados.setIconSize(QSize(14, 14))
+        self.btn_filtro_olvidados.toggled.connect(lambda _: self._actualizar_por_capitulo())
+        fila_2.addWidget(self.btn_filtro_olvidados)
+        fila_2.addStretch(1)
+
+        barra_v.addWidget(self.barra_filtros_grafo)
         raiz.addWidget(barra)
 
         # Cuerpo: Lienzo + Línea de tiempo a la izquierda, Ficha a la derecha en QSplitter
@@ -1320,6 +1332,8 @@ class CharacterGraphView(QFrame):
         self.stack_grafo_tl.setCurrentIndex(idx)
         self.btn_subvista_mapa.setChecked(idx == 0)
         self.btn_subvista_timeline.setChecked(idx == 1)
+        if hasattr(self, "barra_filtros_grafo"):
+            self.barra_filtros_grafo.setVisible(idx == 0)
         if idx == 1:
             self._refrescar_timeline()
 
@@ -2198,6 +2212,28 @@ class CharacterGraphView(QFrame):
             }}
             #graph_btn_accion:hover, #graph_btn_tl:hover {{
                 background-color: {t['hover']};
+            }}
+            #seg_grupo {{
+                background-color: {t['bg']};
+                border: 1px solid {t['line']};
+                border-radius: 5px;
+            }}
+            #seg_grupo QPushButton {{
+                background-color: transparent;
+                border: none;
+                border-radius: 4px;
+                padding: 0 10px;
+                color: {t['muted']};
+                font-size: 11.5px;
+            }}
+            #seg_grupo QPushButton:hover {{
+                color: {t['text']};
+                background-color: {t['hover']};
+            }}
+            #seg_grupo QPushButton:checked {{
+                background-color: {t['panel']};
+                color: {t['head']};
+                font-weight: 600;
             }}
             #graph_leyenda {{
                 font-size: 11.5px;
