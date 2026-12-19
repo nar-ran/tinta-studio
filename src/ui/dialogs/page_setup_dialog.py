@@ -13,14 +13,14 @@ from src.core.pagina import (
     mm_a_px,
     obtener_todos_los_formatos,
 )
-from src.core.theme_manager import obtener_paleta
+from src.core.theme_manager import obtener_paleta, ThemeManager
 
 
 class PageSetupDialog(QDialog):
-    def __init__(self, config_actual: dict = None, tema: str = "pergamino", parent=None):
+    def __init__(self, config_actual: dict = None, tema: str | None = None, parent=None):
         super().__init__(parent)
-        self.tema = tema
-        self.paleta = obtener_paleta(tema)
+        self.tema = tema or ThemeManager.instancia().tema_actual()
+        self.paleta = obtener_paleta(self.tema)
         self._bloqueo_eventos = False
 
         cfg = config_actual or {}

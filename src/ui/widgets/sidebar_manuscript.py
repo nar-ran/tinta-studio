@@ -39,6 +39,14 @@ class CapituloListModel(QAbstractListModel):
         cap = self._capitulos[index.row()]
         if role == Qt.ItemDataRole.DisplayRole:
             return cap.titulo
+        if role == Qt.ItemDataRole.ToolTipRole:
+            etiquetas_estado = {
+                "borrador": "Borrador",
+                "revisado": "Revisado",
+                "final": "Final",
+            }
+            est = etiquetas_estado.get((cap.estado or "borrador").lower(), "Borrador")
+            return f"Estado: {est}"
         if role == Qt.ItemDataRole.UserRole:
             return cap.a_dict()
         return None

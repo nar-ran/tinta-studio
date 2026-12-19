@@ -13,7 +13,7 @@ from src.core.backup_service import (
 )
 from src.core.icon_manager import obtener_icono
 from src.core.tareas_async import TareaRunnable
-from src.core.theme_manager import obtener_paleta
+from src.core.theme_manager import obtener_paleta, ThemeManager
 
 
 class BackupDialog(QDialog):
@@ -22,14 +22,14 @@ class BackupDialog(QDialog):
         ruta_proyecto: str,
         carpeta_respaldos: Optional[str] = None,
         antes_de_respaldar: Optional[Callable[[], bool]] = None,
-        tema: str = "pergamino",
+        tema: Optional[str] = None,
         parent=None
     ):
         super().__init__(parent)
         self.ruta_proyecto = str(ruta_proyecto)
         self.antes_de_respaldar = antes_de_respaldar
-        self.tema = tema
-        self.paleta = obtener_paleta(tema)
+        self.tema = tema or ThemeManager.instancia().tema_actual()
+        self.paleta = obtener_paleta(self.tema)
 
         self.carpeta_destino = (
             carpeta_respaldos

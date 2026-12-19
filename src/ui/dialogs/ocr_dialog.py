@@ -3,12 +3,15 @@ import shutil
 from typing import Optional
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QComboBox, QSlider, QTextEdit, QListWidget, QFileDialog,
-    QMessageBox, QFrame, QProgressDialog
+    QComboBox, QSlider, QTextEdit, QListWidget, QListWidgetItem, QFileDialog,
+    QMessageBox, QFrame, QProgressDialog, QButtonGroup
 )
-from PySide6.QtCore import Qt, Signal, QThreadPool
-from PySide6.QtGui import QPixmap, QImage
+from PySide6.QtCore import Qt, Signal, QThreadPool, QSize
+from PySide6.QtGui import (
+    QPixmap, QImage, QColor, QTextCharFormat, QTextBlockFormat, QTextCursor, QTextDocument
+)
 
+from src.core.icon_manager import obtener_icono
 from src.core.tareas_async import TareaRunnable
 from src.core.theme_manager import obtener_estilo_dialogos, ThemeManager
 
@@ -152,121 +155,309 @@ def _ejecutar_ocr_local(ruta_imagen: str, idioma: str, umbral: int, usar_tessera
 
 
 class OCRDialog(QDialog):
-    """Pantalla 03 · Digitalización de cuadernos con OCR local (RapidOCR latino / Tesseract opcional)."""
+    """Pantalla 03 · Digitalización de cuadernos con OCR local."""
 
     texto_listo = Signal(str, str)  # (texto, destino: cursor | capitulo_nuevo | final_capitulo)
 
-    def __init__(self, parent=None):
+    def __init__(self, capitulo_ref: str = "", linea_cursor: int = 1, parent=None):
         super().__init__(parent)
         self.setObjectName("OCRDialog")
         self.setWindowTitle("Digitalizar cuaderno (OCR)")
-        self.setMinimumSize(820, 520)
+        self.resize(980, 620)
+        self.setMinimumSize(860, 540)
         self.setAcceptDrops(True)
         self.ruta_imagen: Optional[str] = None
         self._imagen_original = None
+        self._capitulo_ref = capitulo_ref or "Cap. actual"
+        self._linea_cursor = max(1, int(linea_cursor or 1))
+        self._palabras_dudosas: list[dict] = []
 
         self._inicializar_ui()
         self.setStyleSheet(obtener_estilo_dialogos(ThemeManager.instancia().tema_actual()))
 
+    def _crear_segmentado(self, opciones: list[tuple[str, str]]) -> tuple[QFrame, QButtonGroup, dict[str, QPushButton]]:
+        frame = QFrame()
+        frame.setObjectName("seg_grupo")
+        lay = QHBoxLayout(frame)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.setSpacing(2)
+        grupo = QButtonGroup(frame)
+        grupo.setExclusive(True)
+        botones: dict[str, QPushButton] = {}
+        for idx, (texto, val) in enumerate(opciones):
+            btn = QPushButton(texto)
+            btn.setProperty("seg_opcion", True)
+            btn.setCheckable(True)
+            btn.setFixedHeight(24)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            if idx == 0:
+                btn.setChecked(True)
+            grupo.addButton(btn)
+            lay.addWidget(btn)
+            botones[val] = btn
+        return frame, grupo, botones
+
     def _inicializar_ui(self):
-        raiz = QVBoxLayout(self)
-        raiz.setContentsMargins(16, 16, 16, 16)
-        raiz.setSpacing(12)
-
         t = ThemeManager.instancia().paleta_actual()
-        lbl_cabecera = QLabel("DIGITALIZACIÓN DE CUADERNOS FÍSICOS (OCR LOCAL)")
-        lbl_cabecera.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; letter-spacing: 1px; color: {t['muted']};"
-        )
-        raiz.addWidget(lbl_cabecera)
+        raiz = QVBoxLayout(self)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
 
-        cuerpo = QHBoxLayout()
-        cuerpo.setSpacing(16)
+        # Cabecera 44 px
+        header = QFrame()
+        header.setObjectName("ocr_header")
+        header.setFixedHeight(44)
+        h_lay = QHBoxLayout(header)
+        h_lay.setContentsMargins(18, 0, 18, 0)
+        h_lay.setSpacing(10)
+        lbl_ic = QLabel()
+        lbl_ic.setPixmap(obtener_icono("ph.camera", color=t["gold"], tamano=16).pixmap(16, 16))
+        h_lay.addWidget(lbl_ic)
+        lbl_cab = QLabel("DIGITALIZACIÓN DE CUADERNOS FÍSICOS (OCR LOCAL)")
+        lbl_cab.setObjectName("ocr_header_titulo")
+        h_lay.addWidget(lbl_cab)
+        h_lay.addStretch(1)
+        raiz.addWidget(header)
 
-        # Columna izquierda: Imagen y controles
+        # Cuerpo en 2 columnas separadas por línea vertical
+        cuerpo_frame = QFrame()
+        cuerpo = QHBoxLayout(cuerpo_frame)
+        cuerpo.setContentsMargins(20, 16, 20, 16)
+        cuerpo.setSpacing(18)
+
+        # --- Columna izquierda ---
         col_izq = QVBoxLayout()
-        col_izq.setSpacing(8)
+        col_izq.setSpacing(10)
+
+        hdr_izq = QHBoxLayout()
+        lbl_s_izq = QLabel("IMAGEN ORIGINAL (MANUSCRITO)")
+        lbl_s_izq.setObjectName("ocr_sec_titulo")
+        hdr_izq.addWidget(lbl_s_izq)
+        hdr_izq.addStretch(1)
+        lbl_fmt = QLabel("JPG · PNG · TIFF")
+        lbl_fmt.setObjectName("ocr_sec_meta")
+        hdr_izq.addWidget(lbl_fmt)
+        col_izq.addLayout(hdr_izq)
 
         self.lbl_preview = QLabel("Arrastra una foto aquí o pulsa «Cargar foto»\n(JPG, PNG, TIFF)")
+        self.lbl_preview.setObjectName("ocr_preview")
         self.lbl_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_preview.setMinimumSize(340, 280)
-        self.lbl_preview.setFrameShape(QFrame.Shape.StyledPanel)
+        self.lbl_preview.setMinimumSize(360, 260)
         col_izq.addWidget(self.lbl_preview, 1)
 
-        fila_img = QHBoxLayout()
-        btn_cargar = QPushButton("Cargar foto…")
-        btn_cargar.clicked.connect(self._cargar_foto)
-        fila_img.addWidget(btn_cargar)
+        # Idioma del texto (selector segmentado + combo oculto por compatibilidad)
+        fila_idioma = QHBoxLayout()
+        fila_idioma.setSpacing(10)
+        lbl_id_tit = QLabel("Idioma del texto:")
+        lbl_id_tit.setObjectName("ocr_sec_meta")
+        fila_idioma.addWidget(lbl_id_tit)
+
+        seg_id, _grp_id, self._btns_idioma = self._crear_segmentado([("Español", "spa"), ("English", "eng")])
+        fila_idioma.addWidget(seg_id)
+        self.lbl_pista_idioma = QLabel("Conserva tildes, ñ y signos ¿ ¡")
+        self.lbl_pista_idioma.setObjectName("ocr_pista_idioma_ok")
+        fila_idioma.addWidget(self.lbl_pista_idioma, 1)
+        col_izq.addLayout(fila_idioma)
 
         self.combo_idioma = QComboBox()
         self.combo_idioma.addItem("Español (spa)", "spa")
         self.combo_idioma.addItem("English (eng)", "eng")
-        fila_img.addWidget(self.combo_idioma)
-        col_izq.addLayout(fila_img)
+        self.combo_idioma.hide()
+        self._btns_idioma["spa"].clicked.connect(lambda: self._seleccionar_idioma("spa"))
+        self._btns_idioma["eng"].clicked.connect(lambda: self._seleccionar_idioma("eng"))
 
+        # Slider umbral adaptativo
         fila_umbral = QHBoxLayout()
-        fila_umbral.addWidget(QLabel("Contraste / umbral:"))
+        lbl_u = QLabel("Contraste / umbral adaptativo (binarizar):")
+        lbl_u.setObjectName("ocr_sec_meta")
+        fila_umbral.addWidget(lbl_u)
         self.slider_umbral = QSlider(Qt.Orientation.Horizontal)
         self.slider_umbral.setRange(0, 220)
         self.slider_umbral.setValue(140)
         self.lbl_umbral_val = QLabel("140")
-        self.lbl_umbral_val.setMinimumWidth(28)
+        self.lbl_umbral_val.setMinimumWidth(30)
         self.lbl_umbral_val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.slider_umbral.valueChanged.connect(self._on_umbral_cambiado)
         fila_umbral.addWidget(self.slider_umbral, 1)
         fila_umbral.addWidget(self.lbl_umbral_val)
         col_izq.addLayout(fila_umbral)
 
-        self.btn_reconocer = QPushButton("Reconocer texto")
-        self.btn_reconocer.setObjectName("btn_primario")
+        fila_acciones_izq = QHBoxLayout()
+        fila_acciones_izq.setSpacing(10)
+        btn_cargar = QPushButton("Cargar foto…")
+        btn_cargar.setProperty("variante", "secundario")
+        btn_cargar.setFixedHeight(34)
+        btn_cargar.clicked.connect(self._cargar_foto)
+        fila_acciones_izq.addWidget(btn_cargar)
+
+        self.btn_reconocer = QPushButton("Escanear con OCR")
         self.btn_reconocer.setProperty("variante", "accion")
         self.btn_reconocer.setFixedHeight(34)
         self.btn_reconocer.setEnabled(False)
         self.btn_reconocer.clicked.connect(self._procesar_ocr)
-        col_izq.addWidget(self.btn_reconocer)
+        fila_acciones_izq.addWidget(self.btn_reconocer)
+
+        lbl_async = QLabel("Procesado en segundo plano")
+        lbl_async.setObjectName("ocr_hint_async")
+        fila_acciones_izq.addWidget(lbl_async)
+        fila_acciones_izq.addStretch(1)
+        col_izq.addLayout(fila_acciones_izq)
         cuerpo.addLayout(col_izq, 1)
 
-        # Columna derecha: Texto reconocido y confianza
-        col_der = QVBoxLayout()
-        col_der.setSpacing(8)
+        # Separador vertical
+        sep_v = QFrame()
+        sep_v.setObjectName("ocr_sep_v")
+        cuerpo.addWidget(sep_v)
 
+        # --- Columna derecha ---
+        col_der = QVBoxLayout()
+        col_der.setSpacing(10)
+
+        hdr_der = QHBoxLayout()
+        lbl_s_der = QLabel("TEXTO DIGITALIZADO (EDITABLE)")
+        lbl_s_der.setObjectName("ocr_sec_titulo")
+        hdr_der.addWidget(lbl_s_der)
+        hdr_der.addStretch(1)
         self.lbl_confianza = QLabel("Confianza media: —")
-        col_der.addWidget(self.lbl_confianza)
+        self.lbl_confianza.setObjectName("ocr_confianza_ok")
+        hdr_der.addWidget(self.lbl_confianza)
+        col_der.addLayout(hdr_der)
 
         self.txt_resultado = QTextEdit()
+        self.txt_resultado.setObjectName("ocr_texto_papel")
         self.txt_resultado.setPlaceholderText("Aquí aparecerá el texto reconocido para que lo revises…")
-        col_der.addWidget(self.txt_resultado, 1)
+        self._aplicar_formato_papel_ocr()
+        col_der.addWidget(self.txt_resultado, 2)
 
-        col_der.addWidget(QLabel("Palabras con baja confianza:"))
+        lbl_bajas_tit = QLabel("PALABRAS CON BAJA CONFIANZA")
+        lbl_bajas_tit.setObjectName("ocr_sec_titulo")
+        col_der.addWidget(lbl_bajas_tit)
+
         self.lista_bajas = QListWidget()
-        self.lista_bajas.setFixedHeight(90)
+        self.lista_bajas.setObjectName("ocr_lista_bajas")
+        self.lista_bajas.setFixedHeight(96)
+        self.lista_bajas.setIconSize(QSize(14, 14))
+        self.lista_bajas.itemClicked.connect(self._seleccionar_palabra_baja)
         col_der.addWidget(self.lista_bajas)
 
         fila_dest = QHBoxLayout()
-        fila_dest.addWidget(QLabel("Dónde insertar:"))
+        fila_dest.setSpacing(10)
+        lbl_d_tit = QLabel("Dónde insertar:")
+        lbl_d_tit.setObjectName("ocr_sec_meta")
+        fila_dest.addWidget(lbl_d_tit)
+
+        seg_dest, _grp_dest, self._btns_destino = self._crear_segmentado([
+            ("En el cursor", "cursor"),
+            ("Al final del capítulo", "final_capitulo"),
+            ("Capítulo nuevo", "capitulo_nuevo"),
+        ])
+        fila_dest.addWidget(seg_dest)
+        fila_dest.addStretch(1)
+        col_der.addLayout(fila_dest)
+
         self.combo_destino = QComboBox()
         self.combo_destino.addItem("En el cursor", "cursor")
         self.combo_destino.addItem("Al final del capítulo", "final_capitulo")
         self.combo_destino.addItem("Capítulo nuevo", "capitulo_nuevo")
-        fila_dest.addWidget(self.combo_destino, 1)
-        col_der.addLayout(fila_dest)
+        self.combo_destino.hide()
+        for val, btn in self._btns_destino.items():
+            btn.clicked.connect(lambda _=False, v=val: self._seleccionar_destino(v))
 
         cuerpo.addLayout(col_der, 1)
-        raiz.addLayout(cuerpo, 1)
+        raiz.addWidget(cuerpo_frame, 1)
 
-        fila_btns = QHBoxLayout()
-        fila_btns.addStretch(1)
+        # Pie del diálogo
+        footer = QFrame()
+        footer.setObjectName("ocr_footer")
+        f_lay = QHBoxLayout(footer)
+        f_lay.setContentsMargins(18, 12, 18, 12)
+        f_lay.addStretch(1)
         btn_cerrar = QPushButton("Cerrar")
+        btn_cerrar.setProperty("variante", "secundario")
+        btn_cerrar.setFixedHeight(38)
         btn_cerrar.clicked.connect(self.reject)
-        fila_btns.addWidget(btn_cerrar)
+        f_lay.addWidget(btn_cerrar)
 
-        self.btn_insertar = QPushButton("Insertar en manuscrito")
-        self.btn_insertar.setObjectName("btn_primario")
+        self.btn_insertar = QPushButton()
         self.btn_insertar.setProperty("variante", "exito")
-        self.btn_insertar.setFixedHeight(34)
+        self.btn_insertar.setFixedHeight(38)
         self.btn_insertar.clicked.connect(self._insertar)
-        fila_btns.addWidget(self.btn_insertar)
-        raiz.addLayout(fila_btns)
+        f_lay.addWidget(self.btn_insertar)
+        raiz.addWidget(footer)
+
+        self._actualizar_texto_boton_insertar()
+
+    def _seleccionar_idioma(self, codigo: str):
+        idx = self.combo_idioma.findData(codigo)
+        if idx >= 0:
+            self.combo_idioma.setCurrentIndex(idx)
+        if codigo == "eng":
+            self.lbl_pista_idioma.setText("Modelo inglés: se perderán tildes, ñ y ¿ ¡")
+            self.lbl_pista_idioma.setObjectName("ocr_pista_idioma_warn")
+        else:
+            self.lbl_pista_idioma.setText("Conserva tildes, ñ y signos ¿ ¡")
+            self.lbl_pista_idioma.setObjectName("ocr_pista_idioma_ok")
+        self.lbl_pista_idioma.style().unpolish(self.lbl_pista_idioma)
+        self.lbl_pista_idioma.style().polish(self.lbl_pista_idioma)
+
+    def _seleccionar_destino(self, destino: str):
+        idx = self.combo_destino.findData(destino)
+        if idx >= 0:
+            self.combo_destino.setCurrentIndex(idx)
+        self._actualizar_texto_boton_insertar()
+
+    def _actualizar_texto_boton_insertar(self):
+        dest = self.combo_destino.currentData()
+        if dest == "cursor":
+            self.btn_insertar.setText(f"Insertar en el cursor · {self._capitulo_ref}, línea {self._linea_cursor}")
+        elif dest == "final_capitulo":
+            self.btn_insertar.setText(f"Insertar al final de «{self._capitulo_ref}»")
+        else:
+            self.btn_insertar.setText("Insertar en capítulo nuevo")
+
+    def _aplicar_formato_papel_ocr(self):
+        cur = self.txt_resultado.textCursor()
+        cur.select(QTextCursor.SelectionType.Document)
+        bf = QTextBlockFormat()
+        bf.setAlignment(Qt.AlignmentFlag.AlignJustify)
+        bf.setLineHeight(185, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+        cur.mergeBlockFormat(bf)
+
+    def _resaltar_dudosas_en_texto(self, bajas_detalle: list[dict]):
+        self._palabras_dudosas = list(bajas_detalle or [])
+        doc = self.txt_resultado.document()
+        selecciones = []
+        for item in self._palabras_dudosas:
+            palabra = str(item.get("palabra", "")).strip()
+            conf = float(item.get("conf", 70))
+            if not palabra:
+                continue
+            cur = doc.find(palabra, 0, QTextDocument.FindFlag.FindWholeWords)
+            while not cur.isNull():
+                extra = QTextEdit.ExtraSelection()
+                extra.cursor = cur
+                fmt = QTextCharFormat()
+                if conf < 60:
+                    fmt.setBackground(QColor(224, 108, 117, int(255 * 0.22)))
+                    fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SingleUnderline)
+                    fmt.setUnderlineColor(QColor("#E06C75"))
+                else:
+                    fmt.setBackground(QColor(229, 192, 123, int(255 * 0.35)))
+                    fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SingleUnderline)
+                    fmt.setUnderlineColor(QColor("#C9A04F"))
+                extra.format = fmt
+                selecciones.append(extra)
+                cur = doc.find(palabra, cur, QTextDocument.FindFlag.FindWholeWords)
+        self.txt_resultado.setExtraSelections(selecciones)
+
+    def _seleccionar_palabra_baja(self, item: QListWidgetItem):
+        palabra = item.data(Qt.ItemDataRole.UserRole) or item.text().split(" ")[0]
+        if not palabra:
+            return
+        cur = self.txt_resultado.document().find(str(palabra), 0, QTextDocument.FindFlag.FindWholeWords)
+        if not cur.isNull():
+            self.txt_resultado.setTextCursor(cur)
+            self.txt_resultado.setFocus()
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
@@ -357,10 +548,36 @@ class OCRDialog(QDialog):
             progreso.close()
             self.btn_reconocer.setEnabled(True)
             self.txt_resultado.setPlainText(res.get("texto", ""))
+            self._aplicar_formato_papel_ocr()
             self.lbl_confianza.setText(f"Confianza media: {res.get('confianza', 0)} %")
             self.lista_bajas.clear()
-            for item in res.get("bajas", []):
-                self.lista_bajas.addItem(item)
+
+            t = ThemeManager.instancia().paleta_actual()
+            detalle = res.get("bajas_detalle") or []
+            if not detalle:
+                for raw in res.get("bajas", []):
+                    partes = str(raw).rsplit("(", 1)
+                    pal = partes[0].strip()
+                    pct = 65.0
+                    if len(partes) == 2:
+                        try:
+                            pct = float(partes[1].rstrip("%) "))
+                        except ValueError:
+                            pct = 65.0
+                    detalle.append({"palabra": pal, "conf": pct, "alternativas": []})
+
+            self._resaltar_dudosas_en_texto(detalle)
+            for item_d in detalle:
+                pal = str(item_d.get("palabra", "")).strip()
+                conf = float(item_d.get("conf", 70))
+                alts = item_d.get("alternativas") or []
+                alt_txt = f"  →  {', '.join(alts)}" if alts else ""
+                txt = f"{pal}{alt_txt}  ({int(round(conf))} %)"
+                li = QListWidgetItem(txt)
+                li.setData(Qt.ItemDataRole.UserRole, pal)
+                color_ic = t["red"] if conf < 60 else t["gold"]
+                li.setIcon(obtener_icono("ph.warning", color=color_ic, tamano=14))
+                self.lista_bajas.addItem(li)
 
         def on_err(msg: str):
             progreso.close()

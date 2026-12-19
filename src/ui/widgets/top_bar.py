@@ -674,9 +674,17 @@ class TopBar(QFrame):
         self.btn_zen.setIcon(obtener_icono("ph.moon-stars", color=color_icono, tamano=14))
         self.fila_herramientas.setVisible(not activo)
 
+    def _etiqueta_fuente(self, fuente: str) -> str:
+        from PySide6.QtGui import QFontDatabase
+        f = (fuente or "Georgia").strip()
+        if f and f not in QFontDatabase.families():
+            return f"{f} (no instalada)"
+        return f
+
     def _al_cambiar_fuente(self, texto: str):
-        if texto and texto.strip():
-            self.fuente_cambiada.emit(texto.strip())
+        limpio = (texto or "").replace(" (no instalada)", "").strip()
+        if limpio:
+            self.fuente_cambiada.emit(limpio)
 
     def _al_cambiar_tamano(self, texto: str):
         limpio = texto.replace("pt", "").strip()
@@ -703,9 +711,11 @@ class TopBar(QFrame):
             QSignalBlocker(self.combo_interlineado),
         ]
         try:
-            idx_f = self.combo_fuente.findText(fuente or "Georgia", Qt.MatchFlag.MatchContains)
+            idx_f = self.combo_fuente.findText(fuente or "Georgia", Qt.MatchFlag.MatchExactly)
             if idx_f >= 0:
                 self.combo_fuente.setCurrentIndex(idx_f)
+            else:
+                self.combo_fuente.setEditText(self._etiqueta_fuente(fuente or "Georgia"))
             idx_t = self.combo_tamano.findText(f"{int(tamano or 13)} pt")
             if idx_t >= 0:
                 self.combo_tamano.setCurrentIndex(idx_t)
@@ -760,12 +770,10 @@ class TopBar(QFrame):
                 self.combo_fuente.setEditText("")
             else:
                 idx_f = self.combo_fuente.findText(fuente, Qt.MatchFlag.MatchExactly)
-                if idx_f < 0:
-                    idx_f = self.combo_fuente.findText(fuente, Qt.MatchFlag.MatchContains)
                 if idx_f >= 0:
                     self.combo_fuente.setCurrentIndex(idx_f)
                 else:
-                    self.combo_fuente.setEditText(fuente)
+                    self.combo_fuente.setEditText(self._etiqueta_fuente(fuente))
 
             tam_val = datos.get("tamano", 13)
             if not tam_val:

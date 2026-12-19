@@ -3,7 +3,8 @@ from typing import List
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QComboBox,
     QPushButton, QFrame, QListWidget, QListWidgetItem, QCheckBox,
-    QLineEdit, QFileDialog, QMessageBox, QGraphicsDropShadowEffect, QProgressDialog
+    QLineEdit, QFileDialog, QMessageBox, QGraphicsDropShadowEffect, QProgressDialog,
+    QButtonGroup
 )
 from PySide6.QtCore import Qt, QSize, QThreadPool
 from PySide6.QtGui import QCursor, QColor
@@ -12,7 +13,7 @@ from src.core.export_docx import exportar_a_docx, html_a_parrafos
 from src.core.export_epub import exportar_a_epub
 from src.core.icon_manager import obtener_icono
 from src.core.tareas_async import TareaRunnable
-from src.core.theme_manager import obtener_paleta
+from src.core.theme_manager import obtener_paleta, obtener_estilo_dialogos
 
 
 class ExportDialog(QDialog):
@@ -85,21 +86,34 @@ class ExportDialog(QDialog):
         col_izq.setSpacing(14)
 
         fila_presets = QHBoxLayout()
-        fila_presets.setSpacing(8)
+        seg_presets = QFrame()
+        seg_presets.setObjectName("seg_grupo")
+        seg_lay = QHBoxLayout(seg_presets)
+        seg_lay.setContentsMargins(2, 2, 2, 2)
+        seg_lay.setSpacing(2)
+        grp_presets = QButtonGroup(seg_presets)
+        grp_presets.setExclusive(True)
+
         self.btn_preset_editorial = QPushButton("Estándar editorial / certamen")
-        self.btn_preset_editorial.setObjectName("export_btn_link")
+        self.btn_preset_editorial.setProperty("seg_opcion", True)
         self.btn_preset_editorial.setCheckable(True)
         self.btn_preset_editorial.setChecked(True)
+        self.btn_preset_editorial.setFixedHeight(24)
         self.btn_preset_editorial.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_preset_editorial.clicked.connect(lambda: self._aplicar_preset_exportacion("editorial"))
-        fila_presets.addWidget(self.btn_preset_editorial)
+        grp_presets.addButton(self.btn_preset_editorial)
+        seg_lay.addWidget(self.btn_preset_editorial)
 
         self.btn_preset_manuscrito = QPushButton("Como en el manuscrito")
-        self.btn_preset_manuscrito.setObjectName("export_btn_link")
+        self.btn_preset_manuscrito.setProperty("seg_opcion", True)
         self.btn_preset_manuscrito.setCheckable(True)
+        self.btn_preset_manuscrito.setFixedHeight(24)
         self.btn_preset_manuscrito.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_preset_manuscrito.clicked.connect(lambda: self._aplicar_preset_exportacion("manuscrito"))
-        fila_presets.addWidget(self.btn_preset_manuscrito)
+        grp_presets.addButton(self.btn_preset_manuscrito)
+        seg_lay.addWidget(self.btn_preset_manuscrito)
+
+        fila_presets.addWidget(seg_presets)
         fila_presets.addStretch(1)
         col_izq.addLayout(fila_presets)
 
@@ -579,12 +593,8 @@ class ExportDialog(QDialog):
 
     def _aplicar_estilo(self):
         t = self.paleta
-        self.setStyleSheet(f"""
-            QDialog {{
-                background-color: {t['bg']};
-                color: {t['text']};
-                font-family: 'Segoe UI', system-ui, sans-serif;
-            }}
+        base_qss = obtener_estilo_dialogos(self.tema)
+        self.setStyleSheet(base_qss + f"""
             #export_header, #export_footer {{
                 background-color: {t['panel']};
                 border-bottom: 1px solid {t['line']};
@@ -609,24 +619,6 @@ class ExportDialog(QDialog):
                 font-size: 12px;
                 color: {t['muted']};
             }}
-            QComboBox, #export_input {{
-                background-color: {t['panel']};
-                border: 1px solid {t['line']};
-                border-radius: 4px;
-                padding: 0 10px;
-                color: {t['head']};
-                font-size: 12.5px;
-            }}
-            QComboBox:hover, #export_input:focus {{
-                border-color: {t['gold']};
-            }}
-            QComboBox QAbstractItemView {{
-                background-color: {t['panel']};
-                border: 1px solid {t['line']};
-                color: {t['text']};
-                selection-background-color: {t['hover']};
-                selection-color: {t['head']};
-            }}
             #lista_capitulos_exportar {{
                 background-color: {t['panel']};
                 border: 1px solid {t['line']};
@@ -641,21 +633,6 @@ class ExportDialog(QDialog):
             }}
             #lista_capitulos_exportar::item:hover {{
                 background-color: {t['hover']};
-            }}
-            QCheckBox {{
-                font-size: 12.5px;
-                color: {t['text']};
-                spacing: 6px;
-            }}
-            #export_btn_link {{
-                background: transparent;
-                border: none;
-                color: {t['blue']};
-                font-size: 11.5px;
-                padding: 2px 4px;
-            }}
-            #export_btn_link:hover {{
-                text-decoration: underline;
             }}
             #export_preview_hoja {{
                 background-color: #FFFFFF;

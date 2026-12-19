@@ -69,6 +69,7 @@ def test_r3_13_lienzo_continuo_680px_100pct_sangria_y_estimacion_paginas(qtbot, 
 def test_r3_14_cursor_ink_resaltado_55pct_y_corrector_ortografico(qtbot):
     canvas = EditorCanvas(tema="pergamino")
     qtbot.addWidget(canvas)
+    canvas.establecer_corrector_activo(True)
     canvas.show()
     ed = canvas.editor_texto
 
@@ -108,4 +109,5 @@ def test_r3_14_cursor_ink_resaltado_55pct_y_corrector_ortografico(qtbot):
         r for r in rangos_off
         if r.format.underlineStyle() == QTextCharFormat.UnderlineStyle.SpellCheckUnderline
     ]
+    canvas.establecer_corrector_activo(True)
     canvas.close()

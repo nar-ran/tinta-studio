@@ -370,7 +370,7 @@ TEMAS: Dict[str, Dict[str, Any]] = {
         "line": "#333842",
         "hover": "#2C313A",
         "text": "#D7DAE0",
-        "muted": "#8B929E",
+        "muted": "#939AA6",
         "dim": "#5C6370",
         "head": "#F0F1F4",
         "gold": "#E5C07B",
@@ -391,15 +391,15 @@ TEMAS: Dict[str, Dict[str, Any]] = {
         "line": "#D3CBBD",
         "hover": "#EAE4D9",
         "text": "#3A342E",
-        "muted": "#6F665B",
+        "muted": "#685F54",
         "dim": "#A1978A",
         "head": "#1F1B17",
         "gold": "#9A6B1E",
         "gold_hover": "#845B17",
         "gold_pressed": "#6C4A11",
-        "green": "#4F7F2E",
+        "green": "#426D25",
         "blue": "#2C66A0",
-        "red": "#AE3F48",
+        "red": "#A83B44",
         "ink": "#2C2825",
         "on": "#FFFFFF",
         "canvas": "#D9D2C5"
@@ -412,7 +412,7 @@ TEMAS: Dict[str, Dict[str, Any]] = {
         "line": "#2B3731",
         "hover": "#232E29",
         "text": "#D2DCD6",
-        "muted": "#86958D",
+        "muted": "#8A9991",
         "dim": "#56635C",
         "head": "#EEF3F0",
         "gold": "#D9B870",
@@ -1194,6 +1194,20 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         padding: 6px;
     }}
 
+    #graph_btn_accion {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        padding: 0 12px;
+        color: {t['blue']};
+        font-size: 12.5px;
+        font-weight: 500;
+    }}
+    #graph_btn_accion:hover {{
+        background-color: {t['hover']};
+        border-color: {t['blue']};
+    }}
+
     #status_bar {{
         background-color: {t['panel']};
         border-top: 1px solid {t['line']};
@@ -1428,8 +1442,70 @@ def obtener_estilo_dialogos(nombre_tema: str = "pergamino") -> str:
         font-size: 11.5px;
         color: {t['gold']};
     }}
-    #pref_footer {{
+    #pref_footer, #ocr_footer {{
         background-color: {t['panel']};
         border-top: 1px solid {t['line']};
+    }}
+    #ocr_header {{
+        background-color: {t['panel']};
+        border-bottom: 1px solid {t['line']};
+    }}
+    #ocr_header_titulo {{
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 1px;
+        color: {t['head']};
+    }}
+    #ocr_sec_titulo {{
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 1px;
+        color: {t['muted']};
+    }}
+    #ocr_sec_meta {{
+        font-size: 11.5px;
+        color: {t['muted']};
+    }}
+    #ocr_confianza_ok {{
+        font-size: 11.5px;
+        font-weight: 600;
+        color: {t['green']};
+    }}
+    #ocr_sep_v {{
+        background-color: {t['line']};
+        min-width: 1px;
+        max-width: 1px;
+    }}
+    #ocr_preview {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        color: {t['muted']};
+    }}
+    #ocr_texto_papel {{
+        background-color: {obtener_color_papel(ThemeManager.instancia().papel_actual())};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        font-family: 'Georgia', serif;
+        font-size: 15px;
+        color: {obtener_paleta('pergamino')['ink']};
+        padding: 12px 14px;
+    }}
+    #ocr_pista_idioma_ok {{
+        font-size: 11.5px;
+        color: {t['green']};
+    }}
+    #ocr_pista_idioma_warn {{
+        font-size: 11.5px;
+        color: {t['red']};
+    }}
+    #ocr_hint_async {{
+        font-size: 11.5px;
+        color: {t['green']};
+    }}
+    #ocr_lista_bajas {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
     }}
     """
