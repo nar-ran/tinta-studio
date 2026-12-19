@@ -451,6 +451,7 @@ class PreferencesDialog(QDialog):
         self.chk_sinonimos = Interruptor(True)
         self.chk_diario = Interruptor(True)
         self.chk_notas = Interruptor(True)
+        self.chk_corrector = Interruptor(False)
 
         herramientas = [
             (self.chk_ritmo, "ph.activity", "Índice de legibilidad (Ritmo)",
@@ -463,6 +464,8 @@ class PreferencesDialog(QDialog):
              "Registra palabras diarias, racha consecutiva y mejor franja horaria.", "Inspector derecho · Diario"),
             (self.chk_notas, "ph.note-pencil", "Notas de escena",
              "Block de apuntes específico de cada capítulo.", "Inspector derecho · Notas"),
+            (self.chk_corrector, "ph.check-circle", "Corrector ortográfico",
+             "Subraya palabras fuera del diccionario español RLA-ES.", "Lienzo"),
         ]
         for sw, ic_id, nombre, desc, ubic in herramientas:
             fila = QFrame()
@@ -674,6 +677,7 @@ class PreferencesDialog(QDialog):
         self.chk_sinonimos.setChecked(self._settings.value("inspector/sinonimos", True, type=bool))
         self.chk_diario.setChecked(self._settings.value("inspector/diario", True, type=bool))
         self.chk_notas.setChecked(self._settings.value("inspector/notas", True, type=bool))
+        self.chk_corrector.setChecked(self._settings.value("editor/corrector_ortografico", False, type=bool))
         self._actualizar_estado_herramientas()
 
         auto_ms = int(self._settings.value("seguridad/autoguardado_ms", 3000))
@@ -740,6 +744,7 @@ class PreferencesDialog(QDialog):
         self._settings.setValue("inspector/sinonimos", self.chk_sinonimos.isChecked())
         self._settings.setValue("inspector/diario", self.chk_diario.isChecked())
         self._settings.setValue("inspector/notas", self.chk_notas.isChecked())
+        self._settings.setValue("editor/corrector_ortografico", self.chk_corrector.isChecked())
         self._settings.setValue("seguridad/autoguardado_ms", self.combo_autoguardado.currentData())
         self._settings.setValue("seguridad/respaldo_auto", self.combo_respaldo_auto.currentData())
         self._settings.setValue("seguridad/copias_conservar", self.combo_copias.currentData())
@@ -763,6 +768,7 @@ class PreferencesDialog(QDialog):
                 "sinonimos": self.chk_sinonimos.isChecked(),
                 "diario": self.chk_diario.isChecked(),
                 "notas": self.chk_notas.isChecked(),
+                "corrector": self.chk_corrector.isChecked(),
             },
         }
         self.preferencias_aplicadas.emit(datos)

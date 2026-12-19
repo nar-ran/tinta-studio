@@ -1,4 +1,5 @@
 from datetime import date, datetime
+import json
 import logging
 import os
 from pathlib import Path
@@ -21,7 +22,13 @@ from src.core.history_manager import obtener_info_archivo_tinta, registrar_proye
 from src.core.backup_service import ejecutar_respaldo_automatico_si_corresponde, restaurar_respaldo
 from src.core.texto import contar_palabras, formatear_encabezado_capitulo
 from src.database.connection import crear_nuevo_proyecto
-from src.database.repository import actualizar_metadatos_proyecto_bd, cargar_diario_bd, registrar_diario_bd
+from src.database.repository import (
+    actualizar_metadatos_proyecto_bd,
+    cargar_clave_config_bd,
+    cargar_diario_bd,
+    guardar_clave_config_bd,
+    registrar_diario_bd,
+)
 from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog, ProjectPropertiesDialog
 from src.ui.dialogs.ocr_dialog import OCRDialog
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
@@ -166,10 +173,13 @@ class MainWindow(QMainWindow):
         self.sidebar_der.notas_cambiadas.connect(self._on_notas_cambiadas)
         self.sidebar_der.buscar_repeticion.connect(self._ir_a_repeticion_en_editor)
         self.sidebar_der.ir_a_parrafo.connect(lambda n: self._ir_a_repeticion_en_editor("", n))
+        self.sidebar_der.reemplazar_sinonimo.connect(self._reemplazar_con_sinonimo)
         self.editor_canvas.editor_texto.selectionChanged.connect(self._on_seleccion_editor_cambiada)
         self.editor_canvas.busqueda_fuera_limite.connect(self._navegar_busqueda_todo_manuscrito)
         self.editor_canvas.busqueda_actualizada.connect(self._actualizar_etiqueta_busqueda_global)
         self.editor_canvas.zoom_cambiado.connect(self.barra_estado.actualizar_zoom)
+        self.editor_canvas.palabra_ignorada.connect(lambda p: self._guardar_lista_corrector("spellcheck_ignoradas", p))
+        self.editor_canvas.palabra_diccionario.connect(lambda p: self._guardar_lista_corrector("spellcheck_diccionario", p))
         self.barra_estado.zoom_menos.connect(
             lambda: self.editor_canvas.establecer_zoom(self.editor_canvas.zoom_porcentaje() - 10)
         )
@@ -310,6 +320,7 @@ class MainWindow(QMainWindow):
         except (sqlite3.Error, OSError):
             self._registros_diario = []
 
+        self._cargar_listas_corrector()
         cap = self.sidebar_izq.obtener_capitulo_actual()
         self._on_capitulo_seleccionado(cap)
         caps_todos = self.sidebar_izq.obtener_todos_los_capitulos()
@@ -351,7 +362,34 @@ class MainWindow(QMainWindow):
         self._timer_autoguardado.setInterval(auto_ms)
         if "inspector" in datos:
             self.sidebar_der.aplicar_visibilidad_secciones(datos["inspector"])
+            if "corrector" in datos["inspector"]:
+                self.editor_canvas.establecer_corrector_activo(bool(datos["inspector"]["corrector"]))
             self._actualizar_analisis_inspector()
+
+    def _cargar_listas_corrector(self) -> None:
+        if not self.ruta_proyecto:
+            return
+        try:
+            ign = json.loads(cargar_clave_config_bd(self.ruta_proyecto, "spellcheck_ignoradas", "[]"))
+            dic = json.loads(cargar_clave_config_bd(self.ruta_proyecto, "spellcheck_diccionario", "[]"))
+        except (sqlite3.Error, OSError, ValueError):
+            ign, dic = [], []
+        self.editor_canvas.establecer_listas_corrector(ign, dic)
+
+    def _guardar_lista_corrector(self, clave: str, palabra: str) -> None:
+        if not self.ruta_proyecto or not palabra.strip():
+            return
+        try:
+            lista = json.loads(cargar_clave_config_bd(self.ruta_proyecto, clave, "[]"))
+        except (sqlite3.Error, OSError, ValueError):
+            lista = []
+        p_low = palabra.strip().lower()
+        if p_low not in lista:
+            lista.append(p_low)
+            try:
+                guardar_clave_config_bd(self.ruta_proyecto, clave, json.dumps(lista, ensure_ascii=False))
+            except (sqlite3.Error, OSError):
+                pass
 
     def _abrir_ocr(self):
         dlg = OCRDialog(parent=self)
@@ -412,8 +450,20 @@ class MainWindow(QMainWindow):
 
     def _on_seleccion_editor_cambiada(self):
         sel = self.editor_canvas.editor_texto.textCursor().selectedText().strip()
-        if sel and " " not in sel:
+        if sel and " " not in sel and len(sel) <= 40:
             self.sidebar_der.actualizar_sinonimos_palabra(sel)
+        else:
+            self.sidebar_der.actualizar_sinonimos_palabra("")
+
+    def _reemplazar_con_sinonimo(self, sinonimo: str):
+        cur = self.editor_canvas.editor_texto.textCursor()
+        if cur.hasSelection():
+            sel = cur.selectedText()
+            if sel and sel[0].isupper():
+                sinonimo = sinonimo[0].upper() + sinonimo[1:]
+            cur.insertText(sinonimo)
+            self.editor_canvas.editor_texto.setTextCursor(cur)
+            self.editor_canvas.editor_texto.setFocus()
 
     def _contar_coincidencias_en_texto(self, texto: str, termino: str, mayus: bool, completas: bool) -> int:
         if not texto or not termino:

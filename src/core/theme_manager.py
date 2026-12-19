@@ -1111,7 +1111,7 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
 
     #hoja_papel {{
         background-color: {paper};
-        border: 1px solid {t['line']};
+        border: none;
         border-radius: 4px 4px 0 0;
     }}
 
@@ -1139,17 +1139,23 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         border-left: 1px solid {t['line']};
     }}
 
-    #inspector_btn_repeticion {{
-        background: transparent;
-        border: none;
-        text-align: left;
-        padding: 2px 0px;
-        color: {t['text']};
-        font-size: 12px;
+    #inspector_bloque {{
+        background-color: transparent;
+        border-bottom: 1px solid {t['line']};
     }}
 
-    #inspector_btn_repeticion:hover {{
-        color: {t['gold']};
+    #inspector_btn_repeticion, #inspector_alerta_fila {{
+        background: transparent;
+        border: none;
+        border-radius: 4px;
+        text-align: left;
+        padding: 4px 6px;
+        color: {t['text']};
+        font-size: 12.5px;
+    }}
+
+    #inspector_btn_repeticion:hover, #inspector_alerta_fila:hover {{
+        background-color: {t['hover']};
     }}
 
     #inspector_subtitulo {{
@@ -1161,8 +1167,13 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
 
     #inspector_conteo_grande {{
         font-family: 'Georgia', serif;
-        font-size: 24px;
+        font-size: 26px;
         color: {t['head']};
+    }}
+
+    #inspector_conteo_meta {{
+        font-size: 12px;
+        color: {t['muted']};
     }}
 
     #inspector_barra_progreso {{
@@ -1178,9 +1189,88 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         border-radius: 3px;
     }}
 
+    #inspector_barra_ritmo {{
+        max-height: 4px;
+        min-height: 4px;
+        background-color: {t['bg']};
+        border: none;
+        border-radius: 2px;
+    }}
+
+    #inspector_barra_ritmo[nivel="ok"]::chunk {{
+        background-color: {t['green']};
+        border-radius: 2px;
+    }}
+
+    #inspector_barra_ritmo[nivel="medio"]::chunk {{
+        background-color: {t['gold']};
+        border-radius: 2px;
+    }}
+
+    #inspector_barra_ritmo[nivel="alto"]::chunk {{
+        background-color: {t['red']};
+        border-radius: 2px;
+    }}
+
+    #inspector_texto_principal {{
+        font-size: 13px;
+        color: {t['text']};
+    }}
+
+    #inspector_ritmo_ok {{
+        font-size: 13px;
+        font-weight: 600;
+        color: {t['green']};
+    }}
+
+    #inspector_ritmo_medio {{
+        font-size: 13px;
+        font-weight: 600;
+        color: {t['gold']};
+    }}
+
+    #inspector_ritmo_alto {{
+        font-size: 13px;
+        font-weight: 600;
+        color: {t['red']};
+    }}
+
     #inspector_texto_secundario {{
         font-size: 11.5px;
         color: {t['muted']};
+    }}
+
+    #inspector_texto_dim {{
+        font-size: 11px;
+        color: {t['dim']};
+    }}
+
+    #inspector_btn_detalle {{
+        background: transparent;
+        border: none;
+        text-align: left;
+        padding: 2px 0;
+        font-size: 11.5px;
+        color: {t['muted']};
+    }}
+
+    #inspector_btn_detalle:hover {{
+        color: {t['head']};
+    }}
+
+    #inspector_sinonimo_pill {{
+        background-color: transparent;
+        border: 1px solid {t['line']};
+        border-radius: 12px;
+        padding: 3px 9px;
+        font-family: 'Georgia', serif;
+        font-size: 13px;
+        color: {t['text']};
+    }}
+
+    #inspector_sinonimo_pill:hover {{
+        background-color: {t['hover']};
+        border-color: {t['gold']};
     }}
 
     #inspector_input_notas {{
@@ -1189,9 +1279,9 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         border-radius: 4px;
         font-family: 'Georgia', serif;
         font-style: italic;
-        font-size: 12.5px;
+        font-size: 13px;
         color: {t['text']};
-        padding: 6px;
+        padding: 10px 12px;
     }}
 
     #graph_btn_accion {{

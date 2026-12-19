@@ -484,31 +484,37 @@ class NodoPersonajeItem(QGraphicsItem):
             painter.setPen(QPen(halo_color, 6.0))
             _dibujar_forma(circ_rect.adjusted(-2, -2, 2, 2), forma)
 
-        # Fondo del nodo y borde de rol
-        if self.seleccionado:
-            fondo_nodo = QColor(self.paleta["hover"])
-        else:
-            fondo_nodo = QColor(self.paleta.get("paper", self.paleta["panel"]))
+        # Fondo del nodo (<panel> siempre) y borde de rol (2 px, o 3 px si seleccionado)
+        fondo_nodo = QColor(self.paleta["panel"])
         painter.setBrush(fondo_nodo)
-        painter.setPen(QPen(color_rol, 2.2))
+        grosor_borde = 3.0 if self.seleccionado else 2.0
+        painter.setPen(QPen(color_rol, grosor_borde))
         _dibujar_forma(circ_rect, forma)
 
-        # Inicial arriba centrada
+        # Círculo interior de 28 px con fondo <bg> para la inicial (Georgia 13 px, peso 500)
         nombre = self.datos.get("nombre", "?")
         inicial = nombre[0].upper() if nombre else "?"
+        rect_in = QRectF(-14, -27, 28, 28)
+        painter.setBrush(QColor(self.paleta["bg"]))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(rect_in)
+
         painter.setPen(color_rol)
-        painter.setFont(QFont("Georgia", 11))
-        painter.drawText(QRectF(-r, -20, r * 2, 18), Qt.AlignmentFlag.AlignCenter, inicial)
+        font_in = QFont("Georgia")
+        font_in.setPixelSize(13)
+        font_in.setWeight(QFont.Weight.Medium)
+        painter.setFont(font_in)
+        painter.drawText(rect_in, Qt.AlignmentFlag.AlignCenter, inicial)
 
-        # Nombre corto centrado debajo de la inicial
+        # Nombre corto centrado debajo en Georgia 12.5 px con color <head>
         nombre_corto = nombre.split()[0] if nombre.strip() else "?"
-
         painter.setPen(QColor(self.paleta["head"]))
-        font_nom = QFont("Georgia", 9)
+        font_nom = QFont("Georgia")
+        font_nom.setPixelSize(13)
         painter.setFont(font_nom)
         fm = QFontMetrics(font_nom)
         elided = fm.elidedText(nombre_corto, Qt.TextElideMode.ElideRight, r * 2 - 12)
-        painter.drawText(QRectF(-r + 6, 0, r * 2 - 12, 22), Qt.AlignmentFlag.AlignCenter, elided)
+        painter.drawText(QRectF(-r + 6, 4, r * 2 - 12, 22), Qt.AlignmentFlag.AlignCenter, elided)
 
         painter.restore()
 

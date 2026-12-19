@@ -2,14 +2,15 @@ import uuid
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QFrame, QVBoxLayout, QLabel, QTextEdit,
-    QScrollArea, QWidget, QFileDialog, QMessageBox, QInputDialog
+    QFrame, QVBoxLayout, QLabel, QTextEdit, QMenu,
+    QScrollArea, QWidget, QFileDialog, QMessageBox, QInputDialog,
+    QGraphicsScene, QGraphicsPixmapItem, QGraphicsBlurEffect
 )
-from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QSettings, QEvent, QRectF
+from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QSettings, QEvent, QRectF, QRect
 from PySide6.QtGui import (
     QFont, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
     QPainter, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor,
-    QTextImageFormat, QPalette
+    QTextImageFormat, QPalette, QPixmap
 )
 
 from src.core.theme_manager import obtener_paleta, ThemeManager
@@ -24,15 +25,92 @@ ANCHO_HOJA_CONTINUA = 680
 ALTO_MIN_HOJA_CONTINUA = 1100
 
 
+def _desenfocar_capa_sombra(
+    tamano_lienzo: int,
+    rect_recto: QRectF,
+    radio_blur: float,
+    alfa_01: float,
+    offset_y: float,
+) -> QImage:
+    """Genera una capa de sombra con desenfoque gaussiano real mediante QGraphicsBlurEffect."""
+    base = QImage(tamano_lienzo, tamano_lienzo, QImage.Format.Format_ARGB32_Premultiplied)
+    base.fill(Qt.GlobalColor.transparent)
+    p = QPainter(base)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, int(round(255 * alfa_01))))
+    p.drawRoundedRect(rect_recto, 4.0, 4.0)
+    p.end()
+
+    escena = QGraphicsScene()
+    item = QGraphicsPixmapItem(QPixmap.fromImage(base))
+    blur = QGraphicsBlurEffect()
+    blur.setBlurRadius(radio_blur)
+    blur.setBlurHints(QGraphicsBlurEffect.BlurHint.QualityHint)
+    item.setGraphicsEffect(blur)
+    escena.addItem(item)
+
+    salida = QImage(tamano_lienzo, tamano_lienzo, QImage.Format.Format_ARGB32_Premultiplied)
+    salida.fill(Qt.GlobalColor.transparent)
+    p_out = QPainter(salida)
+    p_out.translate(0.0, offset_y)
+    escena.render(p_out, QRectF(0, 0, tamano_lienzo, tamano_lienzo), QRectF(0, 0, tamano_lienzo, tamano_lienzo))
+    p_out.end()
+    return salida
+
+
 class _ContenedorLienzo(QWidget):
-    """Contenedor centrado del lienzo continuo que pinta la doble sombra de la hoja."""
+    """Contenedor centrado del lienzo continuo que pinta la sombra gaussiana en 9-slice."""
+
+    _MARGEN_SOMBRA = 84
+    _TAM_RECT_BASE = 180
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._hoja: QWidget | None = None
+        self._tema_oscuro = False
+        self._pixmap_sombra: QPixmap | None = None
 
     def set_hoja(self, hoja: QWidget) -> None:
         self._hoja = hoja
+
+    def actualizar_tema(self, es_oscuro: bool) -> None:
+        if self._tema_oscuro != es_oscuro or self._pixmap_sombra is None:
+            self._tema_oscuro = es_oscuro
+            self._pixmap_sombra = None
+            self.update()
+
+    def _asegurar_sombra(self) -> QPixmap:
+        if self._pixmap_sombra is not None:
+            return self._pixmap_sombra
+
+        m = self._MARGEN_SOMBRA
+        tam = self._TAM_RECT_BASE + 2 * m
+        rect_base = QRectF(m, m, self._TAM_RECT_BASE, self._TAM_RECT_BASE)
+
+        acum = QImage(tam, tam, QImage.Format.Format_ARGB32_Premultiplied)
+        acum.fill(Qt.GlobalColor.transparent)
+        p = QPainter(acum)
+
+        if self._tema_oscuro:
+            capas = [
+                (70.0, 0.55, 0.0),
+                (50.0, 0.40, 18.0),
+                (6.0, 0.25, 2.0),
+            ]
+        else:
+            capas = [
+                (50.0, 0.22, 18.0),
+                (6.0, 0.10, 2.0),
+            ]
+
+        for radio, alfa, dy in capas:
+            capa = _desenfocar_capa_sombra(tam, rect_base, radio, alfa, dy)
+            p.drawImage(0, 0, capa)
+        p.end()
+
+        self._pixmap_sombra = QPixmap.fromImage(acum)
+        return self._pixmap_sombra
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
@@ -42,40 +120,42 @@ class _ContenedorLienzo(QWidget):
         if rect.isEmpty():
             return
 
+        pix = self._asegurar_sombra()
+        m = self._MARGEN_SOMBRA
+        c = 14  # solapamiento interior para esquinas redondeadas
+        s_in = m + c
+        sw, sh = pix.width(), pix.height()
+        mid_sw = sw - 2 * s_in
+        mid_sh = sh - 2 * s_in
+
+        dest = rect.adjusted(-m, -m, m, m)
+        dx, dy, dw, dh = dest.x(), dest.y(), dest.width(), dest.height()
+        mid_dw = max(1, dw - 2 * s_in)
+        mid_dh = max(1, dh - 2 * s_in)
+
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-
-        # Sombra 1: 0 18px 50px rgba(0, 0, 0, 0.4)
-        for paso in range(12, 0, -1):
-            frac = paso / 12.0
-            expand = round(frac * 26)
-            alfa = int(round((1.0 - frac * 0.88) * 18))
-            painter.setBrush(QColor(0, 0, 0, alfa))
-            r = QRectF(
-                rect.x() - expand * 0.8,
-                rect.y() + 18 * frac - expand * 0.25,
-                rect.width() + expand * 1.6,
-                rect.height() + expand * 0.85,
-            )
-            painter.drawRoundedRect(r, 8.0, 8.0)
-
-        # Sombra 2: 0 2px 6px rgba(0, 0, 0, 0.25)
-        for paso in range(3, 0, -1):
-            alfa = int(round((4 - paso) * 12))
-            painter.setBrush(QColor(0, 0, 0, alfa))
-            r = QRectF(rect.x() - paso, rect.y() + 2, rect.width() + paso * 2, rect.height() + paso)
-            painter.drawRoundedRect(r, 5.0, 5.0)
-
+        # 4 esquinas fijas
+        painter.drawPixmap(QRect(dx, dy, s_in, s_in), pix, QRect(0, 0, s_in, s_in))
+        painter.drawPixmap(QRect(dx + dw - s_in, dy, s_in, s_in), pix, QRect(sw - s_in, 0, s_in, s_in))
+        painter.drawPixmap(QRect(dx, dy + dh - s_in, s_in, s_in), pix, QRect(0, sh - s_in, s_in, s_in))
+        painter.drawPixmap(QRect(dx + dw - s_in, dy + dh - s_in, s_in, s_in), pix, QRect(sw - s_in, sh - s_in, s_in, s_in))
+        # 4 bordes estirados
+        painter.drawPixmap(QRect(dx + s_in, dy, mid_dw, s_in), pix, QRect(s_in, 0, mid_sw, s_in))
+        painter.drawPixmap(QRect(dx + s_in, dy + dh - s_in, mid_dw, s_in), pix, QRect(s_in, sh - s_in, mid_sw, s_in))
+        painter.drawPixmap(QRect(dx, dy + s_in, s_in, mid_dh), pix, QRect(0, s_in, s_in, mid_sh))
+        painter.drawPixmap(QRect(dx + dw - s_in, dy + s_in, s_in, mid_dh), pix, QRect(sw - s_in, s_in, s_in, mid_sh))
         painter.end()
 
 
 class PaginatedTextEdit(QTextEdit):
     paginacion_actualizada = Signal(int, int)
+    palabra_ignorada = Signal(str)
+    palabra_diccionario = Signal(str)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
         self.paleta = obtener_paleta(tema)
+        self._highlighter_ref = None
         self.page_w = 536
         self.page_h = 962
         self.min_alto_editor = 920
@@ -239,9 +319,37 @@ class PaginatedTextEdit(QTextEdit):
         _sup, _inf, izq, der = self.margenes_px
         return max(80, self.page_w - izq - der - 8)
 
-    def contextMenuEvent(self, event) -> None:
-        menu = self.createStandardContextMenu(event.pos())
-        cur = self.cursorForPosition(event.pos())
+    def construir_menu_contextual(self, pos) -> QMenu:
+        menu = self.createStandardContextMenu(pos)
+        cur = self.cursorForPosition(pos)
+
+        # Sugerencias ortográficas si el corrector está activo y la palabra está subrayada
+        if self._highlighter_ref is not None and self._highlighter_ref.activo():
+            cur_pal = QTextCursor(cur)
+            cur_pal.select(QTextCursor.SelectionType.WordUnderCursor)
+            palabra = cur_pal.selectedText().strip()
+            if palabra and not self._highlighter_ref.corrector.es_valida(palabra):
+                sugs = self._highlighter_ref.corrector.sugerir(palabra, max_sug=5)
+                acciones_ort = []
+                for s in sugs:
+                    act_s = menu.addAction(s)
+                    act_s.triggered.connect(
+                        lambda _=False, c=QTextCursor(cur_pal), rep=s: self._reemplazar_palabra_ort(c, rep)
+                    )
+                    acciones_ort.append(act_s)
+                act_ign = menu.addAction("Ignorar en este proyecto")
+                act_ign.triggered.connect(lambda _=False, p=palabra: self.palabra_ignorada.emit(p))
+                act_dic = menu.addAction("Añadir al diccionario")
+                act_dic.triggered.connect(lambda _=False, p=palabra: self.palabra_diccionario.emit(p))
+                acciones_ort.extend([act_ign, act_dic])
+                primera = menu.actions()[0] if menu.actions() else None
+                if primera is not None:
+                    for a in acciones_ort:
+                        menu.removeAction(a)
+                    for a in acciones_ort:
+                        menu.insertAction(primera, a)
+                    menu.insertSeparator(primera)
+
         cur_img = QTextCursor(cur)
         fmt = cur_img.charFormat()
         if not fmt.isImageFormat():
@@ -263,10 +371,18 @@ class PaginatedTextEdit(QTextEdit):
                 )
             act_pie = menu.addAction("Agregar pie de foto…")
             act_pie.triggered.connect(
-                lambda _=False, pos=cur_img.selectionEnd(): self._agregar_pie_de_foto(pos)
+                lambda _=False, p_end=cur_img.selectionEnd(): self._agregar_pie_de_foto(p_end)
             )
             act_quitar = menu.addAction("Quitar imagen")
             act_quitar.triggered.connect(lambda _=False, c=QTextCursor(cur_img): c.removeSelectedText())
+        return menu
+
+    def _reemplazar_palabra_ort(self, cur: QTextCursor, reemplazo: str) -> None:
+        cur.insertText(reemplazo)
+        self.setTextCursor(cur)
+
+    def contextMenuEvent(self, event) -> None:
+        menu = self.construir_menu_contextual(event.pos())
         menu.exec(event.globalPos())
 
     def _agregar_pie_de_foto(self, pos_despues_img: int) -> None:
@@ -389,6 +505,8 @@ class EditorCanvas(QFrame):
     zoom_cambiado = Signal(int)
     deshacer_disponible = Signal(bool)
     rehacer_disponible = Signal(bool)
+    palabra_ignorada = Signal(str)
+    palabra_diccionario = Signal(str)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -432,9 +550,10 @@ class EditorCanvas(QFrame):
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        contenedor_scroll = _ContenedorLienzo()
-        contenedor_scroll.setObjectName("editor_contenedor_scroll")
-        scroll_layout = QVBoxLayout(contenedor_scroll)
+        self._contenedor_scroll = _ContenedorLienzo()
+        self._contenedor_scroll.setObjectName("editor_contenedor_scroll")
+        self._contenedor_scroll.actualizar_tema(QColor(obtener_paleta(self.tema)["bg"]).lightnessF() < 0.4)
+        scroll_layout = QVBoxLayout(self._contenedor_scroll)
         scroll_layout.setContentsMargins(20, 32, 20, 32)
         scroll_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
 
@@ -442,7 +561,7 @@ class EditorCanvas(QFrame):
         self.hoja_papel.setObjectName("hoja_papel")
         self.hoja_papel.setFixedWidth(ANCHO_HOJA_CONTINUA)
         self.hoja_papel.setMinimumHeight(ALTO_MIN_HOJA_CONTINUA)
-        contenedor_scroll.set_hoja(self.hoja_papel)
+        self._contenedor_scroll.set_hoja(self.hoja_papel)
 
         self.hoja_layout = QVBoxLayout(self.hoja_papel)
         self.hoja_layout.setContentsMargins(72, 64, 72, 48)
@@ -461,9 +580,12 @@ class EditorCanvas(QFrame):
         self.editor_texto.document().setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
         self._highlighter = CorrectorOrtograficoHighlighter(
             self.editor_texto.document(),
-            activo=settings.value("editor/corrector_ortografico", True, type=bool),
+            activo=settings.value("editor/corrector_ortografico", False, type=bool),
             parent=self.editor_texto,
         )
+        self.editor_texto._highlighter_ref = self._highlighter
+        self.editor_texto.palabra_ignorada.connect(self._al_ignorar_palabra)
+        self.editor_texto.palabra_diccionario.connect(self._al_agregar_diccionario)
         self.editor_texto.textChanged.connect(self._on_texto_cambiado)
         self.editor_texto.cursorPositionChanged.connect(self._on_posicion_cursor_cambiada)
         self.editor_texto.paginacion_actualizada.connect(self.paginacion_cambiada.emit)
@@ -472,7 +594,7 @@ class EditorCanvas(QFrame):
         self.hoja_layout.addWidget(self.editor_texto)
 
         scroll_layout.addWidget(self.hoja_papel)
-        self.scroll_area.setWidget(contenedor_scroll)
+        self.scroll_area.setWidget(self._contenedor_scroll)
         layout_principal.addWidget(self.scroll_area)
 
         QShortcut(
@@ -1300,13 +1422,28 @@ class EditorCanvas(QFrame):
     def total_paginas(self) -> int:
         return max(1, self.editor_texto.document().pageCount())
 
+    def _al_ignorar_palabra(self, palabra: str) -> None:
+        self._highlighter.ignorar_palabra(palabra)
+        self.palabra_ignorada.emit(palabra)
+
+    def _al_agregar_diccionario(self, palabra: str) -> None:
+        self._highlighter.agregar_al_diccionario(palabra)
+        self.palabra_diccionario.emit(palabra)
+
     def establecer_corrector_activo(self, activo: bool) -> None:
         self._highlighter.establecer_activo(activo)
         QSettings("Tinta Studio", "TintaStudio").setValue("editor/corrector_ortografico", activo)
+
+    def establecer_listas_corrector(self, ignoradas: list[str], diccionario: list[str]) -> None:
+        self._highlighter.corrector.establecer_ignoradas_proyecto(ignoradas)
+        self._highlighter.corrector.establecer_diccionario_usuario(diccionario)
+        if self._highlighter.activo():
+            self._highlighter.rehighlight()
 
     def establecer_nombres_personajes(self, nombres: list[str]) -> None:
         self._highlighter.establecer_nombres_propios(nombres)
 
     def _al_cambiar_tema(self, paleta: dict) -> None:
         self.tema = paleta.get("id", self.tema)
+        self._contenedor_scroll.actualizar_tema(QColor(paleta.get("bg", "#E7E1D6")).lightnessF() < 0.4)
         self.editor_texto.actualizar_tema(self.tema)

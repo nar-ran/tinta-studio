@@ -748,3 +748,22 @@ def cargar_diario_bd(ruta_bd: str | Path) -> List[dict]:
             }
             for f in filas
         ]
+
+
+def guardar_clave_config_bd(ruta_bd: str | Path, clave: str, valor: str) -> None:
+    validar_archivo_tinta(ruta_bd)
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO configuracion (clave, valor) VALUES (?, ?);",
+            (clave, valor),
+        )
+        conn.commit()
+
+
+def cargar_clave_config_bd(ruta_bd: str | Path, clave: str, defecto: str = "") -> str:
+    validar_archivo_tinta(ruta_bd)
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
+        row = conn.execute("SELECT valor FROM configuracion WHERE clave = ?;", (clave,)).fetchone()
+        return str(row["valor"]) if row and row["valor"] is not None else defecto

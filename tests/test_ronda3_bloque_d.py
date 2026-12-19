@@ -84,9 +84,9 @@ def test_r3_16_a_18_exportar_segmentado_grafo_y_ventana_principal(qtbot, tmp_pat
     assert win.vista_personajes.btn_nuevo_pj.height() == 28
     assert win.vista_personajes.btn_nueva_rel.height() == 28
 
-    # R3-18: fuente no instalada muestra "(no instalada)" pero conserva nombre al emitir
+    # R3-18 / R4-05: fuente no instalada muestra "(no instalada)" en tooltip y elide a la derecha
     win.top_bar.establecer_tipografia("FuenteInexistenteXYZ", 13, 1.5)
-    assert "(no instalada)" in win.top_bar.combo_fuente.currentText()
+    assert "(no instalada)" in win.top_bar.combo_fuente.toolTip()
     assert win.top_bar._etiqueta_fuente("FuenteInexistenteXYZ") == "FuenteInexistenteXYZ (no instalada)"
 
     # R3-18: tooltip de estado de capítulo en sidebar

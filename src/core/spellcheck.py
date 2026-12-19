@@ -1,4 +1,4 @@
-"""Corrector ortográfico local en español y resaltador visual para el lienzo."""
+"""Corrector ortográfico local en español (Hunspell RLA-ES vía spylls) y resaltador para el lienzo."""
 
 from __future__ import annotations
 
@@ -11,71 +11,39 @@ from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat, QTextDocument
 
 _RUTA_TESAURO = Path(__file__).resolve().parent.parent.parent / "assets" / "sinonimos_es.json"
+_RUTA_DICC_ES = Path(__file__).resolve().parent.parent.parent / "assets" / "dictionaries" / "es_ES"
 
 _PALABRAS_BASE_ES: frozenset[str] = frozenset({
-    # Artículos, pronombres, preposiciones, conjunciones, adverbios frecuentes
     "el", "la", "los", "las", "un", "una", "unos", "unas", "lo", "al", "del",
     "yo", "tú", "tu", "él", "ella", "ello", "nosotros", "nosotras", "vosotros",
     "ellos", "ellas", "usted", "ustedes", "me", "te", "se", "nos", "os", "le", "les",
     "mi", "mis", "su", "sus", "nuestro", "nuestra", "nuestros", "nuestras",
-    "mío", "mía", "tuyo", "tuya", "suyo", "suya", "este", "esta", "estos", "estas",
-    "ese", "esa", "esos", "esas", "aquel", "aquella", "aquellos", "aquellas",
-    "esto", "eso", "aquello", "que", "qué", "quien", "quién", "quienes", "cual", "cuál",
-    "cuyo", "cuya", "donde", "dónde", "cuando", "cuándo", "como", "cómo", "cuanto", "cuánto",
-    "a", "ante", "bajo", "cabe", "con", "contra", "de", "desde", "durante", "en",
-    "entre", "hacia", "hasta", "mediante", "para", "por", "según", "sin", "so",
-    "sobre", "tras", "versus", "vía",
-    "y", "e", "ni", "o", "u", "pero", "mas", "sino", "aunque", "porque", "pues",
-    "si", "sí", "no", "ya", "aún", "aun", "todavía", "siempre", "nunca", "jamás",
-    "también", "tampoco", "muy", "más", "menos", "tan", "tanto", "algo", "nada",
-    "alguien", "nadie", "todo", "toda", "todos", "todas", "otro", "otra", "otros", "otras",
-    "mismo", "misma", "mismos", "mismas", "cada", "varios", "varias", "poco", "poca",
-    "mucho", "mucha", "muchos", "muchas", "demasiado", "bastante", "casi", "apenas",
-    "aquí", "ahí", "allí", "acá", "allá", "cerca", "lejos", "arriba", "abajo",
-    "dentro", "fuera", "delante", "detrás", "encima", "debajo", "antes", "después",
-    "luego", "entonces", "ahora", "hoy", "ayer", "mañana", "pronto", "tarde", "temprano",
-    "bien", "mal", "así", "mejor", "peor", "solo", "sólo", "quizá", "quizás", "acaso",
-    # Verbos auxiliares y muy comunes (formas principales)
-    "ser", "soy", "eres", "es", "somos", "son", "era", "eras", "éramos", "eran",
-    "fue", "fui", "fuiste", "fuimos", "fueron", "será", "serán", "sería", "sea", "sean",
-    "estar", "estoy", "estás", "está", "estamos", "están", "estaba", "estaban",
-    "estuvo", "estuvieron", "estará", "estaría", "esté", "estén",
-    "haber", "he", "has", "ha", "hay", "hemos", "han", "había", "habían", "hubo",
-    "habrá", "habría", "haya", "hayan",
-    "tener", "tengo", "tienes", "tiene", "tenemos", "tienen", "tenía", "tenían",
-    "tuvo", "tuvieron", "tendrá", "tendría", "tenga",
-    "hacer", "hago", "haces", "hace", "hacemos", "hacen", "hacía", "hizo", "hicieron",
-    "hará", "haría", "haga", "hecho",
-    "poder", "puedo", "puedes", "puede", "podemos", "pueden", "podía", "pudo", "pudieron",
-    "podrá", "podría", "pueda",
-    "decir", "digo", "dices", "dice", "decimos", "dicen", "decía", "dijo", "dijeron",
-    "dirá", "dicho", "preguntó", "respondió", "susurró", "gritó", "murmuró",
-    "ir", "voy", "vas", "va", "vamos", "van", "iba", "iban", "fue", "fueron", "irá", "vaya",
-    "ver", "veo", "ves", "ve", "vemos", "ven", "veía", "vio", "vieron", "verá", "visto",
-    "dar", "doy", "das", "da", "damos", "dan", "daba", "dio", "dieron", "dado",
-    "saber", "sé", "sabes", "sabe", "sabemos", "saben", "sabía", "supo", "sabrá",
-    "querer", "quiero", "quieres", "quiere", "queremos", "quieren", "quería", "quiso",
-    "llegar", "llegó", "llegaron", "pasar", "pasó", "quedar", "quedó", "seguir", "sigues", "sigue",
-    "parecer", "parece", "parecía", "dejar", "dejó", "sentir", "sentía", "sintió",
-    "mirar", "miró", "miraba", "soplar", "soplaba", "caminar", "caminaba", "correr", "corría",
-    "abrir", "abrió", "abierto", "cerrar", "cerró", "cerrado", "volver", "volvió", "vuelto",
-    # Sustantivos y adjetivos cotidianos / literarios frecuentes
-    "vez", "veces", "día", "días", "noche", "noches", "tiempo", "año", "años", "hora", "horas",
-    "momento", "vida", "muerte", "mundo", "casa", "puerta", "ventana", "calle", "ciudad",
-    "pueblo", "camino", "tierra", "cielo", "sol", "luna", "mar", "agua", "fuego", "aire", "viento",
-    "sombra", "sombras", "luz", "luces", "oscuridad", "silencio", "voz", "voces", "palabra", "palabras",
-    "nombre", "historia", "libro", "página", "capítulo", "prólogo", "epílogo", "texto",
-    "hombre", "mujer", "niño", "niña", "persona", "gente", "amigo", "amiga", "familia",
-    "ojo", "ojos", "mano", "manos", "cara", "rostro", "cabeza", "corazón", "cuerpo", "paso", "pasos",
-    "tejado", "tejados", "antiguo", "antigua", "antiguos", "antiguas", "nuevo", "nueva", "nuevos", "nuevas",
-    "grande", "grandes", "pequeño", "pequeña", "largo", "larga", "alto", "alta", "bajo", "baja",
-    "bueno", "buena", "malo", "mala", "primer", "primero", "primera", "último", "última",
-    "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "cien", "mil",
-    "pruebas", "prueba", "ejemplo", "ejemplos", "manuscrito", "tinta",
+    "este", "esta", "estos", "estas", "ese", "esa", "esos", "esas", "aquel", "aquella",
+    "que", "qué", "quien", "quién", "donde", "dónde", "cuando", "cuándo", "como", "cómo",
+    "a", "ante", "bajo", "con", "contra", "de", "desde", "durante", "en", "entre",
+    "hacia", "hasta", "para", "por", "según", "sin", "sobre", "tras",
+    "y", "e", "ni", "o", "u", "pero", "sino", "aunque", "porque", "si", "sí", "no",
+    "ya", "aún", "aun", "todavía", "siempre", "nunca", "también", "tampoco",
+    "muy", "más", "menos", "tan", "tanto", "algo", "nada", "todo", "toda", "todos", "todas",
 })
 
-_RE_PALABRA = re.compile(r"\b[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{2,}\b")
 _RE_ROMANO = re.compile(r"^[IVXLCDM]+$")
+_RE_URL = re.compile(r"(https?://\S+|www\.\S+)", re.IGNORECASE)
+_HUNSPELL_ES_CACHE = None
+_HUNSPELL_INTENTADO = False
+
+
+def _obtener_diccionario_hunspell():
+    global _HUNSPELL_ES_CACHE, _HUNSPELL_INTENTADO
+    if not _HUNSPELL_INTENTADO:
+        _HUNSPELL_INTENTADO = True
+        if _RUTA_DICC_ES.with_suffix(".dic").exists() and _RUTA_DICC_ES.with_suffix(".aff").exists():
+            try:
+                from spylls.hunspell import Dictionary
+                _HUNSPELL_ES_CACHE = Dictionary.from_files(str(_RUTA_DICC_ES))
+            except Exception:
+                _HUNSPELL_ES_CACHE = None
+    return _HUNSPELL_ES_CACHE
 
 
 def _cargar_vocabulario_es() -> frozenset[str]:
@@ -99,14 +67,33 @@ def _cargar_vocabulario_es() -> frozenset[str]:
 
 
 class CorrectorOrtograficoES:
-    """Corrector ortográfico ligero en español basado en diccionario local."""
+    """Corrector ortográfico en español respaldado por Hunspell RLA-ES (spylls)."""
 
     def __init__(self):
+        self._hunspell = _obtener_diccionario_hunspell()
         self._vocab: frozenset[str] = _cargar_vocabulario_es()
-        self._ignoradas: set[str] = set()
+        self._nombres_propios: set[str] = set()
+        self._ignoradas_proyecto: set[str] = set()
+        self._diccionario_usuario: set[str] = set()
 
     def establecer_ignoradas(self, palabras: set[str] | list[str]) -> None:
-        self._ignoradas = {str(p).strip().lower() for p in palabras if str(p).strip()}
+        self._nombres_propios = {str(p).strip().lower() for p in palabras if str(p).strip()}
+
+    def establecer_ignoradas_proyecto(self, palabras: set[str] | list[str]) -> None:
+        self._ignoradas_proyecto = {str(p).strip().lower() for p in palabras if str(p).strip()}
+
+    def establecer_diccionario_usuario(self, palabras: set[str] | list[str]) -> None:
+        self._diccionario_usuario = {str(p).strip().lower() for p in palabras if str(p).strip()}
+
+    def ignorar_palabra(self, palabra: str) -> None:
+        p = unicodedata.normalize("NFC", str(palabra or "").strip().lower())
+        if p:
+            self._ignoradas_proyecto.add(p)
+
+    def agregar_al_diccionario(self, palabra: str) -> None:
+        p = unicodedata.normalize("NFC", str(palabra or "").strip().lower())
+        if p:
+            self._diccionario_usuario.add(p)
 
     def es_valida(self, palabra: str) -> bool:
         if not palabra or len(palabra) < 2:
@@ -118,30 +105,30 @@ class CorrectorOrtograficoES:
             return True
 
         p = unicodedata.normalize("NFC", palabra.lower())
-        if p in self._vocab or p in self._ignoradas:
+        if p in self._nombres_propios or p in self._ignoradas_proyecto or p in self._diccionario_usuario:
             return True
 
-        # Flexiones simples de plural / adverbio / participio / gerundio
-        if p.endswith("s") and p[:-1] in self._vocab:
-            return True
-        if p.endswith("es") and len(p) > 4 and p[:-2] in self._vocab:
-            return True
-        if p.endswith("mente") and len(p) > 7:
-            raiz = p[:-5]
-            if raiz in self._vocab or (raiz.endswith("a") and (raiz[:-1] + "o") in self._vocab):
+        if self._hunspell is not None:
+            if self._hunspell.lookup(p) or self._hunspell.lookup(palabra):
                 return True
-        for suf_v in ("ando", "iendo", "ado", "ido", "aba", "aban", "aron", "ieron"):
-            if p.endswith(suf_v) and len(p) > len(suf_v) + 2:
-                base = p[: -len(suf_v)]
-                if (base + "ar") in self._vocab or (base + "er") in self._vocab or (base + "ir") in self._vocab:
-                    return True
-        return False
+            return False
+
+        return p in self._vocab
+
+    def sugerir(self, palabra: str, max_sug: int = 5) -> list[str]:
+        if not palabra or self._hunspell is None:
+            return []
+        try:
+            sugs = list(self._hunspell.suggest(palabra))
+            return sugs[:max_sug]
+        except Exception:
+            return []
 
 
 class CorrectorOrtograficoHighlighter(QSyntaxHighlighter):
-    """Subraya con línea ondulada #E06C75 palabras fuera del vocabulario español."""
+    """Subraya con línea ondulada #E06C75 palabras fuera del diccionario español."""
 
-    def __init__(self, document: QTextDocument | None = None, activo: bool = True, parent=None):
+    def __init__(self, document: QTextDocument | None = None, activo: bool = False, parent=None):
         super().__init__(parent if parent is not None else document)
         self.corrector = CorrectorOrtograficoES()
         self._activo = activo
@@ -174,15 +161,30 @@ class CorrectorOrtograficoHighlighter(QSyntaxHighlighter):
         if self._activo:
             self.rehighlight()
 
+    def ignorar_palabra(self, palabra: str) -> None:
+        self.corrector.ignorar_palabra(palabra)
+        if self._activo:
+            self.rehighlight()
+
+    def agregar_al_diccionario(self, palabra: str) -> None:
+        self.corrector.agregar_al_diccionario(palabra)
+        if self._activo:
+            self.rehighlight()
+
     def highlightBlock(self, text: str) -> None:
         if not self._activo or not text:
             return
-        # Ignorar el separador "* * *" o encabezados en mayúsculas sostenidas
         if text.strip() == "* * *" or text.isupper():
             return
+
+        rangos_url = [m.span() for m in _RE_URL.finditer(text)]
         it = self._re_palabra.globalMatch(text)
         while it.hasNext():
             m = it.next()
+            inicio = m.capturedStart(0)
+            largo = m.capturedLength(0)
+            if any(u_ini <= inicio < u_fin for u_ini, u_fin in rangos_url):
+                continue
             palabra = m.captured(0)
             if not self.corrector.es_valida(palabra):
-                self.setFormat(m.capturedStart(0), m.capturedLength(0), self._fmt_error)
+                self.setFormat(inicio, largo, self._fmt_error)

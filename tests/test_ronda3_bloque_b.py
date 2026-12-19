@@ -66,15 +66,15 @@ def test_r3_07_a_11_apariencia_herramientas_seguridad_y_atajos(qtbot):
     assert prefs.combo_papel.currentData() == "blanco"
 
     interruptores = prefs.findChildren(Interruptor)
-    assert len(interruptores) == 5
+    assert len(interruptores) == 6
 
-    # Estado inicial: 5 de 5 activadas (por defecto o según QSettings; fijamos los 5)
+    # Estado inicial: fijamos los 6 interruptores
     for sw in interruptores:
         sw.setChecked(True)
-    assert prefs.lbl_herr_conteo.text() == "5 de 5 activadas"
+    assert prefs.lbl_herr_conteo.text() == "6 de 6 activadas"
 
     prefs.chk_ritmo.setChecked(False)
-    assert prefs.lbl_herr_conteo.text() == "4 de 5 activadas"
+    assert prefs.lbl_herr_conteo.text() == "5 de 6 activadas"
 
     filas_atajo = prefs.findChildren(QFrame, "pref_atajo_fila")
     assert len(filas_atajo) == 3

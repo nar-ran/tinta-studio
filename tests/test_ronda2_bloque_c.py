@@ -81,15 +81,23 @@ def test_r2_32_repeticiones_cercanas_excluyen_personajes_y_navegan(qtbot, tmp_pa
     win.editor_canvas.editor_texto.setPlainText(texto)
     win._actualizar_analisis_inspector()
 
+    from PySide6.QtWidgets import QLabel
     botones = [
         win.sidebar_der.layout_repeticiones.itemAt(i).widget()
         for i in range(win.sidebar_der.layout_repeticiones.count())
     ]
-    textos_btn = [b.text() for b in botones if b is not None]
+    textos_btn = [
+        " ".join(lbl.text() for lbl in b.findChildren(QLabel))
+        for b in botones
+        if b is not None
+    ]
     assert not any("jimin" in t.lower() for t in textos_btn)
     assert not any("madrid" in t.lower() for t in textos_btn)
-    btn_espejo = next(b for b in botones if b is not None and "espejo" in b.text())
-    assert "en 200 pal. · párrafo 2" in btn_espejo.text()
+    btn_espejo = next(
+        b for b in botones
+        if b is not None and any("espejo" in lbl.text() for lbl in b.findChildren(QLabel))
+    )
+    assert "en 200 palabras · párrafo 2" in btn_espejo.toolTip()
 
     btn_espejo.click()
     assert win.editor_canvas.editor_texto.textCursor().blockNumber() == 1
@@ -134,13 +142,13 @@ def test_r2_34_diario_registra_palabras_inicio_al_abrir_y_racha_real(qtbot, tmp_
 
     win = MainWindow(ruta_proyecto=str(db))
     qtbot.addWidget(win)
-    assert "Hoy +0 palabras" in win.sidebar_der.lbl_porcentaje.text()
+    assert "hoy +0 palabras" in win.sidebar_der.lbl_porcentaje.text().lower()
 
     win.editor_canvas.editor_texto.setPlainText(
         "Uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince."
     )
     assert win.guardar_proyecto() is True
-    assert "Hoy +5 palabras" in win.sidebar_der.lbl_porcentaje.text()
+    assert "hoy +5 palabras" in win.sidebar_der.lbl_porcentaje.text().lower()
     win.close()
 
     hoy = date.today().isoformat()

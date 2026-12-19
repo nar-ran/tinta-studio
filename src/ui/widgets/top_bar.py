@@ -472,7 +472,7 @@ class TopBar(QFrame):
 
         self.combo_fuente = QFontComboBox()
         self.combo_fuente.setObjectName("combo_fuente")
-        self.combo_fuente.setFixedSize(160, 28)
+        self.combo_fuente.setFixedSize(180, 28)
         self.combo_fuente.setCurrentFont(QFont("Georgia"))
         self.combo_fuente.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.combo_fuente.currentTextChanged.connect(self._al_cambiar_fuente)
@@ -568,10 +568,11 @@ class TopBar(QFrame):
 
         self.btn_raya = QPushButton("—")
         self.btn_raya.setObjectName("btn_quick_insert")
-        self.btn_raya.setFixedSize(34, 30)
+        self.btn_raya.setFixedHeight(30)
+        self.btn_raya.setMinimumWidth(34)
         self.btn_raya.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.btn_raya.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_raya.setStyleSheet("font-family: 'Georgia', serif; font-size: 16px;")
+        self.btn_raya.setStyleSheet("font-family: 'Georgia', serif; font-size: 15px; padding: 0 8px;")
         self.btn_raya.setToolTip("Raya de diálogo (Alt+-)")
         self.btn_raya.clicked.connect(self.insertar_raya.emit)
         layout.addWidget(self.btn_raya)
@@ -681,9 +682,20 @@ class TopBar(QFrame):
             return f"{f} (no instalada)"
         return f
 
+    def _aplicar_texto_fuente(self, fuente: str) -> None:
+        from PySide6.QtGui import QFontMetrics
+        etiq = self._etiqueta_fuente(fuente)
+        self.combo_fuente.setToolTip(etiq)
+        fm = QFontMetrics(self.combo_fuente.font())
+        elidida = fm.elidedText(etiq, Qt.TextElideMode.ElideRight, 146)
+        self.combo_fuente.setEditText(elidida)
+        if self.combo_fuente.lineEdit() is not None:
+            self.combo_fuente.lineEdit().setCursorPosition(0)
+
     def _al_cambiar_fuente(self, texto: str):
         limpio = (texto or "").replace(" (no instalada)", "").strip()
-        if limpio:
+        if limpio and not limpio.endswith("…"):
+            self.combo_fuente.setToolTip(self._etiqueta_fuente(limpio))
             self.fuente_cambiada.emit(limpio)
 
     def _al_cambiar_tamano(self, texto: str):
@@ -714,8 +726,9 @@ class TopBar(QFrame):
             idx_f = self.combo_fuente.findText(fuente or "Georgia", Qt.MatchFlag.MatchExactly)
             if idx_f >= 0:
                 self.combo_fuente.setCurrentIndex(idx_f)
+                self.combo_fuente.setToolTip(fuente or "Georgia")
             else:
-                self.combo_fuente.setEditText(self._etiqueta_fuente(fuente or "Georgia"))
+                self._aplicar_texto_fuente(fuente or "Georgia")
             idx_t = self.combo_tamano.findText(f"{int(tamano or 13)} pt")
             if idx_t >= 0:
                 self.combo_tamano.setCurrentIndex(idx_t)
@@ -772,8 +785,9 @@ class TopBar(QFrame):
                 idx_f = self.combo_fuente.findText(fuente, Qt.MatchFlag.MatchExactly)
                 if idx_f >= 0:
                     self.combo_fuente.setCurrentIndex(idx_f)
+                    self.combo_fuente.setToolTip(fuente)
                 else:
-                    self.combo_fuente.setEditText(self._etiqueta_fuente(fuente))
+                    self._aplicar_texto_fuente(fuente)
 
             tam_val = datos.get("tamano", 13)
             if not tam_val:
