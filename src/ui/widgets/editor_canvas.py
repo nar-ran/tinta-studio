@@ -192,6 +192,10 @@ class PaginatedTextEdit(QTextEdit):
 
     def insertFromMimeData(self, source) -> None:
         if self._pegar_sin_formato or not source.hasHtml():
+            cf_cur = self.currentCharFormat()
+            cf_cur.clearForeground()
+            cf_cur.clearBackground()
+            self.setCurrentCharFormat(cf_cur)
             self.insertPlainText(source.text())
             return
 
@@ -223,6 +227,8 @@ class PaginatedTextEdit(QTextEdit):
                         cf_limpio.setFontItalic(cf_orig.fontItalic())
                         cf_limpio.setFontUnderline(cf_orig.fontUnderline())
                         cf_limpio.setFontStrikeOut(cf_orig.fontStrikeOut())
+                        cf_limpio.clearForeground()
+                        cf_limpio.clearBackground()
                         cur_dest.insertText(frag.text(), cf_limpio)
                     it += 1
                 bloque = bloque.next()

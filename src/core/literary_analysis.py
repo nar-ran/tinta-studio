@@ -155,8 +155,9 @@ def detectar_repeticiones_cercanas(
             if parte:
                 excluir.add(parte.lower())
 
-    # Mapear cada párrafo (1-based) y sus tokens válidos
-    ocurrencias: List[Tuple[str, int]] = []  # (palabra_lower, parrafo_1based)
+    # Primera pasada: detectar nombres propios (mayúscula a mitad de oración al menos una vez)
+    # y recopilar tokens candidatos para excluirlos en todas sus apariciones.
+    tokens_brutos: List[Tuple[str, int]] = []
     offset_base = 0
     for idx_p, parrafo in enumerate(texto.splitlines(), start=1):
         for m in _RE_PALABRA.finditer(parrafo):
@@ -165,9 +166,14 @@ def detectar_repeticiones_cercanas(
             if len(low) <= 3 or low in _STOPWORDS_ES or low in excluir:
                 continue
             if pal[0].isupper() and not _es_inicio_oracion(texto, offset_base + m.start()):
+                excluir.add(low)
                 continue
-            ocurrencias.append((low, idx_p))
+            tokens_brutos.append((low, idx_p))
         offset_base += len(parrafo) + 1
+
+    ocurrencias: List[Tuple[str, int]] = [
+        (low, idx_p) for low, idx_p in tokens_brutos if low not in excluir
+    ]
 
     if not ocurrencias:
         return []
