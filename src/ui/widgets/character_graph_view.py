@@ -116,7 +116,7 @@ class _PersonajeDialog(QDialog):
         f_pj.addRow("Rol:", self.combo_rol)
 
         self.input_alias = QLineEdit(personaje.get("alias", "") if personaje else "")
-        self.input_alias.setPlaceholderText("Ej. Yoongi, Min Yoongi, Suga (separados por comas)")
+        self.input_alias.setPlaceholderText("Ej. Mateo, Mat, El Capitán (separados por comas)")
         f_pj.addRow("Alias:", self.input_alias)
 
         self.input_arquetipo = QLineEdit(personaje.get("arquetipo", "") if personaje else "")
