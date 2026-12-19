@@ -4,13 +4,13 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QLabel, QTextEdit, QMenu,
     QWidget, QFileDialog, QMessageBox, QInputDialog,
-    QGraphicsView, QGraphicsScene, QGraphicsPixmapItem, QGraphicsBlurEffect
+    QGraphicsView, QGraphicsScene
 )
-from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QSettings, QEvent, QRectF, QRect, QPointF
+from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QSettings, QEvent, QRectF, QPointF
 from PySide6.QtGui import (
     QFont, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
     QPainter, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor,
-    QTextImageFormat, QPalette, QPixmap, QTransform
+    QTextImageFormat, QPalette, QTransform
 )
 
 from src.core.theme_manager import obtener_paleta, ThemeManager
@@ -21,130 +21,74 @@ from src.ui.widgets.search_overlay import SearchOverlay
 
 PROP_CITA = QTextFormat.Property.UserProperty + 1
 PROP_SEPARADOR = QTextFormat.Property.UserProperty + 2
+PROP_MARGEN_PAGINA = QTextFormat.Property.UserProperty + 10
+GAP_SEPARACION_PAGINA = 96
 ANCHO_HOJA_CONTINUA = 680
 ALTO_MIN_HOJA_CONTINUA = 1100
 
 
-def _desenfocar_capa_sombra(
-    tamano_lienzo: int,
-    rect_recto: QRectF,
-    radio_blur: float,
-    alfa_01: float,
-    offset_y: float,
-) -> QImage:
-    """Genera una capa de sombra con desenfoque gaussiano real mediante QGraphicsBlurEffect."""
-    base = QImage(tamano_lienzo, tamano_lienzo, QImage.Format.Format_ARGB32_Premultiplied)
-    base.fill(Qt.GlobalColor.transparent)
-    p = QPainter(base)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(0, 0, 0, int(round(255 * alfa_01))))
-    p.drawRoundedRect(rect_recto, 4.0, 4.0)
-    p.end()
+def _limpiar_saltos_visuales_doc(doc: QTextDocument) -> None:
+    """Elimina márgenes temporales de separación visual de páginas sin tocar el historial."""
+    blk = doc.begin()
+    while blk.isValid():
+        fmt = blk.blockFormat()
+        if fmt.boolProperty(PROP_MARGEN_PAGINA):
+            cur = QTextCursor(blk)
+            fmt.setTopMargin(0)
+            fmt.clearProperty(PROP_MARGEN_PAGINA)
+            cur.setBlockFormat(fmt)
+        blk = blk.next()
 
-    escena = QGraphicsScene()
-    item = QGraphicsPixmapItem(QPixmap.fromImage(base))
-    blur = QGraphicsBlurEffect()
-    blur.setBlurRadius(radio_blur)
-    blur.setBlurHints(QGraphicsBlurEffect.BlurHint.QualityHint)
-    item.setGraphicsEffect(blur)
-    escena.addItem(item)
 
-    salida = QImage(tamano_lienzo, tamano_lienzo, QImage.Format.Format_ARGB32_Premultiplied)
-    salida.fill(Qt.GlobalColor.transparent)
-    p_out = QPainter(salida)
-    p_out.translate(0.0, offset_y)
-    escena.render(p_out, QRectF(0, 0, tamano_lienzo, tamano_lienzo), QRectF(0, 0, tamano_lienzo, tamano_lienzo))
-    p_out.end()
-    return salida
+class _HojaPapelFrame(QFrame):
+    """Hoja de papel que pinta los cortes laterales de separación entre páginas."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._marcadores_y: list[int] = []
+        self._offset_editor_y: int = 0
+        self._modo_vista_pagina: str = "paginas"
+        self.paleta = ThemeManager.instancia().paleta_actual()
+
+    def actualizar_cortes(self, marcadores: list[tuple[int, int]], offset_y: int, modo: str, paleta: dict) -> None:
+        self._marcadores_y = [y for _, y in (marcadores or [])]
+        self._offset_editor_y = offset_y
+        self._modo_vista_pagina = modo
+        self.paleta = dict(paleta)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self._modo_vista_pagina != "paginas" or not self._marcadores_y:
+            return
+        painter = QPainter(self)
+        bg_col = QColor(self.paleta.get("bg", "#E7E1D6"))
+        line_col = QColor(self.paleta.get("line", "#D3CBBD"))
+        w = self.width()
+        for y_m in self._marcadores_y:
+            y_gap = self._offset_editor_y + y_m - 60
+            if 0 <= y_gap <= self.height():
+                painter.fillRect(0, y_gap, w, 24, bg_col)
+                painter.setPen(QPen(line_col, 1))
+                painter.drawLine(0, y_gap, w, y_gap)
+                painter.drawLine(0, y_gap + 24, w, y_gap + 24)
+        painter.end()
 
 
 class _ContenedorLienzo(QWidget):
-    """Contenedor centrado del lienzo continuo que pinta la sombra gaussiana en 9-slice."""
-
-    _MARGEN_SOMBRA = 84
-    _TAM_RECT_BASE = 180
+    """Contenedor centrado del lienzo sin difuminado de sombra."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._hoja: QWidget | None = None
         self._tema_oscuro = False
-        self._pixmap_sombra: QPixmap | None = None
 
     def set_hoja(self, hoja: QWidget) -> None:
         self._hoja = hoja
 
     def actualizar_tema(self, es_oscuro: bool) -> None:
-        if self._tema_oscuro != es_oscuro or self._pixmap_sombra is None:
-            self._tema_oscuro = es_oscuro
-            self._pixmap_sombra = None
-            self.update()
-
-    def _asegurar_sombra(self) -> QPixmap:
-        if self._pixmap_sombra is not None:
-            return self._pixmap_sombra
-
-        m = self._MARGEN_SOMBRA
-        tam = self._TAM_RECT_BASE + 2 * m
-        rect_base = QRectF(m, m, self._TAM_RECT_BASE, self._TAM_RECT_BASE)
-
-        acum = QImage(tam, tam, QImage.Format.Format_ARGB32_Premultiplied)
-        acum.fill(Qt.GlobalColor.transparent)
-        p = QPainter(acum)
-
-        if self._tema_oscuro:
-            capas = [
-                (70.0, 0.55, 0.0),
-                (50.0, 0.40, 18.0),
-                (6.0, 0.25, 2.0),
-            ]
-        else:
-            capas = [
-                (50.0, 0.22, 18.0),
-                (6.0, 0.10, 2.0),
-            ]
-
-        for radio, alfa, dy in capas:
-            capa = _desenfocar_capa_sombra(tam, rect_base, radio, alfa, dy)
-            p.drawImage(0, 0, capa)
-        p.end()
-
-        self._pixmap_sombra = QPixmap.fromImage(acum)
-        return self._pixmap_sombra
-
-    def paintEvent(self, event) -> None:
-        super().paintEvent(event)
-        if self._hoja is None or not self._hoja.isVisible():
-            return
-        rect = self._hoja.geometry()
-        if rect.isEmpty():
-            return
-
-        pix = self._asegurar_sombra()
-        m = self._MARGEN_SOMBRA
-        c = 14  # solapamiento interior para esquinas redondeadas
-        s_in = m + c
-        sw, sh = pix.width(), pix.height()
-        mid_sw = sw - 2 * s_in
-        mid_sh = sh - 2 * s_in
-
-        dest = rect.adjusted(-m, -m, m, m)
-        dx, dy, dw, dh = dest.x(), dest.y(), dest.width(), dest.height()
-        mid_dw = max(1, dw - 2 * s_in)
-        mid_dh = max(1, dh - 2 * s_in)
-
-        painter = QPainter(self)
-        # 4 esquinas fijas
-        painter.drawPixmap(QRect(dx, dy, s_in, s_in), pix, QRect(0, 0, s_in, s_in))
-        painter.drawPixmap(QRect(dx + dw - s_in, dy, s_in, s_in), pix, QRect(sw - s_in, 0, s_in, s_in))
-        painter.drawPixmap(QRect(dx, dy + dh - s_in, s_in, s_in), pix, QRect(0, sh - s_in, s_in, s_in))
-        painter.drawPixmap(QRect(dx + dw - s_in, dy + dh - s_in, s_in, s_in), pix, QRect(sw - s_in, sh - s_in, s_in, s_in))
-        # 4 bordes estirados
-        painter.drawPixmap(QRect(dx + s_in, dy, mid_dw, s_in), pix, QRect(s_in, 0, mid_sw, s_in))
-        painter.drawPixmap(QRect(dx + s_in, dy + dh - s_in, mid_dw, s_in), pix, QRect(s_in, sh - s_in, mid_sw, s_in))
-        painter.drawPixmap(QRect(dx, dy + s_in, s_in, mid_dh), pix, QRect(0, s_in, s_in, mid_sh))
-        painter.drawPixmap(QRect(dx + dw - s_in, dy + s_in, s_in, mid_dh), pix, QRect(sw - s_in, s_in, s_in, mid_sh))
-        painter.end()
+        self._tema_oscuro = es_oscuro
+        self.update()
 
 
 class _LienzoGraphicsView(QGraphicsView):
@@ -229,9 +173,13 @@ class PaginatedTextEdit(QTextEdit):
 
     def _aplicar_color_cursor(self):
         ink = self.paleta.get("ink", "#221E1A")
+        paper = self.paleta.get("paper", "#FDFBF7")
         pal = self.palette()
         pal.setColor(QPalette.ColorRole.Text, QColor(ink))
+        pal.setColor(QPalette.ColorRole.Base, QColor(paper))
         self.setPalette(pal)
+        self.viewport().setAutoFillBackground(True)
+        self.viewport().setPalette(pal)
 
     def actualizar_tema(self, tema: str, paleta: dict | None = None):
         self.paleta = dict(paleta) if paleta else ThemeManager.instancia().paleta_actual()
@@ -522,7 +470,48 @@ class PaginatedTextEdit(QTextEdit):
 
     def establecer_modo_vista_pagina(self, modo: str) -> None:
         self._modo_vista_pagina = "infinito" if str(modo or "").lower() == "infinito" else "paginas"
+        if self._modo_vista_pagina == "infinito":
+            self.aplicar_saltos_visuales(set())
         self.viewport().update()
+
+    def aplicar_saltos_visuales(self, indices_bloques: set[int]) -> None:
+        """Inserta o retira espacio vertical real entre páginas sin ensuciar undo ni dirty."""
+        doc = self.document()
+        if doc is None:
+            return
+        tenia_undo = doc.isUndoAvailable()
+        estaba_undo = doc.isUndoRedoEnabled()
+        era_mod = doc.isModified()
+        self._ajustando_tamano = True
+        doc.blockSignals(True)
+        if not tenia_undo and estaba_undo:
+            doc.setUndoRedoEnabled(False)
+        try:
+            blk = doc.begin()
+            idx_b = 0
+            while blk.isValid():
+                fmt = blk.blockFormat()
+                debe = (self._modo_vista_pagina == "paginas") and (idx_b in indices_bloques)
+                tiene = bool(fmt.boolProperty(PROP_MARGEN_PAGINA))
+                if debe and (not tiene or fmt.topMargin() != GAP_SEPARACION_PAGINA):
+                    cur = QTextCursor(blk)
+                    fmt.setTopMargin(GAP_SEPARACION_PAGINA)
+                    fmt.setProperty(PROP_MARGEN_PAGINA, True)
+                    cur.setBlockFormat(fmt)
+                elif (not debe) and tiene:
+                    cur = QTextCursor(blk)
+                    fmt.setTopMargin(0)
+                    fmt.clearProperty(PROP_MARGEN_PAGINA)
+                    cur.setBlockFormat(fmt)
+                blk = blk.next()
+                idx_b += 1
+        finally:
+            if not tenia_undo and estaba_undo:
+                doc.setUndoRedoEnabled(True)
+            doc.setModified(era_mod)
+            doc.blockSignals(False)
+            self._ajustando_tamano = False
+        self._ajustar_altura()
 
     def _emitir_paginacion(self):
         total = max(1, self.document().pageCount())
@@ -567,25 +556,24 @@ class PaginatedTextEdit(QTextEdit):
             if painter is None:
                 painter = QPainter(self.viewport())
             line_col = QColor(self.paleta["line"])
-            bg_banda = QColor(self.paleta["bg"])
-            bg_banda.setAlpha(150)
-            panel_col = QColor(self.paleta["panel"])
+            bg_col = QColor(self.paleta["bg"])
             muted_col = QColor(self.paleta["muted"])
             f_m = QFont("Segoe UI")
             f_m.setPixelSize(10)
             painter.setFont(f_m)
             for num_pag, y_m in self._marcadores_pagina:
-                if 10 <= y_m <= self.height():
-                    painter.fillRect(0, max(0, y_m - 5), self.page_w, 4, bg_banda)
-                    painter.setPen(QPen(line_col, 1, Qt.PenStyle.DashLine))
-                    painter.drawLine(0, y_m - 2, self.page_w, y_m - 2)
-                    etiq = f"Página {num_pag}"
-                    rect_pill = QRectF(self.page_w - 76, max(2, y_m - 17), 72, 14)
-                    painter.setPen(QPen(line_col, 1))
-                    painter.setBrush(panel_col)
-                    painter.drawRoundedRect(rect_pill, 4, 4)
+                y_gap = y_m - 60
+                if -24 <= y_gap <= self.height():
                     painter.setPen(muted_col)
-                    painter.drawText(rect_pill, Qt.AlignmentFlag.AlignCenter, etiq)
+                    painter.drawText(
+                        0, y_gap - 24, self.page_w, 18,
+                        Qt.AlignmentFlag.AlignCenter,
+                        f"— {num_pag - 1} —",
+                    )
+                    painter.fillRect(0, y_gap, self.page_w, 24, bg_col)
+                    painter.setPen(QPen(line_col, 1))
+                    painter.drawLine(0, y_gap, self.page_w, y_gap)
+                    painter.drawLine(0, y_gap + 24, self.page_w, y_gap + 24)
 
         if painter is not None:
             painter.end()
@@ -653,7 +641,7 @@ class EditorCanvas(QFrame):
         scroll_layout.setContentsMargins(24, 32, 24, 32)
         scroll_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
 
-        self.hoja_papel = QFrame()
+        self.hoja_papel = _HojaPapelFrame()
         self.hoja_papel.setObjectName("hoja_papel")
         self.hoja_papel.setFixedWidth(ANCHO_HOJA_CONTINUA)
         self._contenedor_scroll.set_hoja(self.hoja_papel)
@@ -1423,7 +1411,9 @@ class EditorCanvas(QFrame):
         if doc is None:
             return None
         texto_plano = doc.toPlainText()
-        html_actual = doc.toHtml()
+        copia = doc.clone()
+        _limpiar_saltos_visuales_doc(copia)
+        html_actual = copia.toHtml()
         return html_actual if texto_plano.strip() or "<img" in html_actual or "<hr" in html_actual else ""
 
     def obtener_texto_plano_de_documento(self, cap_id: str, contenido_respaldo: str = "") -> str:
@@ -1543,29 +1533,51 @@ class EditorCanvas(QFrame):
         h_exp = float(max(200, mm_a_px(h_mm, zoom=1.0)))
 
         doc_exp = doc_scr.clone()
+        _limpiar_saltos_visuales_doc(doc_exp)
         doc_exp.setDocumentMargin(0)
         doc_exp.setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
         doc_exp.setTextWidth(w_exp)
         doc_exp.setPageSize(QSizeF(w_exp, h_exp))
         total = max(1, doc_exp.pageCount())
 
-        # Calcular marcadores discretos ("— 2 —", "— 3 —") en las posiciones del editor continuo
-        marcadores: list[tuple[int, int]] = []
+        # Calcular bloques de inicio de página (2, 3, ...) y aplicar cortes reales en modo paginado
+        indices_salto: dict[int, int] = {}
         if total > 1:
             lay_exp = doc_exp.documentLayout()
-            lay_scr = doc_scr.documentLayout()
             pagina_obj = 2
             blk_exp = doc_exp.begin()
-            blk_scr = doc_scr.begin()
-            while blk_exp.isValid() and blk_scr.isValid() and pagina_obj <= total:
+            idx_b = 0
+            while blk_exp.isValid() and pagina_obj <= total:
                 y_exp = lay_exp.blockBoundingRect(blk_exp).top()
                 if y_exp >= (pagina_obj - 1) * h_exp - 2:
-                    y_scr = round(lay_scr.blockBoundingRect(blk_scr).top())
-                    marcadores.append((pagina_obj, y_scr))
+                    indices_salto[idx_b] = pagina_obj
                     pagina_obj += 1
                 blk_exp = blk_exp.next()
+                idx_b += 1
+
+        self.editor_texto.aplicar_saltos_visuales(
+            set(indices_salto.keys()) if self.modo_vista_pagina() == "paginas" else set()
+        )
+
+        marcadores: list[tuple[int, int]] = []
+        if indices_salto:
+            lay_scr = doc_scr.documentLayout()
+            blk_scr = doc_scr.begin()
+            idx_s = 0
+            while blk_scr.isValid():
+                if idx_s in indices_salto:
+                    y_scr = round(lay_scr.blockBoundingRect(blk_scr).top())
+                    marcadores.append((indices_salto[idx_s], y_scr))
                 blk_scr = blk_scr.next()
+                idx_s += 1
         self.editor_texto.establecer_marcadores_pagina(marcadores)
+        if hasattr(self, "hoja_papel") and isinstance(self.hoja_papel, _HojaPapelFrame):
+            self.hoja_papel.actualizar_cortes(
+                marcadores,
+                self.editor_texto.y(),
+                self.modo_vista_pagina(),
+                self.editor_texto.paleta,
+            )
 
         self._export_pag_cache_key = cfg_key
         self._export_doc_cache = doc_exp
@@ -1613,6 +1625,7 @@ class EditorCanvas(QFrame):
     def establecer_modo_vista_pagina(self, modo: str) -> None:
         m = "infinito" if str(modo or "").lower() == "infinito" else "paginas"
         QSettings("Tinta Studio", "TintaStudio").setValue("editor/modo_vista_pagina", m)
+        self._export_pag_cache_key = None
         self.editor_texto.establecer_modo_vista_pagina(m)
         self._emitir_paginacion_export()
 
@@ -1645,6 +1658,8 @@ class EditorCanvas(QFrame):
         self.tema = paleta.get("id", self.tema)
         self._contenedor_scroll.actualizar_tema(QColor(paleta.get("bg", "#E7E1D6")).lightnessF() < 0.4)
         self.editor_texto.actualizar_tema(self.tema, paleta)
+        self._export_pag_cache_key = None
+        self._emitir_paginacion_export()
         self._highlighter.rehighlight()
         if self._coincidencias_busqueda:
             self._resaltar_coincidencias()

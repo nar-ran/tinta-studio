@@ -1299,8 +1299,8 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
 
     #hoja_papel {{
         background-color: {paper};
-        border: none;
-        border-radius: 4px 4px 0 0;
+        border: 1px solid {t['line']};
+        border-radius: 3px;
     }}
 
     #editor_titulo_capitulo {{
@@ -1310,8 +1310,8 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         letter-spacing: 3px;
     }}
 
-    #editor_texto {{
-        background-color: transparent;
+    #editor_texto, #editor_texto > QWidget {{
+        background-color: {paper};
         border: none;
         color: {ink};
     }}
