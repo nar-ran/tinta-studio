@@ -22,6 +22,32 @@ TIPOS_RELACION = [
     "Rivalidad",
 ]
 
+RELACIONES_POR_CATEGORIA = {
+    ("Personaje", "Personaje"): TIPOS_RELACION,
+    ("Personaje", "Lugar"): ["Vive en", "Nació en", "Visita", "Gobierna", "Huye de"],
+    ("Personaje", "Facción"): ["Miembro de", "Líder de", "Enemigo de", "Traiciona a"],
+    ("Personaje", "Objeto"): ["Posee", "Busca", "Creó", "Perdió"],
+    ("Lugar", "Lugar"): ["Dentro de", "Cerca de"],
+    ("Facción", "Facción"): ["Aliada de", "En guerra con"],
+}
+
+ESTADOS_POR_CATEGORIA = {
+    "Personaje": ["Vivo", "Fallecido", "Desaparecido"],
+    "Lugar": ["Existe", "Destruido", "Abandonado"],
+    "Facción": ["Activa", "Disuelta"],
+    "Objeto": ["Intacto", "Perdido", "Destruido"],
+}
+
+
+def tipos_relacion_para(cat_origen: str, cat_destino: str) -> List[str]:
+    par = (cat_origen or "Personaje", cat_destino or "Personaje")
+    if par in RELACIONES_POR_CATEGORIA:
+        return list(RELACIONES_POR_CATEGORIA[par])
+    par_inv = (par[1], par[0])
+    if par_inv in RELACIONES_POR_CATEGORIA:
+        return list(RELACIONES_POR_CATEGORIA[par_inv])
+    return list(TIPOS_RELACION)
+
 
 class NarrativeGraph:
     """Gestiona personajes y relaciones narrativas en memoria usando NetworkX MultiDiGraph."""

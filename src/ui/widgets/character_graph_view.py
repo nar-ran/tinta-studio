@@ -5,7 +5,8 @@ from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QGraphicsView, QGraphicsScene, QGraphicsItem, QSlider,
     QScrollArea, QWidget, QDialog, QFormLayout, QLineEdit,
-    QComboBox, QSpinBox, QTextEdit, QMessageBox, QSplitter
+    QComboBox, QSpinBox, QTextEdit, QMessageBox, QSplitter,
+    QStackedWidget, QCheckBox, QButtonGroup
 )
 from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QSettings
 from PySide6.QtGui import (
@@ -15,7 +16,13 @@ from PySide6.QtGui import (
 
 from src.core.icon_manager import obtener_icono
 from src.core.menciones_service import alias_por_defecto, resumir_apariciones_personaje
-from src.core.narrative_graph import CATEGORIAS_NODO, NarrativeGraph, ROLES_COLOR, TIPOS_RELACION
+from src.core.narrative_graph import (
+    CATEGORIAS_NODO,
+    ESTADOS_POR_CATEGORIA,
+    NarrativeGraph,
+    ROLES_COLOR,
+    tipos_relacion_para,
+)
 from src.core.texto import a_romano, etiqueta_capitulo_en_lista, _normalizar_comparacion
 from src.core.theme_manager import ThemeManager, obtener_paleta, obtener_estilo_dialogos
 
@@ -61,58 +68,156 @@ class _PersonajeDialog(QDialog):
         self.eliminar_solicitado = False
 
         self.setWindowTitle("Editar personaje" if personaje else "Nuevo personaje")
-        self.setFixedWidth(400)
+        self.setFixedWidth(480)
         self.setModal(True)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
 
-        form = QFormLayout()
-        form.setSpacing(8)
+        form_comun = QFormLayout()
+        form_comun.setSpacing(8)
+        form_comun.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        form_comun.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         self.input_nombre = QLineEdit(personaje.get("nombre", "") if personaje else "")
         self.input_nombre.setPlaceholderText("Nombre completo…")
-        form.addRow("Nombre:", self.input_nombre)
-
-        self.input_alias = QLineEdit(personaje.get("alias", "") if personaje else "")
-        self.input_alias.setPlaceholderText("Ej. Yoongi, Min Yoongi, Suga (separados por comas)")
-        form.addRow("Alias:", self.input_alias)
+        form_comun.addRow("Nombre:", self.input_nombre)
 
         self.combo_categoria = QComboBox()
         self.combo_categoria.addItems(list(CATEGORIAS_NODO))
-        if personaje and personaje.get("categoria") in CATEGORIAS_NODO:
-            self.combo_categoria.setCurrentText(personaje["categoria"])
-        form.addRow("Categoría:", self.combo_categoria)
+        cat_inicial = (personaje.get("categoria") if personaje else None) or "Personaje"
+        if cat_inicial in CATEGORIAS_NODO:
+            self.combo_categoria.setCurrentText(cat_inicial)
+        form_comun.addRow("Categoría:", self.combo_categoria)
+
+        self.combo_aparicion = QComboBox()
+        val_ap = int(personaje.get("primera_aparicion", 1)) if personaje else 1
+        _poblar_combo_capitulos(self.combo_aparicion, capitulos_info, max(12, max_cap), val_ap)
+        form_comun.addRow("Primera aparición:", self.combo_aparicion)
+        layout.addLayout(form_comun)
+
+        atr = dict((personaje or {}).get("atributos") or {})
+        self.stack_categoria = QStackedWidget()
+
+        # Página 0: Personaje
+        w_pj = QWidget()
+        f_pj = QFormLayout(w_pj)
+        f_pj.setContentsMargins(0, 0, 0, 0)
+        f_pj.setSpacing(8)
+        f_pj.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        f_pj.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         self.combo_rol = QComboBox()
         self.combo_rol.addItems(list(ROLES_COLOR.keys()))
         if personaje and personaje.get("rol") in ROLES_COLOR:
             self.combo_rol.setCurrentText(personaje["rol"])
-        form.addRow("Rol:", self.combo_rol)
+        f_pj.addRow("Rol:", self.combo_rol)
 
-        self.combo_aparicion = QComboBox()
-        val_ap = int(personaje.get("primera_aparicion", 1)) if personaje else 1
-        _poblar_combo_capitulos(self.combo_aparicion, capitulos_info, max(12, max_cap), val_ap)
-        form.addRow("Primera aparición:", self.combo_aparicion)
+        self.input_alias = QLineEdit(personaje.get("alias", "") if personaje else "")
+        self.input_alias.setPlaceholderText("Ej. Yoongi, Min Yoongi, Suga (separados por comas)")
+        f_pj.addRow("Alias:", self.input_alias)
 
         self.input_arquetipo = QLineEdit(personaje.get("arquetipo", "") if personaje else "")
         self.input_arquetipo.setPlaceholderText("Ej. El Errante, La Mentora…")
-        form.addRow("Arquetipo:", self.input_arquetipo)
+        f_pj.addRow("Arquetipo:", self.input_arquetipo)
 
         self.input_motivacion = QTextEdit(personaje.get("motivacion", "") if personaje else "")
-        self.input_motivacion.setFixedHeight(58)
-        form.addRow("Motivación:", self.input_motivacion)
+        self.input_motivacion.setFixedHeight(50)
+        f_pj.addRow("Motivación:", self.input_motivacion)
 
         self.input_miedo = QTextEdit(personaje.get("miedo", "") if personaje else "")
-        self.input_miedo.setFixedHeight(52)
-        form.addRow("Miedo:", self.input_miedo)
+        self.input_miedo.setFixedHeight(46)
+        f_pj.addRow("Miedo:", self.input_miedo)
 
+        self.chk_recurrente = QCheckBox("Personaje recurrente (genera alertas si desaparece)")
+        rec_def = personaje.get("recurrente") if personaje and "recurrente" in personaje else (
+            self.combo_rol.currentText() in ("Protagonista", "Antagonista")
+        )
+        self.chk_recurrente.setChecked(bool(rec_def))
+        self.combo_rol.currentTextChanged.connect(
+            lambda r: self.chk_recurrente.setChecked(r in ("Protagonista", "Antagonista")) if not self.personaje else None
+        )
+        f_pj.addRow("", self.chk_recurrente)
+        self.stack_categoria.addWidget(w_pj)
+
+        # Página 1: Lugar
+        w_lug = QWidget()
+        f_lug = QFormLayout(w_lug)
+        f_lug.setContentsMargins(0, 0, 0, 0)
+        f_lug.setSpacing(8)
+        f_lug.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        f_lug.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        self.input_lugar_tipo = QLineEdit(atr.get("tipo", ""))
+        self.input_lugar_tipo.setPlaceholderText("Ciudad, casa, región…")
+        f_lug.addRow("Tipo:", self.input_lugar_tipo)
+        self.input_lugar_desc = QTextEdit(atr.get("descripcion", ""))
+        self.input_lugar_desc.setFixedHeight(58)
+        f_lug.addRow("Descripción:", self.input_lugar_desc)
+        self.input_lugar_dentro = QLineEdit(atr.get("dentro_de", ""))
+        self.input_lugar_dentro.setPlaceholderText("Otro lugar contenedor…")
+        f_lug.addRow("Dentro de:", self.input_lugar_dentro)
+        self.input_lugar_epoca = QLineEdit(atr.get("epoca", ""))
+        self.input_lugar_epoca.setPlaceholderText("Ej. Siglo XIX, 1879…")
+        f_lug.addRow("Época:", self.input_lugar_epoca)
+        self.stack_categoria.addWidget(w_lug)
+
+        # Página 2: Facción
+        w_fac = QWidget()
+        f_fac = QFormLayout(w_fac)
+        f_fac.setContentsMargins(0, 0, 0, 0)
+        f_fac.setSpacing(8)
+        f_fac.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        f_fac.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        self.input_faccion_obj = QLineEdit(atr.get("objetivo", ""))
+        f_fac.addRow("Objetivo:", self.input_faccion_obj)
+        self.input_faccion_ideo = QLineEdit(atr.get("ideologia", ""))
+        f_fac.addRow("Ideología:", self.input_faccion_ideo)
+        self.input_faccion_lider = QLineEdit(atr.get("lider", ""))
+        f_fac.addRow("Líder:", self.input_faccion_lider)
+        self.input_faccion_desc = QTextEdit(atr.get("descripcion", ""))
+        self.input_faccion_desc.setFixedHeight(58)
+        f_fac.addRow("Descripción:", self.input_faccion_desc)
+        self.stack_categoria.addWidget(w_fac)
+
+        # Página 3: Objeto
+        w_obj = QWidget()
+        f_obj = QFormLayout(w_obj)
+        f_obj.setContentsMargins(0, 0, 0, 0)
+        f_obj.setSpacing(8)
+        f_obj.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        f_obj.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        self.input_obj_desc = QTextEdit(atr.get("descripcion", ""))
+        self.input_obj_desc.setFixedHeight(58)
+        f_obj.addRow("Descripción:", self.input_obj_desc)
+        self.input_obj_origen = QLineEdit(atr.get("origen", ""))
+        f_obj.addRow("Origen:", self.input_obj_origen)
+        self.input_obj_poder = QLineEdit(atr.get("poder_uso", ""))
+        f_obj.addRow("Poder o uso:", self.input_obj_poder)
+        self.stack_categoria.addWidget(w_obj)
+
+        # Página 4: Hito
+        w_hito = QWidget()
+        f_hito = QVBoxLayout(w_hito)
+        f_hito.setContentsMargins(0, 4, 0, 4)
+        lbl_h = QLabel("Los hitos se registran en la línea de tiempo del manuscrito.")
+        lbl_h.setWordWrap(True)
+        f_hito.addWidget(lbl_h)
+        self.stack_categoria.addWidget(w_hito)
+
+        layout.addWidget(self.stack_categoria)
+
+        form_notas = QFormLayout()
+        form_notas.setSpacing(8)
+        form_notas.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        form_notas.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         self.input_notas = QTextEdit(personaje.get("notas", "") if personaje else "")
-        self.input_notas.setFixedHeight(58)
-        form.addRow("Notas:", self.input_notas)
+        self.input_notas.setFixedHeight(52)
+        form_notas.addRow("Notas:", self.input_notas)
+        layout.addLayout(form_notas)
 
-        layout.addLayout(form)
+        self.combo_categoria.currentTextChanged.connect(self._actualizar_categoria_ui)
+        self._actualizar_categoria_ui(self.combo_categoria.currentText())
 
         fila_btns = QHBoxLayout()
         if personaje:
@@ -138,30 +243,94 @@ class _PersonajeDialog(QDialog):
 
         self.setStyleSheet(obtener_estilo_dialogos(tema))
 
+    def _actualizar_categoria_ui(self, categoria: str):
+        mapa_idx = {"Personaje": 0, "Lugar": 1, "Facción": 2, "Objeto": 3, "Hito": 4}
+        self.stack_categoria.setCurrentIndex(mapa_idx.get(categoria, 0))
+        tit_map = {
+            "Personaje": "personaje",
+            "Lugar": "lugar",
+            "Facción": "facción",
+            "Objeto": "objeto",
+            "Hito": "hito",
+        }
+        pref = "Editar" if self.personaje else ("Nueva" if categoria == "Facción" else "Nuevo")
+        self.setWindowTitle(f"{pref} {tit_map.get(categoria, 'elemento')}")
+
+    def _actualizar_tipos_relacion(self):
+        cat_o = self._cat_por_id.get(self.combo_origen.currentData(), "Personaje")
+        cat_d = self._cat_por_id.get(self.combo_destino.currentData(), "Personaje")
+        actual = self.combo_tipo.currentText().strip()
+        tipos = tipos_relacion_para(cat_o, cat_d)
+        self.combo_tipo.blockSignals(True)
+        self.combo_tipo.clear()
+        self.combo_tipo.addItems(tipos)
+        if actual and actual in tipos:
+            self.combo_tipo.setCurrentText(actual)
+        self.combo_tipo.blockSignals(False)
+
     def _on_eliminar(self):
         self.eliminar_solicitado = True
         self.accept()
 
     def _on_guardar(self):
         if not self.input_nombre.text().strip():
-            QMessageBox.warning(self, "Personaje", "Ingresa el nombre del personaje.")
+            QMessageBox.warning(self, "Elemento narrativo", "Ingresa el nombre.")
             return
         self.accept()
 
     def obtener_datos(self) -> dict:
-        rol = self.combo_rol.currentText()
+        cat = self.combo_categoria.currentText() or "Personaje"
         nombre = self.input_nombre.text().strip()
-        alias_txt = alias_por_defecto(nombre, self.input_alias.text().strip())
+        atr = dict((self.personaje or {}).get("atributos") or {})
+        if cat == "Personaje":
+            rol = self.combo_rol.currentText()
+            color = ROLES_COLOR.get(rol, "green")
+            alias_txt = alias_por_defecto(nombre, self.input_alias.text().strip(), cat)
+            arq = self.input_arquetipo.text().strip()
+            mot = self.input_motivacion.toPlainText().strip()
+            mie = self.input_miedo.toPlainText().strip()
+            rec = self.chk_recurrente.isChecked()
+            estado_def = (self.personaje or {}).get("estado_vital") or "Vivo"
+        else:
+            rol = cat
+            color = {"Lugar": "blue", "Facción": "red", "Objeto": "gold"}.get(cat, "gold")
+            alias_txt = alias_por_defecto(nombre, "", cat)
+            arq, mot, mie, rec = "", "", "", False
+            estado_def = (self.personaje or {}).get("estado_vital") or ESTADOS_POR_CATEGORIA.get(cat, ["Activo"])[0]
+            if cat == "Lugar":
+                atr.update({
+                    "tipo": self.input_lugar_tipo.text().strip(),
+                    "descripcion": self.input_lugar_desc.toPlainText().strip(),
+                    "dentro_de": self.input_lugar_dentro.text().strip(),
+                    "epoca": self.input_lugar_epoca.text().strip(),
+                })
+            elif cat == "Facción":
+                atr.update({
+                    "objetivo": self.input_faccion_obj.text().strip(),
+                    "ideologia": self.input_faccion_ideo.text().strip(),
+                    "lider": self.input_faccion_lider.text().strip(),
+                    "descripcion": self.input_faccion_desc.toPlainText().strip(),
+                })
+            elif cat == "Objeto":
+                atr.update({
+                    "descripcion": self.input_obj_desc.toPlainText().strip(),
+                    "origen": self.input_obj_origen.text().strip(),
+                    "poder_uso": self.input_obj_poder.text().strip(),
+                })
+
         return {
             "nombre": nombre,
             "alias": alias_txt,
-            "categoria": self.combo_categoria.currentText(),
+            "categoria": cat,
             "rol": rol,
-            "color": ROLES_COLOR.get(rol, "green"),
+            "color": color,
             "primera_aparicion": int(self.combo_aparicion.currentData() or 1),
-            "arquetipo": self.input_arquetipo.text().strip(),
-            "motivacion": self.input_motivacion.toPlainText().strip(),
-            "miedo": self.input_miedo.toPlainText().strip(),
+            "estado_vital": estado_def,
+            "arquetipo": arq,
+            "motivacion": mot,
+            "miedo": mie,
+            "atributos": atr,
+            "recurrente": rec,
             "notas": self.input_notas.toPlainText().strip(),
         }
 
@@ -192,6 +361,7 @@ class _RelacionDialog(QDialog):
         form = QFormLayout()
         form.setSpacing(8)
 
+        self._cat_por_id = {p["id"]: (p.get("categoria") or "Personaje") for p in personajes}
         self.combo_origen = QComboBox()
         self.combo_destino = QComboBox()
         for p in personajes:
@@ -214,7 +384,9 @@ class _RelacionDialog(QDialog):
 
         self.combo_tipo = QComboBox()
         self.combo_tipo.setEditable(True)
-        self.combo_tipo.addItems(TIPOS_RELACION)
+        self.combo_origen.currentIndexChanged.connect(lambda _: self._actualizar_tipos_relacion())
+        self.combo_destino.currentIndexChanged.connect(lambda _: self._actualizar_tipos_relacion())
+        self._actualizar_tipos_relacion()
         if relacion and relacion.get("tipo"):
             self.combo_tipo.setCurrentText(relacion["tipo"])
         form.addRow("Tipo de vínculo:", self.combo_tipo)
@@ -252,6 +424,18 @@ class _RelacionDialog(QDialog):
         layout.addLayout(fila_btns)
 
         self.setStyleSheet(obtener_estilo_dialogos(tema))
+
+    def _actualizar_tipos_relacion(self):
+        cat_o = self._cat_por_id.get(self.combo_origen.currentData(), "Personaje")
+        cat_d = self._cat_por_id.get(self.combo_destino.currentData(), "Personaje")
+        actual = self.combo_tipo.currentText().strip()
+        tipos = tipos_relacion_para(cat_o, cat_d)
+        self.combo_tipo.blockSignals(True)
+        self.combo_tipo.clear()
+        self.combo_tipo.addItems(tipos)
+        if actual and actual in tipos:
+            self.combo_tipo.setCurrentText(actual)
+        self.combo_tipo.blockSignals(False)
 
     def _on_eliminar(self):
         self.eliminar_solicitado = True
@@ -451,31 +635,42 @@ class NodoPersonajeItem(QGraphicsItem):
         estado_cap = self.datos.get("_estado_cap", "Vivo")
         if self.datos.get("_atenuado_olvido"):
             painter.setOpacity(0.30)
-        elif estado_cap == "Fallecido":
+        elif self.datos.get("_atenuado_acumulado"):
+            painter.setOpacity(0.35)
+        elif estado_cap in ("Fallecido", "Destruido", "Disuelta"):
             painter.setOpacity(0.55)
-        elif estado_cap == "Desaparecido":
+        elif estado_cap in ("Desaparecido", "Abandonado", "Perdido"):
             painter.setOpacity(0.75)
 
         r = RADIO_NODO
-        circ_rect = QRectF(-r, -r, r * 2, r * 2)
-        color_clave = self.datos.get("color", "green")
-        color_rol = QColor(self.paleta.get(color_clave, self.paleta["green"]))
-
-        # Forma según categoría (círculo, rombo, hexágono, cuadrado)
         categoria = self.datos.get("categoria", "Personaje") or "Personaje"
-        forma = None
         if categoria == "Lugar":
-            forma = QPolygonF([QPointF(0, -r), QPointF(r, 0), QPointF(0, r), QPointF(-r, 0)])
+            color_rol = QColor(self.paleta["blue"])
+            circ_rect = QRectF(-38, -26, 76, 52)
+            forma = None
         elif categoria == "Facción":
+            color_rol = QColor(self.paleta["red"])
+            r_hex = 40
+            circ_rect = QRectF(-r_hex, -r_hex, r_hex * 2, r_hex * 2)
             forma = QPolygonF([
-                QPointF(r * math.cos(math.radians(60 * k)), r * math.sin(math.radians(60 * k)))
+                QPointF(r_hex * math.cos(math.radians(60 * k)), r_hex * math.sin(math.radians(60 * k)))
                 for k in range(6)
             ])
+        elif categoria == "Objeto":
+            color_rol = QColor(self.paleta["gold"])
+            r_rom = 32
+            circ_rect = QRectF(-r_rom, -r_rom, r_rom * 2, r_rom * 2)
+            forma = QPolygonF([QPointF(0, -r_rom), QPointF(r_rom, 0), QPointF(0, r_rom), QPointF(-r_rom, 0)])
+        else:
+            color_clave = self.datos.get("color", "green")
+            color_rol = QColor(self.paleta.get(color_clave, self.paleta["green"]))
+            circ_rect = QRectF(-r, -r, r * 2, r * 2)
+            forma = None
 
         def _dibujar_forma(rect_f: QRectF, poly: QPolygonF | None = None):
             if poly is not None:
                 painter.drawPolygon(poly)
-            elif categoria in ("Objeto", "Hito"):
+            elif categoria == "Lugar":
                 painter.drawRoundedRect(rect_f, 10, 10)
             else:
                 painter.drawEllipse(rect_f)
@@ -494,13 +689,15 @@ class NodoPersonajeItem(QGraphicsItem):
             painter.setPen(QPen(halo_color, 6.0))
             _dibujar_forma(circ_rect.adjusted(-2, -2, 2, 2), forma)
 
-        # Fondo del nodo (<panel> siempre) y borde de rol (discontinuo si está olvidado)
+        # Fondo del nodo (<panel> siempre) y borde de rol/categoría
         fondo_nodo = QColor(self.paleta["panel"])
         painter.setBrush(fondo_nodo)
         grosor_borde = 3.0 if self.seleccionado else 2.0
         pen_borde = QPen(color_rol, grosor_borde)
-        es_olvidado = bool(self.datos.get("_olvidado")) and estado_cap == "Vivo"
-        if es_olvidado:
+        es_olvidado = bool(self.datos.get("_olvidado")) and estado_cap == "Vivo" and categoria == "Personaje"
+        if categoria == "Lugar":
+            pen_borde.setStyle(Qt.PenStyle.DotLine)
+        elif es_olvidado:
             pen_borde.setStyle(Qt.PenStyle.DashLine)
         painter.setPen(pen_borde)
         _dibujar_forma(circ_rect, forma)
@@ -546,22 +743,41 @@ class NodoPersonajeItem(QGraphicsItem):
 
 
 class GraphCanvasView(QGraphicsView):
-    def __init__(self, scene: QGraphicsScene, paleta: dict, on_zoom_delta=None, parent=None):
+    def __init__(self, scene: QGraphicsScene, paleta: dict, on_zoom_delta=None, on_vista_movida=None, parent=None):
         super().__init__(scene, parent)
         self.paleta = paleta
         self.on_zoom_delta = on_zoom_delta
+        self.on_vista_movida = on_vista_movida
         self.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
 
     def wheelEvent(self, event):
-        if (event.modifiers() & Qt.KeyboardModifier.ControlModifier) and self.on_zoom_delta is not None:
+        mods = event.modifiers()
+        if (mods & Qt.KeyboardModifier.ControlModifier) and self.on_zoom_delta is not None:
             delta = 10 if event.angleDelta().y() > 0 else -10
             self.on_zoom_delta(delta)
             event.accept()
             return
+        if mods & Qt.KeyboardModifier.ShiftModifier:
+            sb = self.horizontalScrollBar()
+            sb.setValue(sb.value() - event.angleDelta().y())
+            if self.on_vista_movida is not None:
+                self.on_vista_movida()
+            event.accept()
+            return
         super().wheelEvent(event)
+        if self.on_vista_movida is not None:
+            self.on_vista_movida()
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if self.on_vista_movida is not None:
+            self.on_vista_movida()
 
     def drawBackground(self, painter: QPainter, rect: QRectF):
         painter.fillRect(rect, QColor(self.paleta["bg"]))
@@ -601,6 +817,8 @@ class CharacterGraphView(QFrame):
         self._aros_leyenda: list[tuple[QLabel, str]] = []
         self._menciones_por_pj: dict[str, dict[str, dict]] = {}
         self._umbral_olvido: int = 3
+        self._estructura_libro: str = "continua"
+        self._modo_vista: str = "acumulado"
 
         self.setObjectName("character_graph_view")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -609,6 +827,14 @@ class CharacterGraphView(QFrame):
         self._aplicar_estilo()
         self.refrescar_grafo()
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def establecer_estructura_libro(self, estructura: str) -> None:
+        est = "episodica" if str(estructura or "").lower() == "episodica" else "continua"
+        self._estructura_libro = est
+        if est == "episodica" and hasattr(self, "_btns_vista") and "capitulo" in self._btns_vista:
+            self._seleccionar_modo_vista("capitulo")
+        elif est == "continua" and hasattr(self, "_btns_vista") and "acumulado" in self._btns_vista:
+            self._seleccionar_modo_vista("acumulado")
 
     def establecer_menciones(self, por_personaje: dict[str, dict[str, dict]], umbral_olvido: int = 3) -> None:
         self._menciones_por_pj = dict(por_personaje or {})
@@ -624,6 +850,7 @@ class CharacterGraphView(QFrame):
             cap_activo_idx=max(0, self.capitulo_activo - 1),
             estado_vital_activo=estado_cap or "Vivo",
             umbral_olvido=self._umbral_olvido,
+            estructura_libro=self._estructura_libro,
         )
 
     def obtener_alertas_olvidados(self) -> list[dict]:
@@ -649,7 +876,6 @@ class CharacterGraphView(QFrame):
                 "solo_info": estado == "Desaparecido",
             })
         return alertas
-        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
     def _inicializar_ui(self):
         raiz = QVBoxLayout(self)
@@ -693,6 +919,40 @@ class CharacterGraphView(QFrame):
             self.combo_filtro_categoria.addItem(cat, cat)
         self.combo_filtro_categoria.currentIndexChanged.connect(lambda _: self.refrescar_grafo())
         b_layout.addWidget(self.combo_filtro_categoria)
+
+        self.chk_mostrar_mundo = QCheckBox("Mostrar mundo")
+        self.chk_mostrar_mundo.setChecked(True)
+        self.chk_mostrar_mundo.toggled.connect(lambda _: self.refrescar_grafo())
+        b_layout.addWidget(self.chk_mostrar_mundo)
+
+        # Modo de vista (Acumulado | Este capítulo | Reparto completo)
+        seg_vista = QFrame()
+        seg_vista.setObjectName("seg_grupo")
+        lv = QHBoxLayout(seg_vista)
+        lv.setContentsMargins(2, 2, 2, 2)
+        lv.setSpacing(2)
+        grp_vista = QButtonGroup(seg_vista)
+        grp_vista.setExclusive(True)
+        self._btns_vista: dict[str, QPushButton] = {}
+        for txt_v, key_v in [("Acumulado", "acumulado"), ("Este capítulo", "capitulo"), ("Reparto completo", "todos")]:
+            bv = QPushButton(txt_v)
+            bv.setCheckable(True)
+            bv.setFixedHeight(22)
+            bv.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            if key_v == "acumulado":
+                bv.setChecked(True)
+            bv.clicked.connect(lambda _=False, k=key_v: self._seleccionar_modo_vista(k))
+            grp_vista.addButton(bv)
+            lv.addWidget(bv)
+            self._btns_vista[key_v] = bv
+        b_layout.addWidget(seg_vista)
+
+        self.btn_reordenar = QPushButton("Reordenar")
+        self.btn_reordenar.setObjectName("graph_btn_accion")
+        self.btn_reordenar.setFixedHeight(28)
+        self.btn_reordenar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_reordenar.clicked.connect(self._reordenar_visibles)
+        b_layout.addWidget(self.btn_reordenar)
 
         self.btn_filtro_olvidados = QPushButton("Olvidados (0)")
         self.btn_filtro_olvidados.setObjectName("graph_btn_accion")
@@ -745,7 +1005,12 @@ class CharacterGraphView(QFrame):
         canvas_wrap_layout.setContentsMargins(0, 0, 0, 0)
 
         self.scene = QGraphicsScene(0, 0, 900, 560)
-        self.view = GraphCanvasView(self.scene, self.paleta, on_zoom_delta=self._cambiar_zoom)
+        self.view = GraphCanvasView(
+            self.scene,
+            self.paleta,
+            on_zoom_delta=self._cambiar_zoom,
+            on_vista_movida=self._recalcular_scene_rect,
+        )
         canvas_wrap_layout.addWidget(self.view)
 
         self.zoom_box = QFrame(canvas_wrap)
@@ -884,13 +1149,14 @@ class CharacterGraphView(QFrame):
         fila_vital = QHBoxLayout()
         fila_vital.setSpacing(4)
         self.btns_vital: Dict[str, QPushButton] = {}
-        for estado in ("Vivo", "Fallecido", "Desaparecido"):
+        self._orden_estados_vital = ("Vivo", "Fallecido", "Desaparecido")
+        for estado in self._orden_estados_vital:
             b = QPushButton(estado)
             b.setObjectName(f"graph_btn_vital_{estado.lower()}")
             b.setProperty("class", "graph_btn_vital")
             b.setCheckable(True)
             b.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-            b.clicked.connect(lambda checked, est=estado: self._cambiar_estado_vital(est))
+            b.clicked.connect(lambda checked, est=estado: self._cambiar_estado_vital_slot(est))
             fila_vital.addWidget(b)
             self.btns_vital[estado] = b
         cont_layout.addLayout(fila_vital)
@@ -900,6 +1166,15 @@ class CharacterGraphView(QFrame):
         self.lbl_vital_nota.hide()
         cont_layout.addWidget(self.lbl_vital_nota)
 
+        self.chk_ficha_recurrente = QCheckBox("Personaje recurrente")
+        self.chk_ficha_recurrente.setObjectName("graph_ficha_recurrente")
+        self.chk_ficha_recurrente.setToolTip(
+            "Si está desmarcado, no generará alertas de «Olvidado» cuando salga de escena."
+        )
+        self.chk_ficha_recurrente.toggled.connect(self._al_cambiar_recurrente_ficha)
+        cont_layout.addWidget(self.chk_ficha_recurrente)
+
+        self._ficha_campos: dict[str, tuple[QLabel, QLabel]] = {}
         self.lbl_ficha_aparicion = self._agregar_campo_ficha(cont_layout, "Primera aparición")
         self.lbl_ficha_ultima = self._agregar_campo_ficha(cont_layout, "Última aparición")
         self.lbl_ficha_ultima.setWordWrap(True)
@@ -912,10 +1187,14 @@ class CharacterGraphView(QFrame):
         self.layout_apariciones.setSpacing(4)
         cont_layout.addLayout(self.layout_apariciones)
 
-        self.lbl_ficha_alias = self._agregar_campo_ficha(cont_layout, "Alias")
-        self.lbl_ficha_arquetipo = self._agregar_campo_ficha(cont_layout, "Arquetipo")
-        self.lbl_ficha_motivacion = self._agregar_campo_ficha(cont_layout, "Motivación", serif=True)
-        self.lbl_ficha_miedo = self._agregar_campo_ficha(cont_layout, "Miedo", serif=True)
+        self.layout_atributos_cat = QVBoxLayout()
+        self.layout_atributos_cat.setSpacing(8)
+        cont_layout.addLayout(self.layout_atributos_cat)
+
+        self.lbl_ficha_alias = self._agregar_campo_ficha(cont_layout, "Alias", clave="alias")
+        self.lbl_ficha_arquetipo = self._agregar_campo_ficha(cont_layout, "Arquetipo", clave="arquetipo")
+        self.lbl_ficha_motivacion = self._agregar_campo_ficha(cont_layout, "Motivación", serif=True, clave="motivacion")
+        self.lbl_ficha_miedo = self._agregar_campo_ficha(cont_layout, "Miedo", serif=True, clave="miedo")
 
         lbl_rels = QLabel("Relaciones hasta Cap. I")
         lbl_rels.setObjectName("graph_ficha_campo")
@@ -959,7 +1238,13 @@ class CharacterGraphView(QFrame):
         )
         raiz.addWidget(self.splitter_grafo, 1)
 
-    def _agregar_campo_ficha(self, parent_layout: QVBoxLayout, titulo: str, serif: bool = False) -> QLabel:
+    def _agregar_campo_ficha(
+        self,
+        parent_layout: QVBoxLayout,
+        titulo: str,
+        serif: bool = False,
+        clave: Optional[str] = None,
+    ) -> QLabel:
         lbl_tit = QLabel(titulo)
         lbl_tit.setObjectName("graph_ficha_campo")
         parent_layout.addWidget(lbl_tit)
@@ -968,6 +1253,8 @@ class CharacterGraphView(QFrame):
         lbl_val.setObjectName("graph_ficha_valor_serif" if serif else "graph_ficha_valor")
         lbl_val.setWordWrap(True)
         parent_layout.addWidget(lbl_val)
+        if clave:
+            self._ficha_campos[clave] = (lbl_tit, lbl_val)
         return lbl_val
 
     def resizeEvent(self, event):
@@ -1078,11 +1365,89 @@ class CharacterGraphView(QFrame):
         self.view.scale(factor, factor)
         self.lbl_zoom.setText(f"{self.zoom_pct} %")
 
+    def _recalcular_scene_rect(self):
+        items_rect = self.scene.itemsBoundingRect()
+        vp_rect = self.view.viewport().rect() if hasattr(self, "view") else QRectF(0, 0, 900, 560)
+        base = QRectF(0, 0, max(900, vp_rect.width()), max(560, vp_rect.height()))
+        rect = items_rect.adjusted(-400, -400, 400, 400).united(base) if not items_rect.isNull() else base
+        self.scene.setSceneRect(rect)
+
     def _centrar_grafo(self):
+        visibles = [item.sceneBoundingRect() for item in self._items_nodos.values() if item.isVisible()]
+        if not visibles:
+            self.view.resetTransform()
+            self.zoom_pct = 100
+            self.lbl_zoom.setText("100 %")
+            return
+        r_vis = visibles[0]
+        for r in visibles[1:]:
+            r_vis = r_vis.united(r)
         self.view.resetTransform()
-        self.zoom_pct = 100
-        self.lbl_zoom.setText("100 %")
-        self.view.centerOn(self.scene.itemsBoundingRect().center())
+        self.view.fitInView(r_vis.adjusted(-60, -60, 60, 60), Qt.AspectRatioMode.KeepAspectRatio)
+        scale_x = self.view.transform().m11()
+        if scale_x > 1.0:
+            self.view.resetTransform()
+            self.view.centerOn(r_vis.center())
+            scale_x = 1.0
+        self.zoom_pct = max(25, min(200, int(round(scale_x * 100))))
+        self.lbl_zoom.setText(f"{self.zoom_pct} %")
+
+    def _seleccionar_modo_vista(self, modo: str):
+        if modo not in ("acumulado", "capitulo", "todos"):
+            return
+        self._modo_vista = modo
+        if hasattr(self, "_btns_vista"):
+            for k, btn in self._btns_vista.items():
+                btn.blockSignals(True)
+                btn.setChecked(k == modo)
+                btn.blockSignals(False)
+        if self._items_nodos:
+            self._actualizar_por_capitulo()
+        else:
+            self.refrescar_grafo()
+
+    def _reordenar_visibles(self):
+        visibles_ids = [nid for nid, it in self._items_nodos.items() if it.isVisible()]
+        if len(visibles_ids) < 2:
+            self._centrar_grafo()
+            return
+        import networkx as nx
+        sub = self.grafo.grafo.subgraph(visibles_ids)
+        pos = nx.spring_layout(sub, seed=42, k=1.4)
+        for nid, (nx_x, nx_y) in pos.items():
+            px = 450.0 + float(nx_x) * 320.0
+            py = 280.0 + float(nx_y) * 200.0
+            self.grafo.actualizar_personaje(nid, x=px, y=py)
+            item = self._items_nodos.get(nid)
+            if item is not None:
+                item.setPos(px, py)
+        self._recalcular_scene_rect()
+        self._centrar_grafo()
+
+    def _evaluar_visibilidad_nodo(self, n: dict, res_m: dict) -> tuple[bool, bool]:
+        """Devuelve (visible, atenuado_acumulado) según categoría, filtro mundo y modo de vista."""
+        cat = n.get("categoria") or "Personaje"
+        if cat == "Hito":
+            return False, False
+        mostrar_mundo = self.chk_mostrar_mundo.isChecked() if hasattr(self, "chk_mostrar_mundo") else True
+        if not mostrar_mundo and cat != "Personaje":
+            return False, False
+        cat_filtro = self.combo_filtro_categoria.currentData() if hasattr(self, "combo_filtro_categoria") else ""
+        if cat_filtro and cat != cat_filtro:
+            return False, False
+
+        cap_idx = max(0, self.capitulo_activo - 1)
+        puntos = res_m.get("puntos", [])
+        presente = bool(puntos[cap_idx]["presente"]) if 0 <= cap_idx < len(puntos) else False
+
+        if self._modo_vista == "todos":
+            return True, False
+        if self._modo_vista == "capitulo":
+            return presente, False
+        visible_cap = self.grafo.pos_capitulo(n.get("primera_aparicion", 1)) <= self.capitulo_activo
+        if not visible_cap:
+            return False, False
+        return True, (not presente)
 
     def refrescar_grafo(self):
         self._actualizar_etiqueta_capitulo()
@@ -1100,12 +1465,11 @@ class CharacterGraphView(QFrame):
             rect_txt = vacio_item.boundingRect()
             vacio_item.setPos((900 - rect_txt.width()) / 2, (560 - rect_txt.height()) / 2)
 
-        cat_filtro = self.combo_filtro_categoria.currentData() if hasattr(self, "combo_filtro_categoria") else ""
         solo_olv = self.btn_filtro_olvidados.isChecked() if hasattr(self, "btn_filtro_olvidados") else False
         cont_olvidados = 0
         for n in todos_pjs:
             estado_cap, _ = self.grafo.obtener_estado_en_capitulo(n["id"], self.capitulo_activo)
-            est = estado_cap or "Vivo"
+            est = estado_cap or n.get("estado_vital") or "Vivo"
             n["_estado_cap"] = est
             res_m = self._resumen_personaje(n, est)
             n["_olvidado"] = res_m["olvidado"]
@@ -1113,6 +1477,8 @@ class CharacterGraphView(QFrame):
             if res_m["olvidado"]:
                 cont_olvidados += 1
             n["_atenuado_olvido"] = bool(solo_olv and not res_m["olvidado"])
+            visible, atenuado_acum = self._evaluar_visibilidad_nodo(n, res_m)
+            n["_atenuado_acumulado"] = atenuado_acum
             item = NodoPersonajeItem(
                 datos=n,
                 paleta=self.paleta,
@@ -1120,15 +1486,14 @@ class CharacterGraphView(QFrame):
                 on_movido=self._on_nodo_movido,
             )
             item.seleccionado = (n["id"] == self.personaje_seleccionado_id)
-            visible_cap = self.grafo.pos_capitulo(n.get("primera_aparicion", 1)) <= self.capitulo_activo
-            visible_cat = (not cat_filtro) or ((n.get("categoria") or "Personaje") == cat_filtro)
-            item.setVisible(visible_cap and visible_cat)
+            item.setVisible(visible)
             self.scene.addItem(item)
             self._items_nodos[n["id"]] = item
         if hasattr(self, "btn_filtro_olvidados"):
             self.btn_filtro_olvidados.setText(f"Olvidados ({cont_olvidados})")
 
         self._reconstruir_aristas_activas()
+        self._recalcular_scene_rect()
         self._actualizar_ficha()
         self._posicionar_zoom_box()
 
@@ -1169,21 +1534,23 @@ class CharacterGraphView(QFrame):
             pj = self.grafo.obtener_personaje(nid)
             if not pj:
                 continue
-            visible = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1)) <= self.capitulo_activo
             estado_cap, _ = self.grafo.obtener_estado_en_capitulo(nid, self.capitulo_activo)
-            est = estado_cap or "Vivo"
+            est = estado_cap or pj.get("estado_vital") or "Vivo"
             item.datos["_estado_cap"] = est
             res_m = self._resumen_personaje(pj, est)
             item.datos["_olvidado"] = res_m["olvidado"]
             item.datos["_hace_capitulos"] = res_m["hace_capitulos"]
+            visible, atenuado_acum = self._evaluar_visibilidad_nodo(pj, res_m)
             if res_m["olvidado"] and visible:
                 cont_olvidados += 1
             item.datos["_atenuado_olvido"] = bool(solo_olv and not res_m["olvidado"])
+            item.datos["_atenuado_acumulado"] = atenuado_acum
             item.setVisible(visible)
             item.update()
         if hasattr(self, "btn_filtro_olvidados"):
             self.btn_filtro_olvidados.setText(f"Olvidados ({cont_olvidados})")
         self._reconstruir_aristas_activas()
+        self._recalcular_scene_rect()
         self._actualizar_ficha()
 
     def _seleccionar_personaje(self, id_personaje: str):
@@ -1201,11 +1568,11 @@ class CharacterGraphView(QFrame):
 
     def _on_nodo_movido(self, id_personaje: str, x: float, y: float):
         self.grafo.actualizar_personaje(id_personaje, x=x, y=y)
+        self._recalcular_scene_rect()
         self.grafo_modificado.emit()
 
     def _actualizar_ficha(self):
         etiq_cap = etiqueta_capitulo_en_lista(self.capitulos_info, self.capitulo_activo - 1)
-        self.lbl_estado_titulo.setText(f"Estado vital en {etiq_cap}")
         self.lbl_rels_titulo.setText(f"Relaciones hasta {etiq_cap}")
 
         while self.layout_relaciones.count():
@@ -1215,20 +1582,42 @@ class CharacterGraphView(QFrame):
                 w.setParent(None)
                 w.deleteLater()
 
+        while self.layout_atributos_cat.count():
+            child = self.layout_atributos_cat.takeAt(0)
+            if child.widget():
+                w = child.widget()
+                w.setParent(None)
+                w.deleteLater()
+
         pj = self.grafo.obtener_personaje(self.personaje_seleccionado_id) if self.personaje_seleccionado_id else None
         if not pj:
+            self.lbl_estado_titulo.setText(f"Estado vital en {etiq_cap}")
             self.lbl_ficha_nombre.setText("Sin selección")
             self.lbl_ficha_rol.setText("—")
+            self.chk_ficha_recurrente.setVisible(False)
             self.btn_editar_ficha.setEnabled(False)
             return
 
         self.btn_editar_ficha.setEnabled(True)
+        cat = pj.get("categoria") or "Personaje"
+        es_personaje = (cat == "Personaje")
+
         self.lbl_ficha_nombre.setText(pj["nombre"])
         color_hex = self.paleta.get(pj.get("color", "green"), self.paleta["green"])
-        self.lbl_ficha_rol.setText(pj.get("rol", "Aliado"))
-        self.lbl_ficha_rol.setStyleSheet(
-            f"border: 1px solid {color_hex}; color: {color_hex}; border-radius: 9px; padding: 2px 8px; font-size: 11px;"
-        )
+        if es_personaje:
+            self.lbl_ficha_rol.setText(pj.get("rol", "Aliado"))
+            self.lbl_ficha_rol.setStyleSheet(
+                f"border: 1px solid {color_hex}; color: {color_hex}; border-radius: 9px; padding: 2px 8px; font-size: 11px;"
+            )
+            self.lbl_ficha_rol.setVisible(True)
+        else:
+            self.lbl_ficha_rol.setVisible(False)
+
+        self.lbl_estado_titulo.setText(f"Estado vital en {etiq_cap}" if es_personaje else f"Estado en {etiq_cap}")
+        estados_cat = ESTADOS_POR_CATEGORIA.get(cat, ESTADOS_POR_CATEGORIA["Personaje"])
+        self._mapa_estados_actual = dict(zip(self._orden_estados_vital, estados_cat))
+        for clave_slot, btn in self.btns_vital.items():
+            btn.setText(self._mapa_estados_actual[clave_slot])
 
         estado_vital, cap_cambio = self.grafo.obtener_estado_en_capitulo(pj["id"], self.capitulo_activo)
         if estado_vital is None:
@@ -1239,15 +1628,21 @@ class CharacterGraphView(QFrame):
             self.lbl_vital_nota.setText("No ha aparecido")
             self.lbl_vital_nota.show()
         else:
-            for est, btn in self.btns_vital.items():
-                btn.setChecked(est == estado_vital)
+            for clave_slot, btn in self.btns_vital.items():
+                etiqueta_slot = self._mapa_estados_actual[clave_slot]
+                btn.setChecked(etiqueta_slot == estado_vital or clave_slot == estado_vital)
 
-            if estado_vital != "Vivo" and cap_cambio:
+            if estado_vital not in ("Vivo", "Existente", "Activa", "Intacto") and cap_cambio:
                 etiq_cambio = etiqueta_capitulo_en_lista(self.capitulos_info, cap_cambio - 1)
                 self.lbl_vital_nota.setText(f"{estado_vital} desde {etiq_cambio}")
                 self.lbl_vital_nota.show()
             else:
                 self.lbl_vital_nota.hide()
+
+        self.chk_ficha_recurrente.blockSignals(True)
+        self.chk_ficha_recurrente.setVisible(es_personaje)
+        self.chk_ficha_recurrente.setChecked(bool(pj.get("recurrente", True)))
+        self.chk_ficha_recurrente.blockSignals(False)
 
         while self.layout_apariciones.count():
             child = self.layout_apariciones.takeAt(0)
@@ -1256,7 +1651,7 @@ class CharacterGraphView(QFrame):
                 w.setParent(None)
                 w.deleteLater()
 
-        res_m = self._resumen_personaje(pj, estado_vital or pj.get("estado_vital") or "Vivo")
+        res_m = self._resumen_personaje(pj, estado_vital or pj.get("estado_vital") or estados_cat[0])
         if res_m["primera_idx"] is not None:
             self.lbl_ficha_aparicion.setText(etiqueta_capitulo_en_lista(self.capitulos_info, res_m["primera_idx"]))
         else:
@@ -1289,32 +1684,74 @@ class CharacterGraphView(QFrame):
                 c_ult = self.paleta["dim"]
             self.lbl_ficha_ultima.setStyleSheet(f"color: {c_ult};")
 
-        # Tira de apariciones por capítulo (puntos de 8-10 px, 4 px de separación)
+        # Tira de apariciones por capítulo (clic alterna presencia manual en el capítulo)
         for pt in res_m["puntos"]:
             cant = pt["cantidad"]
+            presente_pt = bool(pt.get("presente", cant > 0))
+            marca = pt.get("marca_manual")
             tam = 10 if cant >= 6 else (9 if cant >= 3 else 8)
             dot_btn = QPushButton()
             dot_btn.setFixedSize(tam, tam)
             dot_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-            dot_btn.setToolTip(f"{pt['etiqueta']} · {cant} menciones")
-            if cant > 0:
+            suf_manual = f" · manual: {marca}" if marca else ""
+            dot_btn.setToolTip(
+                f"{pt['etiqueta']} · {cant} menciones{suf_manual}\nClic para marcar/desmarcar presencia"
+            )
+            borde_manual = f"1px solid {self.paleta['blue']}" if marca else "none"
+            if presente_pt:
                 dot_btn.setStyleSheet(
-                    f"background: {self.paleta['gold']}; border: none; border-radius: {tam // 2}px; padding: 0;"
+                    f"background: {self.paleta['gold']}; border: {borde_manual}; border-radius: {tam // 2}px; padding: 0;"
                 )
             else:
+                c_borde = self.paleta["blue"] if marca else self.paleta["line"]
                 dot_btn.setStyleSheet(
-                    f"background: transparent; border: 1px solid {self.paleta['line']}; border-radius: {tam // 2}px; padding: 0;"
+                    f"background: transparent; border: 1px solid {c_borde}; border-radius: {tam // 2}px; padding: 0;"
                 )
             dot_btn.clicked.connect(
-                lambda _=False, cid=pt["cap_id"], pos=pt["primera_pos"]: self.ir_a_mencion_capitulo.emit(cid, pos)
+                lambda _=False, pid=pj["id"], cid=pt["cap_id"], pres=presente_pt, m=marca: self._alternar_presencia_manual(
+                    pid, cid, pres, m
+                )
             )
             self.layout_apariciones.addWidget(dot_btn)
         self.layout_apariciones.addStretch(1)
 
-        self.lbl_ficha_alias.setText(alias_por_defecto(pj.get("nombre", ""), pj.get("alias", "")) or "—")
-        self.lbl_ficha_arquetipo.setText(pj.get("arquetipo") or "—")
-        self.lbl_ficha_motivacion.setText(pj.get("motivacion") or "—")
-        self.lbl_ficha_miedo.setText(pj.get("miedo") or "—")
+        for clave_c, (lbl_t, lbl_v) in self._ficha_campos.items():
+            lbl_t.setVisible(es_personaje)
+            lbl_v.setVisible(es_personaje)
+
+        if es_personaje:
+            self.lbl_ficha_alias.setText(alias_por_defecto(pj.get("nombre", ""), pj.get("alias", "")) or "—")
+            self.lbl_ficha_arquetipo.setText(pj.get("arquetipo") or "—")
+            self.lbl_ficha_motivacion.setText(pj.get("motivacion") or "—")
+            self.lbl_ficha_miedo.setText(pj.get("miedo") or "—")
+        else:
+            atr = pj.get("atributos") or {}
+            if cat == "Lugar":
+                campos_cat = [
+                    ("Tipo", atr.get("tipo")),
+                    ("Descripción", atr.get("descripcion")),
+                    ("Dentro de", atr.get("dentro_de")),
+                    ("Época", atr.get("epoca")),
+                ]
+            elif cat == "Facción":
+                campos_cat = [
+                    ("Objetivo", atr.get("objetivo")),
+                    ("Ideología", atr.get("ideologia")),
+                    ("Líder", atr.get("lider")),
+                    ("Descripción", atr.get("descripcion")),
+                ]
+            elif cat == "Objeto":
+                campos_cat = [
+                    ("Descripción", atr.get("descripcion")),
+                    ("Origen", atr.get("origen")),
+                    ("Poder o uso", atr.get("poder_uso")),
+                ]
+            else:
+                campos_cat = []
+            for tit_c, val_c in campos_cat:
+                lbl_val = self._agregar_campo_ficha(self.layout_atributos_cat, tit_c)
+                lbl_val.setText((val_c or "").strip() or "—")
+
         self.lbl_ficha_notas.setText(pj.get("notas") or "—")
 
         conexiones = self.grafo.obtener_conexiones_personaje(pj["id"], self.capitulo_activo)
@@ -1339,7 +1776,10 @@ class CharacterGraphView(QFrame):
                 nom = QLabel(c["otro_nombre"])
                 nom.setObjectName("graph_ficha_valor")
                 fl.addWidget(nom, 1)
-                det = QLabel(f"{c['tipo']} · C{c['capitulo']}")
+                pos_c = self.grafo.pos_capitulo(c.get("capitulo_id") or c["capitulo"])
+                etiq_c = etiqueta_capitulo_en_lista(self.capitulos_info, max(0, pos_c - 1))
+                corto_c = "Pról." if etiq_c == "Prólogo" else ("Epíl." if etiq_c == "Epílogo" else etiq_c)
+                det = QLabel(f"{c['tipo']} · {corto_c}")
                 det.setObjectName("graph_ficha_campo")
                 fl.addWidget(det)
                 if c.get("direccion") == "saliente":
@@ -1364,6 +1804,43 @@ class CharacterGraphView(QFrame):
                     }
                 fila.clicked.connect(lambda _checked=False, d=rel_data: self._editar_relacion_dialogo(d))
                 self.layout_relaciones.addWidget(fila)
+
+    def _al_cambiar_recurrente_ficha(self, checked: bool):
+        if not self.personaje_seleccionado_id:
+            return
+        self.grafo.actualizar_personaje(self.personaje_seleccionado_id, recurrente=bool(checked))
+        self._actualizar_por_capitulo()
+        self.grafo_modificado.emit()
+
+    def _alternar_presencia_manual(
+        self,
+        pj_id: str,
+        cap_id: str,
+        presente_actual: bool,
+        marca_actual: str,
+    ):
+        pj = self.grafo.obtener_personaje(pj_id)
+        if not pj or not cap_id:
+            return
+        pres = dict(pj.get("presencia_manual") or {})
+        incluir = [str(x) for x in (pres.get("incluir") or []) if str(x) != cap_id]
+        excluir = [str(x) for x in (pres.get("excluir") or []) if str(x) != cap_id]
+        if not marca_actual:
+            if presente_actual:
+                excluir.append(cap_id)
+            else:
+                incluir.append(cap_id)
+        self.grafo.actualizar_personaje(
+            pj_id,
+            presencia_manual={"incluir": incluir, "excluir": excluir},
+        )
+        self._actualizar_por_capitulo()
+        self.grafo_modificado.emit()
+
+    def _cambiar_estado_vital_slot(self, clave_slot: str):
+        mapa = getattr(self, "_mapa_estados_actual", None)
+        estado = mapa.get(clave_slot, clave_slot) if mapa else clave_slot
+        self._cambiar_estado_vital(estado)
 
     def _cambiar_estado_vital(self, estado: str):
         if not self.personaje_seleccionado_id:

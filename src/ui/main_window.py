@@ -301,6 +301,8 @@ class MainWindow(QMainWindow):
             self._fuente_defecto = proyecto.fuente
             self._tamano_defecto = proyecto.tamano_fuente
             self._interlineado_defecto = proyecto.interlineado
+            self._estructura_libro = getattr(proyecto, "estructura_libro", "continua") or "continua"
+            self.vista_personajes.establecer_estructura_libro(self._estructura_libro)
             self._aplicar_tipografia_proyecto(self._fuente_defecto, self._tamano_defecto, self._interlineado_defecto)
             self.editor_canvas.configurar_pagina(proyecto.pagina.a_dict())
 
@@ -964,6 +966,7 @@ class MainWindow(QMainWindow):
                 "pagina_margen_inf_mm": str(cfg_p["margen_inf_mm"]),
                 "pagina_margen_izq_mm": str(cfg_p["margen_izq_mm"]),
                 "pagina_margen_der_mm": str(cfg_p["margen_der_mm"]),
+                "estructura_libro": getattr(self, "_estructura_libro", "continua"),
                 **({"carpeta_respaldos": self.carpeta_respaldos} if self.carpeta_respaldos else {}),
             },
             diario_hoy=(date.today().isoformat(), total_palabras, franja_horaria_actual()),
@@ -1039,6 +1042,7 @@ class MainWindow(QMainWindow):
             "fuente": self._fuente_defecto,
             "tamano_fuente": self._tamano_defecto,
             "interlineado": self._interlineado_defecto,
+            "estructura_libro": getattr(self, "_estructura_libro", "continua"),
         }
         dlg = ProjectPropertiesDialog(datos_act, parent=self)
         if dlg.exec():
@@ -1048,11 +1052,15 @@ class MainWindow(QMainWindow):
             self._fuente_defecto = nuevos["fuente"]
             self._tamano_defecto = nuevos["tamano_fuente"]
             self._interlineado_defecto = nuevos["interlineado"]
+            self._estructura_libro = nuevos.get("estructura_libro", "continua")
             if proy is not None:
                 proy.titulo = nuevos["titulo"]
                 proy.autor = nuevos["autor"]
                 proy.genero = nuevos["genero"]
                 proy.meta_palabras = nuevos["meta"]
+                proy.estructura_libro = self._estructura_libro
+            self.vista_personajes.establecer_estructura_libro(self._estructura_libro)
+            self._recalcular_menciones_async()
             self.setWindowTitle(f"Tinta Studio — {nuevos['titulo']}")
             self.sidebar_der.establecer_genero(nuevos["genero"])
             self._aplicar_tipografia_proyecto(self._fuente_defecto, self._tamano_defecto, self._interlineado_defecto)

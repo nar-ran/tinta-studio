@@ -90,6 +90,20 @@ class ProjectPropertiesDialog(QDialog):
         self.combo_interlineado.setCurrentText(str(lh) if str(lh) in ("1.0", "1.5", "2.0") else "1.5")
         form.addRow("Interlineado por defecto:", self.combo_interlineado)
 
+        self.combo_estructura = QComboBox()
+        self.combo_estructura.addItem("Continua", "continua")
+        self.combo_estructura.addItem("Episódica", "episodica")
+        est_act = datos.get("estructura_libro", "continua") or "continua"
+        idx_e = self.combo_estructura.findData(est_act)
+        if idx_e >= 0:
+            self.combo_estructura.setCurrentIndex(idx_e)
+        self.combo_estructura.currentIndexChanged.connect(self._actualizar_hint_estructura)
+        form.addRow("Estructura del libro:", self.combo_estructura)
+
+        self.lbl_estructura_hint = QLabel("")
+        self.lbl_estructura_hint.setWordWrap(True)
+        form.addRow("", self.lbl_estructura_hint)
+
         raiz.addLayout(form)
 
         fila_btns = QHBoxLayout()
@@ -106,6 +120,7 @@ class ProjectPropertiesDialog(QDialog):
         raiz.addLayout(fila_btns)
 
         self._actualizar_hint_rango(gen_actual)
+        self._actualizar_hint_estructura()
         self.setStyleSheet(obtener_estilo_dialogos(ThemeManager.instancia().tema_actual()))
 
     def _on_genero_cambiado(self, genero: str):
@@ -127,6 +142,16 @@ class ProjectPropertiesDialog(QDialog):
             max_txt = f"{max_p:,}".replace(",", ".")
             self.lbl_rango.setText(f"Rango habitual: {min_txt}–{max_txt} palabras")
 
+    def _actualizar_hint_estructura(self):
+        if self.combo_estructura.currentData() == "episodica":
+            self.lbl_estructura_hint.setText(
+                "Episódica: el grafo muestra por defecto solo el capítulo activo y «Olvidados» avisa solo de recurrentes."
+            )
+        else:
+            self.lbl_estructura_hint.setText(
+                "Continua: el grafo acumula personajes y relaciones a lo largo de toda la historia."
+            )
+
     def obtener_datos(self) -> dict:
         return {
             "titulo": self.input_titulo.text().strip() or "Sin título",
@@ -136,4 +161,5 @@ class ProjectPropertiesDialog(QDialog):
             "fuente": self.combo_fuente.currentFont().family(),
             "tamano_fuente": self.spin_tamano.value(),
             "interlineado": float(self.combo_interlineado.currentText()),
+            "estructura_libro": self.combo_estructura.currentData() or "continua",
         }
