@@ -1,6 +1,6 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QTableWidget
+from PySide6.QtWidgets import QFrame
 
 from src.core.history_manager import obtener_info_archivo_tinta
 from src.core.theme_manager import ThemeManager, obtener_paleta
@@ -117,10 +117,11 @@ def test_r2_18_y_19_dialogos_ocr_y_preferencias(qtbot, tmp_path):
     qtbot.addWidget(prefs)
     assert len(prefs._tarjetas_tema) == 4
     assert len(prefs._botones_papel) == 3
-    tabla = prefs.findChild(QTableWidget)
-    assert tabla is not None
-    assert tabla.columnCount() == 2
-    assert tabla.rowCount() == 1
+    filas_atajo = [
+        f for f in prefs.findChildren(QFrame) if f.objectName() == "pref_atajo_fila"
+    ]
+    assert len(filas_atajo) == 1
+    assert prefs.grid_atajos.count() == 1
     prefs.close()
 
 

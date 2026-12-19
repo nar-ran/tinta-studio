@@ -1301,4 +1301,135 @@ def obtener_estilo_dialogos(nombre_tema: str = "pergamino") -> str:
         color: {t['gold']};
         font-weight: 600;
     }}
+    #pref_header {{
+        background-color: {t['panel']};
+        border-bottom: 1px solid {t['line']};
+    }}
+    #pref_header_titulo {{
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 1px;
+        color: {t['head']};
+    }}
+    #pref_header_idioma_lbl {{
+        font-size: 12px;
+        color: {t['muted']};
+    }}
+    #pref_nav {{
+        background-color: {t['panel']};
+        border-right: 1px solid {t['line']};
+    }}
+    QPushButton#pref_nav_btn {{
+        background: transparent;
+        border: none;
+        border-left: 2px solid transparent;
+        border-radius: 4px;
+        padding: 9px 12px;
+        text-align: left;
+        font-size: 13px;
+        color: {t['muted']};
+    }}
+    QPushButton#pref_nav_btn:hover {{
+        background-color: {t['hover']};
+        color: {t['text']};
+    }}
+    QPushButton#pref_nav_btn:checked {{
+        background-color: {t['hover']};
+        border-left: 2px solid {t['gold']};
+        color: {t['head']};
+        font-weight: 600;
+    }}
+    #pref_sec_titulo {{
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 1.1px;
+        color: {t['muted']};
+    }}
+    #pref_subtitulo {{
+        font-size: 12.5px;
+        color: {t['muted']};
+    }}
+    #pref_conteo_activas {{
+        font-size: 11px;
+        font-weight: 600;
+        color: {t['green']};
+    }}
+    QPushButton#pref_btn_importar {{
+        background: transparent;
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        color: {t['blue']};
+        font-size: 12px;
+        padding: 0 12px;
+    }}
+    QPushButton#pref_btn_importar:hover {{
+        background-color: {t['hover']};
+    }}
+    QPushButton#pref_btn_papel {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        color: {t['text']};
+        font-size: 12.5px;
+        padding: 0 12px;
+    }}
+    QPushButton#pref_btn_papel:hover {{
+        background-color: {t['hover']};
+    }}
+    QPushButton#pref_btn_papel:checked {{
+        border: 1.5px solid {t['gold']};
+        color: {t['head']};
+        font-weight: 600;
+    }}
+    #pref_lista_herramientas {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 6px;
+    }}
+    #pref_herr_fila {{
+        background-color: {t['panel']};
+        border-bottom: 1px solid {t['line']};
+    }}
+    #pref_herr_icono {{
+        background-color: {t['bg']};
+        border: 1px solid {t['line']};
+        border-radius: 6px;
+    }}
+    #pref_herr_nombre {{
+        font-size: 13.5px;
+        font-weight: 600;
+        color: {t['head']};
+    }}
+    #pref_herr_desc {{
+        font-size: 12px;
+        color: {t['muted']};
+    }}
+    #pref_herr_pill {{
+        font-size: 11px;
+        color: {t['muted']};
+        border: 1px solid {t['line']};
+        border-radius: 10px;
+        padding: 2px 8px;
+    }}
+    #pref_ruta_mono {{
+        font-family: 'Consolas', 'Courier New', monospace;
+        font-size: 12px;
+    }}
+    #pref_atajo_fila {{
+        border-bottom: 1px solid {t['line']};
+        padding: 6px 0;
+    }}
+    #pref_atajo_desc {{
+        font-size: 12.5px;
+        color: {t['text']};
+    }}
+    #pref_atajo_seq {{
+        font-family: 'Consolas', 'Courier New', monospace;
+        font-size: 11.5px;
+        color: {t['gold']};
+    }}
+    #pref_footer {{
+        background-color: {t['panel']};
+        border-top: 1px solid {t['line']};
+    }}
     """

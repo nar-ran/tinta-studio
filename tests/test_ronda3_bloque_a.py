@@ -8,7 +8,6 @@ from src.core.theme_manager import (
     obtener_estilo_ventana_principal,
 )
 from src.database.connection import crear_nuevo_proyecto
-from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.main_window import MainWindow
 from src.ui.widgets.interruptor import Interruptor
 
@@ -26,12 +25,9 @@ def test_r3_01_y_02_fusion_y_qpalette_en_tema_oscuro(qtbot, tmp_path):
         qtbot.addWidget(lbl)
         assert lbl.palette().color(QPalette.ColorRole.WindowText).name().upper() == "#D7DAE0"
 
-        prefs = PreferencesDialog()
-        qtbot.addWidget(prefs)
-        chk = prefs.findChild(QCheckBox)
-        assert chk is not None
+        chk = QCheckBox("Opción")
+        qtbot.addWidget(chk)
         assert chk.palette().color(QPalette.ColorRole.WindowText).name().upper() == "#D7DAE0"
-        prefs.close()
     finally:
         tm.establecer_tema(tema_prev)
 
