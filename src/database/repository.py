@@ -323,8 +323,8 @@ def _guardar_grafo_en_conn(conn: sqlite3.Connection, personajes: List[dict], rel
             """
             INSERT INTO personajes(
                 id, nombre, rol, color, arquetipo, motivacion, miedo,
-                primera_aparicion, estado_vital, estados_json, notas, categoria, pos_x, pos_y
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                primera_aparicion, estado_vital, estados_json, notas, categoria, alias, pos_x, pos_y
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 nombre = excluded.nombre,
                 rol = excluded.rol,
@@ -337,6 +337,7 @@ def _guardar_grafo_en_conn(conn: sqlite3.Connection, personajes: List[dict], rel
                 estados_json = excluded.estados_json,
                 notas = excluded.notas,
                 categoria = excluded.categoria,
+                alias = excluded.alias,
                 pos_x = excluded.pos_x,
                 pos_y = excluded.pos_y;
             """,
@@ -353,6 +354,7 @@ def _guardar_grafo_en_conn(conn: sqlite3.Connection, personajes: List[dict], rel
                 estados_json,
                 p.get("notas", ""),
                 p.get("categoria", "Personaje"),
+                p.get("alias", ""),
                 p.get("x"),
                 p.get("y"),
             ),
@@ -530,11 +532,13 @@ def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
         }
         tiene_estados_json = "estados_json" in cols_pj
         tiene_categoria = "categoria" in cols_pj
+        tiene_alias = "alias" in cols_pj
         select_cols = (
             "id, nombre, rol, color, arquetipo, motivacion, miedo, "
             "primera_aparicion, estado_vital, "
             + ("estados_json, " if tiene_estados_json else "'{}' AS estados_json, ")
             + ("categoria, " if tiene_categoria else "'Personaje' AS categoria, ")
+            + ("alias, " if tiene_alias else "'' AS alias, ")
             + "notas, pos_x, pos_y"
         )
         personajes = []
@@ -563,6 +567,7 @@ def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
                 "estados_por_capitulo": estados_dict,
                 "notas": fila["notas"] or "",
                 "categoria": fila["categoria"] or "Personaje",
+                "alias": fila["alias"] or "",
                 "x": fila["pos_x"],
                 "y": fila["pos_y"],
             })
@@ -618,8 +623,8 @@ def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: Li
                 """
                 INSERT INTO personajes(
                     id, nombre, rol, color, arquetipo, motivacion, miedo,
-                    primera_aparicion, estado_vital, estados_json, notas, pos_x, pos_y
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    primera_aparicion, estado_vital, estados_json, notas, alias, pos_x, pos_y
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET
                     nombre = excluded.nombre,
                     rol = excluded.rol,
@@ -631,6 +636,7 @@ def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: Li
                     estado_vital = excluded.estado_vital,
                     estados_json = excluded.estados_json,
                     notas = excluded.notas,
+                    alias = excluded.alias,
                     pos_x = excluded.pos_x,
                     pos_y = excluded.pos_y;
                 """,
@@ -646,6 +652,7 @@ def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: Li
                     p.get("estado_vital", "Vivo"),
                     estados_json,
                     p.get("notas", ""),
+                    p.get("alias", ""),
                     p.get("x"),
                     p.get("y"),
                 ),
@@ -767,3 +774,50 @@ def cargar_clave_config_bd(ruta_bd: str | Path, clave: str, defecto: str = "") -
     with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
         row = conn.execute("SELECT valor FROM configuracion WHERE clave = ?;", (clave,)).fetchone()
         return str(row["valor"]) if row and row["valor"] is not None else defecto
+
+
+def cargar_menciones_bd(ruta_bd: str | Path) -> list[dict]:
+    validar_archivo_tinta(ruta_bd)
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd, solo_lectura=True) as conn:
+        tablas = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()}
+        if "menciones" not in tablas:
+            return []
+        filas = conn.execute(
+            "SELECT personaje_id, capitulo_id, hash_texto, cantidad, primera_pos FROM menciones;"
+        ).fetchall()
+        return [
+            {
+                "personaje_id": f["personaje_id"],
+                "capitulo_id": f["capitulo_id"],
+                "hash_texto": f["hash_texto"] or "",
+                "cantidad": int(f["cantidad"] or 0),
+                "primera_pos": int(f["primera_pos"] if f["primera_pos"] is not None else -1),
+            }
+            for f in filas
+        ]
+
+
+def guardar_menciones_bd(ruta_bd: str | Path, filas: list[dict]) -> None:
+    if not filas:
+        return
+    validar_archivo_tinta(ruta_bd)
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd) as conn:
+        conn.executemany(
+            """
+            INSERT OR REPLACE INTO menciones(personaje_id, capitulo_id, hash_texto, cantidad, primera_pos)
+            VALUES (?, ?, ?, ?, ?);
+            """,
+            [
+                (
+                    str(f["personaje_id"]),
+                    str(f["capitulo_id"]),
+                    str(f.get("hash_texto", "")),
+                    int(f.get("cantidad", 0)),
+                    int(f.get("primera_pos", -1)),
+                )
+                for f in filas
+            ],
+        )
+        conn.commit()

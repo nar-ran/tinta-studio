@@ -452,11 +452,41 @@ PAPELES_COLORES: Dict[str, str] = {
     "marfil": "#FDFBF7",
     "blanco": "#FFFFFF",
     "sepia": "#F4ECD8",
+    "grafito": "#23262B",
+    "noche_calida": "#2A2622",
+    "auto": "#FDFBF7",
+}
+
+PAPELES_TINTAS: Dict[str, str] = {
+    "marfil": "#2C2825",
+    "blanco": "#221E1A",
+    "sepia": "#2C251E",
+    "grafito": "#DAD5CB",
+    "noche_calida": "#E6DCCB",
 }
 
 
-def obtener_color_papel(nombre_papel: str = "marfil") -> str:
-    return PAPELES_COLORES.get(nombre_papel, PAPELES_COLORES["marfil"])
+def _es_tema_oscuro(nombre_tema: Optional[str]) -> bool:
+    if not nombre_tema:
+        return False
+    pal = TEMAS.get(nombre_tema, {})
+    return QColor(pal.get("bg", "#E7E1D6")).lightnessF() < 0.4
+
+
+def resolver_papel(nombre_papel: str = "marfil", nombre_tema: Optional[str] = None) -> str:
+    if nombre_papel == "auto":
+        return "grafito" if _es_tema_oscuro(nombre_tema) else "marfil"
+    return nombre_papel if nombre_papel in PAPELES_TINTAS else "marfil"
+
+
+def obtener_color_papel(nombre_papel: str = "marfil", nombre_tema: Optional[str] = None) -> str:
+    clave = resolver_papel(nombre_papel, nombre_tema)
+    return PAPELES_COLORES.get(clave, PAPELES_COLORES["marfil"])
+
+
+def obtener_tinta_papel(nombre_papel: str = "marfil", nombre_tema: Optional[str] = None) -> str:
+    clave = resolver_papel(nombre_papel, nombre_tema)
+    return PAPELES_TINTAS.get(clave, PAPELES_TINTAS["marfil"])
 
 
 def obtener_paleta(nombre_tema: str = "pergamino") -> Dict[str, Any]:
@@ -509,12 +539,14 @@ class ThemeManager(QObject):
         return self._qss_extra_path
 
     def paleta_actual(self) -> Dict[str, Any]:
-        return obtener_paleta(self._tema)
+        pal = obtener_paleta(self._tema)
+        pal["paper"] = obtener_color_papel(self._papel, self._tema)
+        pal["ink"] = obtener_tinta_papel(self._papel, self._tema)
+        return pal
 
     def _emitir_cambio(self) -> None:
         self.aplicar_a_aplicacion()
-        paleta = obtener_paleta(self._tema)
-        paleta["paper"] = obtener_color_papel(self._papel)
+        paleta = self.paleta_actual()
         self.tema_cambiado.emit(paleta)
 
     def establecer_tema(self, nombre_tema: str) -> None:
@@ -786,8 +818,8 @@ def obtener_estilo_tarjeta(nombre_tema: str = "pergamino") -> Dict[str, str]:
 def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_papel: Optional[str] = None) -> str:
     t = obtener_paleta(nombre_tema)
     papel_key = nombre_papel or ThemeManager.instancia().papel_actual()
-    paper = obtener_color_papel(papel_key)
-    ink = t.get("ink", "#2C2825")
+    paper = obtener_color_papel(papel_key, nombre_tema)
+    ink = obtener_tinta_papel(papel_key, nombre_tema)
     ui_font = fuente_interfaz()
     tab_active_bg = t["hover"]
     gold_checked_bg = _rgba(t["gold"], 0.16)
@@ -1577,7 +1609,7 @@ def obtener_estilo_dialogos(nombre_tema: str = "pergamino") -> str:
         color: {t['muted']};
     }}
     #ocr_texto_papel {{
-        background-color: {obtener_color_papel(ThemeManager.instancia().papel_actual())};
+        background-color: {obtener_color_papel(ThemeManager.instancia().papel_actual(), ThemeManager.instancia().tema_actual())};
         border: 1px solid {t['line']};
         border-radius: 4px;
         font-family: 'Georgia', serif;

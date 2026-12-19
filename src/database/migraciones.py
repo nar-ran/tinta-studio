@@ -9,7 +9,7 @@ import uuid
 logger = logging.getLogger(__name__)
 
 APP_ID = 1414090324  # 'TINT'
-VERSION_ACTUAL = 8
+VERSION_ACTUAL = 9
 
 
 def _columnas_tabla(conn: sqlite3.Connection, tabla: str) -> set[str]:
@@ -225,6 +225,25 @@ def _mig_8_estado_y_categoria(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE personajes ADD COLUMN categoria TEXT NOT NULL DEFAULT 'Personaje';")
 
 
+def _mig_9_alias_y_menciones(conn: sqlite3.Connection) -> None:
+    if "personajes" in {
+        r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+    } and "alias" not in _columnas_tabla(conn, "personajes"):
+        conn.execute("ALTER TABLE personajes ADD COLUMN alias TEXT NOT NULL DEFAULT '';")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS menciones(
+            personaje_id TEXT NOT NULL,
+            capitulo_id TEXT NOT NULL,
+            hash_texto TEXT NOT NULL DEFAULT '',
+            cantidad INTEGER NOT NULL DEFAULT 0,
+            primera_pos INTEGER NOT NULL DEFAULT -1,
+            PRIMARY KEY (personaje_id, capitulo_id)
+        );
+        """
+    )
+
+
 MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _mig_1_esquema_base),
     (2, _mig_2_notas_papelera_recursos),
@@ -234,6 +253,7 @@ MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (6, _mig_6_application_id),
     (7, _mig_7_tabla_diario),
     (8, _mig_8_estado_y_categoria),
+    (9, _mig_9_alias_y_menciones),
 ]
 
 

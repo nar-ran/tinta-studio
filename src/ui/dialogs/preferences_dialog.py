@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton, QButtonGroup, QComboBox, QDialog, QFileDialog,
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from src.core.backup_service import (
@@ -20,7 +20,9 @@ from src.core.theme_manager import (
     TEMAS,
     ThemeManager,
     fuente_interfaz,
+    obtener_color_papel,
     obtener_estilo_dialogos,
+    obtener_tinta_papel,
 )
 from src.ui.widgets.interruptor import Interruptor
 
@@ -81,16 +83,21 @@ class _TarjetaTemaWidget(QAbstractButton):
         painter.drawRoundedRect(QRectF(rect_panel.left() + 8, 28, (panel_w - 16) * 0.82, 4), 2, 2)
         painter.drawRoundedRect(QRectF(rect_panel.left() + 8, 38, (panel_w - 16) * 0.62, 4), 2, 2)
 
-        # Hoja derecha #FDFBF7 del 58% de ancho
+        # Hoja derecha del 58% de ancho con el color del papel activo
+        papel_clave = ThemeManager.instancia().papel_actual()
+        paper_hex = obtener_color_papel(papel_clave, self.clave_tema)
+        ink_hex = obtener_tinta_papel(papel_clave, self.clave_tema)
         zona_der_x = rect_panel.right()
         zona_der_w = rect_mini.right() - zona_der_x
         hoja_w = rect_mini.width() * 0.58
         hoja_x = zona_der_x + (zona_der_w - hoja_w) / 2.0
         rect_hoja = QRectF(hoja_x, rect_mini.top() + 12, hoja_w, rect_mini.height() - 12)
-        painter.setBrush(QColor("#FDFBF7"))
+        painter.setBrush(QColor(paper_hex))
         painter.drawRoundedRect(rect_hoja, 3, 3)
 
-        painter.setBrush(QColor("#C9C2B6"))
+        c_linea_mini = QColor(ink_hex)
+        c_linea_mini.setAlpha(75)
+        painter.setBrush(c_linea_mini)
         for idx_l, factor in enumerate((0.76, 0.84, 0.65)):
             painter.drawRoundedRect(
                 QRectF(rect_hoja.left() + 10, rect_hoja.top() + 14 + idx_l * 10, (hoja_w - 20) * factor, 3),
@@ -361,32 +368,41 @@ class PreferencesDialog(QDialog):
         sec_papel.addWidget(lbl_papel)
 
         self.combo_papel = QComboBox()
-        nombres_papel = {"marfil": "Marfil", "blanco": "Blanco", "sepia": "Sepia"}
+        nombres_papel = {
+            "marfil": "Marfil",
+            "blanco": "Blanco",
+            "sepia": "Sepia",
+            "grafito": "Grafito",
+            "noche_calida": "Noche cálida",
+            "auto": "Automático",
+        }
         for k in PAPELES_COLORES:
             self.combo_papel.addItem(nombres_papel.get(k, k.title()), k)
         self.combo_papel.hide()
 
-        fila_papel = QHBoxLayout()
-        fila_papel.setSpacing(10)
+        fila_papel = QGridLayout()
+        fila_papel.setSpacing(8)
         self._botones_papel: dict[str, QPushButton] = {}
-        for k, color_hex in PAPELES_COLORES.items():
+        for idx_p, (k, color_hex) in enumerate(PAPELES_COLORES.items()):
             btn_p = QPushButton(f" {nombres_papel.get(k, k.title())}")
             btn_p.setObjectName("pref_btn_papel")
             btn_p.setCheckable(True)
             btn_p.setFixedHeight(32)
             btn_p.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-            btn_p.setIcon(_icono_cuadro_color(color_hex))
+            if k == "auto":
+                btn_p.setIcon(obtener_icono("ph.circle-half", color=t["gold"], tamano=14))
+            else:
+                btn_p.setIcon(_icono_cuadro_color(color_hex))
             btn_p.setIconSize(QSize(14, 14))
             btn_p.clicked.connect(lambda _=False, key=k: self._seleccionar_papel_muestra(key))
             self._botones_papel[k] = btn_p
-            fila_papel.addWidget(btn_p)
-        fila_papel.addStretch(1)
+            fila_papel.addWidget(btn_p, idx_p // 3, idx_p % 3)
         self.combo_papel.currentIndexChanged.connect(self._sincronizar_muestras_papel)
         sec_papel.addLayout(fila_papel)
 
         lbl_nota = QLabel(
-            "Los temas son hojas QSS con variables de color. La hoja de papel mantiene siempre "
-            "texto oscuro sobre fondo claro para no alterar la lectura del manuscrito."
+            "Los temas son hojas QSS con variables de color. La hoja de papel puede ser clara u oscura; "
+            "al exportar siempre se usa texto negro sobre blanco."
         )
         lbl_nota.setObjectName("pref_subtitulo")
         lbl_nota.setWordWrap(True)
@@ -452,12 +468,20 @@ class PreferencesDialog(QDialog):
         self.chk_diario = Interruptor(True)
         self.chk_notas = Interruptor(True)
         self.chk_corrector = Interruptor(False)
+        self.chk_olvidados = Interruptor(True)
+        self.spin_olvidados = QSpinBox()
+        self.spin_olvidados.setRange(2, 10)
+        self.spin_olvidados.setValue(3)
+        self.spin_olvidados.setSuffix(" caps.")
+        self.spin_olvidados.setFixedWidth(82)
 
         herramientas = [
             (self.chk_ritmo, "ph.activity", "Índice de legibilidad (Ritmo)",
              "Calcula la legibilidad Fernández Huerta y muestra la longitud de oraciones.", "Inspector derecho · Ritmo"),
             (self.chk_repeticiones, "ph.arrows-clockwise", "Alertas de repeticiones",
              "Detecta palabras repetidas cercanas para evitar cacofonías.", "Inspector derecho · Repeticiones"),
+            (self.chk_olvidados, "ph.clock", "Personajes olvidados",
+             "Avisa si un personaje no aparece en N capítulos.", "Ficha, Grafo, Alertas"),
             (self.chk_sinonimos, "ph.book-open", "Sinónimos locales",
              "Sugiere alternativas del tesauro español al seleccionar una palabra.", "Inspector derecho · Sinónimos"),
             (self.chk_diario, "ph.calendar-check", "Diario y racha de escritura",
@@ -472,7 +496,7 @@ class PreferencesDialog(QDialog):
             fila.setObjectName("pref_herr_fila")
             f_lay = QHBoxLayout(fila)
             f_lay.setContentsMargins(16, 12, 16, 12)
-            f_lay.setSpacing(14)
+            f_lay.setSpacing(12)
 
             ic_box = QLabel()
             ic_box.setObjectName("pref_herr_icono")
@@ -493,15 +517,15 @@ class PreferencesDialog(QDialog):
             lbl_d.setWordWrap(True)
             col_txt.addWidget(lbl_d)
 
+            f_lay.addLayout(col_txt, 1)
+
             pill = QLabel(f"Aparece en: {ubic}")
             pill.setObjectName("pref_herr_pill")
-            pill.setSizePolicy(pill.sizePolicy().horizontalPolicy(), pill.sizePolicy().verticalPolicy())
-            row_pill = QHBoxLayout()
-            row_pill.addWidget(pill)
-            row_pill.addStretch(1)
-            col_txt.addLayout(row_pill)
+            f_lay.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
 
-            f_lay.addLayout(col_txt, 1)
+            if sw is self.chk_olvidados:
+                f_lay.addWidget(self.spin_olvidados, 0, Qt.AlignmentFlag.AlignVCenter)
+
             f_lay.addWidget(sw, 0, Qt.AlignmentFlag.AlignVCenter)
             sw.toggled.connect(self._actualizar_estado_herramientas)
             lista_lay.addWidget(fila)
@@ -678,6 +702,8 @@ class PreferencesDialog(QDialog):
         self.chk_diario.setChecked(self._settings.value("inspector/diario", True, type=bool))
         self.chk_notas.setChecked(self._settings.value("inspector/notas", True, type=bool))
         self.chk_corrector.setChecked(self._settings.value("editor/corrector_ortografico", False, type=bool))
+        self.chk_olvidados.setChecked(self._settings.value("herramientas/olvidados_activo", True, type=bool))
+        self.spin_olvidados.setValue(max(2, min(10, int(self._settings.value("herramientas/olvidados_umbral", 3, type=int) or 3))))
         self._actualizar_estado_herramientas()
 
         auto_ms = int(self._settings.value("seguridad/autoguardado_ms", 3000))
@@ -745,6 +771,8 @@ class PreferencesDialog(QDialog):
         self._settings.setValue("inspector/diario", self.chk_diario.isChecked())
         self._settings.setValue("inspector/notas", self.chk_notas.isChecked())
         self._settings.setValue("editor/corrector_ortografico", self.chk_corrector.isChecked())
+        self._settings.setValue("herramientas/olvidados_activo", self.chk_olvidados.isChecked())
+        self._settings.setValue("herramientas/olvidados_umbral", self.spin_olvidados.value())
         self._settings.setValue("seguridad/autoguardado_ms", self.combo_autoguardado.currentData())
         self._settings.setValue("seguridad/respaldo_auto", self.combo_respaldo_auto.currentData())
         self._settings.setValue("seguridad/copias_conservar", self.combo_copias.currentData())

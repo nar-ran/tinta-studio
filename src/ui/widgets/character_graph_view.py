@@ -14,6 +14,7 @@ from PySide6.QtGui import (
 )
 
 from src.core.icon_manager import obtener_icono
+from src.core.menciones_service import alias_por_defecto, resumir_apariciones_personaje
 from src.core.narrative_graph import CATEGORIAS_NODO, NarrativeGraph, ROLES_COLOR, TIPOS_RELACION
 from src.core.texto import a_romano, etiqueta_capitulo_en_lista, _normalizar_comparacion
 from src.core.theme_manager import ThemeManager, obtener_paleta, obtener_estilo_dialogos
@@ -73,6 +74,10 @@ class _PersonajeDialog(QDialog):
         self.input_nombre = QLineEdit(personaje.get("nombre", "") if personaje else "")
         self.input_nombre.setPlaceholderText("Nombre completo…")
         form.addRow("Nombre:", self.input_nombre)
+
+        self.input_alias = QLineEdit(personaje.get("alias", "") if personaje else "")
+        self.input_alias.setPlaceholderText("Ej. Yoongi, Min Yoongi, Suga (separados por comas)")
+        form.addRow("Alias:", self.input_alias)
 
         self.combo_categoria = QComboBox()
         self.combo_categoria.addItems(list(CATEGORIAS_NODO))
@@ -145,8 +150,11 @@ class _PersonajeDialog(QDialog):
 
     def obtener_datos(self) -> dict:
         rol = self.combo_rol.currentText()
+        nombre = self.input_nombre.text().strip()
+        alias_txt = alias_por_defecto(nombre, self.input_alias.text().strip())
         return {
-            "nombre": self.input_nombre.text().strip(),
+            "nombre": nombre,
+            "alias": alias_txt,
             "categoria": self.combo_categoria.currentText(),
             "rol": rol,
             "color": ROLES_COLOR.get(rol, "green"),
@@ -441,7 +449,9 @@ class NodoPersonajeItem(QGraphicsItem):
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
         estado_cap = self.datos.get("_estado_cap", "Vivo")
-        if estado_cap == "Fallecido":
+        if self.datos.get("_atenuado_olvido"):
+            painter.setOpacity(0.30)
+        elif estado_cap == "Fallecido":
             painter.setOpacity(0.55)
         elif estado_cap == "Desaparecido":
             painter.setOpacity(0.75)
@@ -484,11 +494,15 @@ class NodoPersonajeItem(QGraphicsItem):
             painter.setPen(QPen(halo_color, 6.0))
             _dibujar_forma(circ_rect.adjusted(-2, -2, 2, 2), forma)
 
-        # Fondo del nodo (<panel> siempre) y borde de rol (2 px, o 3 px si seleccionado)
+        # Fondo del nodo (<panel> siempre) y borde de rol (discontinuo si está olvidado)
         fondo_nodo = QColor(self.paleta["panel"])
         painter.setBrush(fondo_nodo)
         grosor_borde = 3.0 if self.seleccionado else 2.0
-        painter.setPen(QPen(color_rol, grosor_borde))
+        pen_borde = QPen(color_rol, grosor_borde)
+        es_olvidado = bool(self.datos.get("_olvidado")) and estado_cap == "Vivo"
+        if es_olvidado:
+            pen_borde.setStyle(Qt.PenStyle.DashLine)
+        painter.setPen(pen_borde)
         _dibujar_forma(circ_rect, forma)
 
         # Círculo interior de 28 px con fondo <bg> para la inicial (Georgia 13 px, peso 500)
@@ -515,6 +529,18 @@ class NodoPersonajeItem(QGraphicsItem):
         fm = QFontMetrics(font_nom)
         elided = fm.elidedText(nombre_corto, Qt.TextElideMode.ElideRight, r * 2 - 12)
         painter.drawText(QRectF(-r + 6, 4, r * 2 - 12, 22), Qt.AlignmentFlag.AlignCenter, elided)
+
+        # Indicador de reloj arriba a la derecha si el personaje vivo lleva muchos capítulos olvidado
+        if es_olvidado:
+            hace_caps = int(self.datos.get("_hace_capitulos", 0))
+            c_reloj = QColor(self.paleta["red"] if hace_caps > 5 else self.paleta["gold"])
+            reloj_r = QRectF(r - 15, -r - 1, 16, 16)
+            painter.setBrush(QColor(self.paleta["panel"]))
+            painter.setPen(QPen(c_reloj, 1.6))
+            painter.drawEllipse(reloj_r)
+            cx_r, cy_r = reloj_r.center().x(), reloj_r.center().y()
+            painter.drawLine(QPointF(cx_r, cy_r), QPointF(cx_r, cy_r - 4))
+            painter.drawLine(QPointF(cx_r, cy_r), QPointF(cx_r + 3.5, cy_r + 1))
 
         painter.restore()
 
@@ -558,6 +584,7 @@ class GraphCanvasView(QGraphicsView):
 
 class CharacterGraphView(QFrame):
     grafo_modificado = Signal()
+    ir_a_mencion_capitulo = Signal(str, int)  # (cap_id, primera_pos)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -572,6 +599,8 @@ class CharacterGraphView(QFrame):
         self._items_nodos: Dict[str, NodoPersonajeItem] = {}
         self._items_aristas: List[AristaRelacionItem] = []
         self._aros_leyenda: list[tuple[QLabel, str]] = []
+        self._menciones_por_pj: dict[str, dict[str, dict]] = {}
+        self._umbral_olvido: int = 3
 
         self.setObjectName("character_graph_view")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -579,6 +608,47 @@ class CharacterGraphView(QFrame):
         self._inicializar_ui()
         self._aplicar_estilo()
         self.refrescar_grafo()
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def establecer_menciones(self, por_personaje: dict[str, dict[str, dict]], umbral_olvido: int = 3) -> None:
+        self._menciones_por_pj = dict(por_personaje or {})
+        self._umbral_olvido = max(2, int(umbral_olvido or 3))
+        self._actualizar_por_capitulo()
+
+    def _resumen_personaje(self, pj: dict, estado_cap: str) -> dict:
+        m_pj = self._menciones_por_pj.get(pj["id"], {})
+        return resumir_apariciones_personaje(
+            pj=pj,
+            capitulos=self.capitulos_info,
+            menciones_pj=m_pj,
+            cap_activo_idx=max(0, self.capitulo_activo - 1),
+            estado_vital_activo=estado_cap or "Vivo",
+            umbral_olvido=self._umbral_olvido,
+        )
+
+    def obtener_alertas_olvidados(self) -> list[dict]:
+        """Devuelve alertas de personajes vivos olvidados (y desaparecidos informativos) en el capítulo activo."""
+        alertas: list[dict] = []
+        for pj in self.grafo.obtener_todos_los_personajes():
+            estado_cap, _ = self.grafo.obtener_estado_en_capitulo(pj["id"], self.capitulo_activo)
+            estado = estado_cap or pj.get("estado_vital") or "Vivo"
+            if estado == "Fallecido":
+                continue
+            res = self._resumen_personaje(pj, estado)
+            if not (res["olvidado"] or res["info_desaparecido"]):
+                continue
+            u_idx = res["ultima_idx"]
+            etiq_u = etiqueta_capitulo_en_lista(self.capitulos_info, u_idx) if u_idx is not None else "—"
+            alertas.append({
+                "personaje_id": pj["id"],
+                "nombre": pj["nombre"],
+                "estado_vital": estado,
+                "ultima_etiqueta": etiq_u,
+                "hace_capitulos": res["hace_capitulos"],
+                "es_rojo": estado == "Vivo" and res["hace_capitulos"] > 5,
+                "solo_info": estado == "Desaparecido",
+            })
+        return alertas
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
     def _inicializar_ui(self):
@@ -623,6 +693,16 @@ class CharacterGraphView(QFrame):
             self.combo_filtro_categoria.addItem(cat, cat)
         self.combo_filtro_categoria.currentIndexChanged.connect(lambda _: self.refrescar_grafo())
         b_layout.addWidget(self.combo_filtro_categoria)
+
+        self.btn_filtro_olvidados = QPushButton("Olvidados (0)")
+        self.btn_filtro_olvidados.setObjectName("graph_btn_accion")
+        self.btn_filtro_olvidados.setCheckable(True)
+        self.btn_filtro_olvidados.setFixedHeight(28)
+        self.btn_filtro_olvidados.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_filtro_olvidados.setIcon(obtener_icono("ph.clock", color=self.paleta["gold"], tamano=14))
+        self.btn_filtro_olvidados.setIconSize(QSize(14, 14))
+        self.btn_filtro_olvidados.toggled.connect(lambda _: self._actualizar_por_capitulo())
+        b_layout.addWidget(self.btn_filtro_olvidados)
 
         b_layout.addStretch(1)
 
@@ -821,6 +901,18 @@ class CharacterGraphView(QFrame):
         cont_layout.addWidget(self.lbl_vital_nota)
 
         self.lbl_ficha_aparicion = self._agregar_campo_ficha(cont_layout, "Primera aparición")
+        self.lbl_ficha_ultima = self._agregar_campo_ficha(cont_layout, "Última aparición")
+        self.lbl_ficha_ultima.setWordWrap(True)
+
+        lbl_ap_tira = QLabel("Apariciones")
+        lbl_ap_tira.setObjectName("graph_ficha_campo")
+        cont_layout.addWidget(lbl_ap_tira)
+        self.layout_apariciones = QHBoxLayout()
+        self.layout_apariciones.setContentsMargins(0, 0, 0, 4)
+        self.layout_apariciones.setSpacing(4)
+        cont_layout.addLayout(self.layout_apariciones)
+
+        self.lbl_ficha_alias = self._agregar_campo_ficha(cont_layout, "Alias")
         self.lbl_ficha_arquetipo = self._agregar_campo_ficha(cont_layout, "Arquetipo")
         self.lbl_ficha_motivacion = self._agregar_campo_ficha(cont_layout, "Motivación", serif=True)
         self.lbl_ficha_miedo = self._agregar_campo_ficha(cont_layout, "Miedo", serif=True)
@@ -1009,9 +1101,18 @@ class CharacterGraphView(QFrame):
             vacio_item.setPos((900 - rect_txt.width()) / 2, (560 - rect_txt.height()) / 2)
 
         cat_filtro = self.combo_filtro_categoria.currentData() if hasattr(self, "combo_filtro_categoria") else ""
+        solo_olv = self.btn_filtro_olvidados.isChecked() if hasattr(self, "btn_filtro_olvidados") else False
+        cont_olvidados = 0
         for n in todos_pjs:
             estado_cap, _ = self.grafo.obtener_estado_en_capitulo(n["id"], self.capitulo_activo)
-            n["_estado_cap"] = estado_cap or "Vivo"
+            est = estado_cap or "Vivo"
+            n["_estado_cap"] = est
+            res_m = self._resumen_personaje(n, est)
+            n["_olvidado"] = res_m["olvidado"]
+            n["_hace_capitulos"] = res_m["hace_capitulos"]
+            if res_m["olvidado"]:
+                cont_olvidados += 1
+            n["_atenuado_olvido"] = bool(solo_olv and not res_m["olvidado"])
             item = NodoPersonajeItem(
                 datos=n,
                 paleta=self.paleta,
@@ -1024,6 +1125,8 @@ class CharacterGraphView(QFrame):
             item.setVisible(visible_cap and visible_cat)
             self.scene.addItem(item)
             self._items_nodos[n["id"]] = item
+        if hasattr(self, "btn_filtro_olvidados"):
+            self.btn_filtro_olvidados.setText(f"Olvidados ({cont_olvidados})")
 
         self._reconstruir_aristas_activas()
         self._actualizar_ficha()
@@ -1060,15 +1163,26 @@ class CharacterGraphView(QFrame):
 
     def _actualizar_por_capitulo(self):
         self._actualizar_etiqueta_capitulo()
+        solo_olv = self.btn_filtro_olvidados.isChecked() if hasattr(self, "btn_filtro_olvidados") else False
+        cont_olvidados = 0
         for nid, item in self._items_nodos.items():
             pj = self.grafo.obtener_personaje(nid)
             if not pj:
                 continue
             visible = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1)) <= self.capitulo_activo
             estado_cap, _ = self.grafo.obtener_estado_en_capitulo(nid, self.capitulo_activo)
-            item.datos["_estado_cap"] = estado_cap or "Vivo"
+            est = estado_cap or "Vivo"
+            item.datos["_estado_cap"] = est
+            res_m = self._resumen_personaje(pj, est)
+            item.datos["_olvidado"] = res_m["olvidado"]
+            item.datos["_hace_capitulos"] = res_m["hace_capitulos"]
+            if res_m["olvidado"] and visible:
+                cont_olvidados += 1
+            item.datos["_atenuado_olvido"] = bool(solo_olv and not res_m["olvidado"])
             item.setVisible(visible)
             item.update()
+        if hasattr(self, "btn_filtro_olvidados"):
+            self.btn_filtro_olvidados.setText(f"Olvidados ({cont_olvidados})")
         self._reconstruir_aristas_activas()
         self._actualizar_ficha()
 
@@ -1135,8 +1249,69 @@ class CharacterGraphView(QFrame):
             else:
                 self.lbl_vital_nota.hide()
 
-        cap_ap = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1))
-        self.lbl_ficha_aparicion.setText(etiqueta_capitulo_en_lista(self.capitulos_info, cap_ap - 1))
+        while self.layout_apariciones.count():
+            child = self.layout_apariciones.takeAt(0)
+            if child.widget():
+                w = child.widget()
+                w.setParent(None)
+                w.deleteLater()
+
+        res_m = self._resumen_personaje(pj, estado_vital or pj.get("estado_vital") or "Vivo")
+        if res_m["primera_idx"] is not None:
+            self.lbl_ficha_aparicion.setText(etiqueta_capitulo_en_lista(self.capitulos_info, res_m["primera_idx"]))
+        else:
+            cap_ap = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1))
+            self.lbl_ficha_aparicion.setText(etiqueta_capitulo_en_lista(self.capitulos_info, cap_ap - 1))
+
+        u_idx = res_m["ultima_idx"]
+        if u_idx is None:
+            self.lbl_ficha_ultima.setText("Aún no aparece en el texto")
+            self.lbl_ficha_ultima.setStyleSheet(f"color: {self.paleta['dim']};")
+        else:
+            etiq_u = etiqueta_capitulo_en_lista(self.capitulos_info, u_idx)
+            tit_u = (self.capitulos_info[u_idx].get("titulo") or "").strip() if 0 <= u_idx < len(self.capitulos_info) else ""
+            nombre_cap_u = f"{etiq_u} · {tit_u}" if tit_u and _normalizar_comparacion(tit_u) != _normalizar_comparacion(etiq_u) else etiq_u
+            hace = res_m["hace_capitulos"]
+            if hace == 0:
+                suf = "en este capítulo"
+            elif hace == 1:
+                suf = "hace 1 capítulo"
+            else:
+                suf = f"hace {hace} capítulos"
+            self.lbl_ficha_ultima.setText(f"{nombre_cap_u} — {suf}")
+            if hace <= 1:
+                c_ult = self.paleta["green"]
+            elif hace <= 5:
+                c_ult = self.paleta["gold"]
+            elif (estado_vital or "Vivo") == "Vivo":
+                c_ult = self.paleta["red"]
+            else:
+                c_ult = self.paleta["dim"]
+            self.lbl_ficha_ultima.setStyleSheet(f"color: {c_ult};")
+
+        # Tira de apariciones por capítulo (puntos de 8-10 px, 4 px de separación)
+        for pt in res_m["puntos"]:
+            cant = pt["cantidad"]
+            tam = 10 if cant >= 6 else (9 if cant >= 3 else 8)
+            dot_btn = QPushButton()
+            dot_btn.setFixedSize(tam, tam)
+            dot_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            dot_btn.setToolTip(f"{pt['etiqueta']} · {cant} menciones")
+            if cant > 0:
+                dot_btn.setStyleSheet(
+                    f"background: {self.paleta['gold']}; border: none; border-radius: {tam // 2}px; padding: 0;"
+                )
+            else:
+                dot_btn.setStyleSheet(
+                    f"background: transparent; border: 1px solid {self.paleta['line']}; border-radius: {tam // 2}px; padding: 0;"
+                )
+            dot_btn.clicked.connect(
+                lambda _=False, cid=pt["cap_id"], pos=pt["primera_pos"]: self.ir_a_mencion_capitulo.emit(cid, pos)
+            )
+            self.layout_apariciones.addWidget(dot_btn)
+        self.layout_apariciones.addStretch(1)
+
+        self.lbl_ficha_alias.setText(alias_por_defecto(pj.get("nombre", ""), pj.get("alias", "")) or "—")
         self.lbl_ficha_arquetipo.setText(pj.get("arquetipo") or "—")
         self.lbl_ficha_motivacion.setText(pj.get("motivacion") or "—")
         self.lbl_ficha_miedo.setText(pj.get("miedo") or "—")

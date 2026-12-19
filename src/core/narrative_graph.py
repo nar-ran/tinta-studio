@@ -66,6 +66,7 @@ class NarrativeGraph:
         estados_por_capitulo: Optional[Dict] = None,
         notas: str = "",
         categoria: str = "Personaje",
+        alias: str = "",
         x: Optional[float] = None,
         y: Optional[float] = None,
     ) -> None:
@@ -90,6 +91,7 @@ class NarrativeGraph:
             estados_por_capitulo=estados,
             notas=notas,
             categoria=categoria or "Personaje",
+            alias=alias,
             x=x,
             y=y,
         )

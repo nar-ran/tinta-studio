@@ -1,0 +1,237 @@
+"""Detección y caché de menciones de personajes por capítulo (R4-09)."""
+
+from __future__ import annotations
+
+import hashlib
+import html as _html
+import re
+import unicodedata
+
+from src.core.spellcheck import obtener_diccionario_hunspell
+
+_RE_TAGS = re.compile(r"<[^>]+>")
+_RE_ESPACIOS = re.compile(r"[ \t]+")
+
+
+def html_a_texto_plano(contenido: str) -> str:
+    """Convierte HTML del editor a texto plano conservando saltos de párrafo."""
+    if not contenido:
+        return ""
+    if "<" not in contenido and ">" not in contenido:
+        return contenido
+    txt = re.sub(r"</?(?:p|div|br|h[1-6]|hr|li)[^>]*>", "\n", contenido, flags=re.IGNORECASE)
+    txt = _RE_TAGS.sub("", txt)
+    txt = _html.unescape(txt)
+    return _RE_ESPACIOS.sub(" ", txt).strip()
+
+
+def _normalizar_1a1(texto: str) -> str:
+    """Elimina tildes carácter a carácter manteniendo longitud 1:1 con el texto original."""
+    out = []
+    for ch in texto:
+        descomp = unicodedata.normalize("NFD", ch)
+        base = "".join(c for c in descomp if unicodedata.category(c) != "Mn")
+        out.append(base[0] if base else ch)
+    return "".join(out)
+
+
+def alias_por_defecto(nombre: str, alias_actual: str = "") -> str:
+    """Devuelve los alias del personaje; si está vacío, incluye nombre completo y primer nombre."""
+    actual = str(alias_actual or "").strip()
+    if actual:
+        return actual
+    nom = str(nombre or "").strip()
+    if not nom:
+        return ""
+    partes = [p for p in nom.split() if p]
+    if len(partes) > 1:
+        return f"{nom}, {partes[0]}"
+    return nom
+
+
+def lista_alias_personaje(pj: dict) -> list[str]:
+    """Extrae la lista ordenada de alias no vacíos (incluyendo el nombre si faltara)."""
+    raw = alias_por_defecto(pj.get("nombre", ""), pj.get("alias", ""))
+    items = [a.strip() for a in raw.split(",") if a.strip()]
+    nombre = str(pj.get("nombre", "")).strip()
+    if nombre and nombre.lower() not in {x.lower() for x in items}:
+        items.insert(0, nombre)
+    return sorted(set(items), key=len, reverse=True)
+
+
+def _es_palabra_comun(alias: str) -> bool:
+    """Indica si un alias de una sola palabra coincide con una palabra común del diccionario."""
+    limpio = alias.strip()
+    if not limpio or " " in limpio or len(limpio) < 2:
+        return False
+    low = limpio.lower()
+    for lang in ("es", "en"):
+        dicc = obtener_diccionario_hunspell(lang)
+        if dicc is not None and dicc.lookup(low):
+            return True
+    return False
+
+
+def contar_menciones_texto(texto_plano: str, personajes: list[dict]) -> dict[str, tuple[int, int]]:
+    """Cuenta menciones por personaje en texto plano (palabra completa, sin tildes)."""
+    if not texto_plano or not personajes:
+        return {str(p.get("id", "")): (0, -1) for p in personajes if p.get("id")}
+
+    norm = _normalizar_1a1(texto_plano)
+    resultados: dict[str, tuple[int, int]] = {}
+
+    for pj in personajes:
+        pid = str(pj.get("id", "") or "")
+        if not pid:
+            continue
+        aliases = lista_alias_personaje(pj)
+        if not aliases:
+            resultados[pid] = (0, -1)
+            continue
+
+        spans_vistos: list[tuple[int, int]] = []
+        for al in aliases:
+            al_norm = _normalizar_1a1(al).strip()
+            if not al_norm:
+                continue
+            es_comun = _es_palabra_comun(al)
+            patron = re.compile(rf"(?<!\w){re.escape(al_norm)}(?!\w)", re.IGNORECASE)
+            for m in patron.finditer(norm):
+                s, e = m.start(), m.end()
+                if es_comun:
+                    frag = texto_plano[s:e]
+                    if not frag or not frag[0].isupper():
+                        continue
+                # Evitar doble conteo cuando un alias largo contiene a otro corto en la misma posición
+                if any(not (e <= vs or s >= ve) for vs, ve in spans_vistos):
+                    continue
+                spans_vistos.append((s, e))
+
+        spans_vistos.sort(key=lambda t: t[0])
+        primera = spans_vistos[0][0] if spans_vistos else -1
+        resultados[pid] = (len(spans_vistos), primera)
+
+    return resultados
+
+
+def hash_capitulo_alias(texto_plano: str, aliases: list[str]) -> str:
+    base = texto_plano + "\x00" + "|".join(sorted(aliases))
+    return hashlib.sha1(base.encode("utf-8", errors="ignore")).hexdigest()[:16]
+
+
+def calcular_menciones_proyecto(
+    capitulos: list[dict],
+    personajes: list[dict],
+    cache_bd: list[dict] | None = None,
+) -> dict:
+    """Calcula menciones por capítulo reutilizando caché por hash cuando no hay cambios."""
+    cache_map: dict[tuple[str, str], dict] = {}
+    for fila in (cache_bd or []):
+        cache_map[(str(fila["personaje_id"]), str(fila["capitulo_id"]))] = fila
+
+    por_pj: dict[str, dict[str, dict]] = {str(p["id"]): {} for p in personajes if p.get("id")}
+    nuevas_filas: list[dict] = []
+
+    aliases_por_pj = {
+        str(p["id"]): lista_alias_personaje(p) for p in personajes if p.get("id")
+    }
+
+    for cap in capitulos:
+        cid = str(cap.get("id", "") or "")
+        if not cid:
+            continue
+        texto_plano = cap.get("_texto_plano")
+        if texto_plano is None:
+            texto_plano = html_a_texto_plano(cap.get("contenido", ""))
+
+        pendientes_pj: list[dict] = []
+        hashes_pj: dict[str, str] = {}
+        for pj in personajes:
+            pid = str(pj.get("id", "") or "")
+            if not pid:
+                continue
+            h = hash_capitulo_alias(texto_plano, aliases_por_pj.get(pid, []))
+            hashes_pj[pid] = h
+            cached = cache_map.get((pid, cid))
+            if cached and cached.get("hash_texto") == h:
+                por_pj[pid][cid] = {
+                    "cantidad": int(cached["cantidad"]),
+                    "primera_pos": int(cached["primera_pos"]),
+                }
+            else:
+                pendientes_pj.append(pj)
+
+        if pendientes_pj:
+            contados = contar_menciones_texto(texto_plano, pendientes_pj)
+            for pj in pendientes_pj:
+                pid = str(pj["id"])
+                cant, pos = contados.get(pid, (0, -1))
+                por_pj[pid][cid] = {"cantidad": cant, "primera_pos": pos}
+                nuevas_filas.append({
+                    "personaje_id": pid,
+                    "capitulo_id": cid,
+                    "hash_texto": hashes_pj[pid],
+                    "cantidad": cant,
+                    "primera_pos": pos,
+                })
+
+    return {"por_personaje": por_pj, "nuevas_filas": nuevas_filas}
+
+
+def resumir_apariciones_personaje(
+    pj: dict,
+    capitulos: list[dict],
+    menciones_pj: dict[str, dict],
+    cap_activo_idx: int,
+    estado_vital_activo: str = "Vivo",
+    umbral_olvido: int = 3,
+) -> dict:
+    """Genera resumen de primera/última aparición, racha sin aparecer y puntos por capítulo."""
+    puntos: list[dict] = []
+    primera_idx: int | None = None
+    ultima_hasta_activo_idx: int | None = None
+    ultima_global_idx: int | None = None
+
+    for idx, cap in enumerate(capitulos):
+        cid = str(cap.get("id", "") or "")
+        info = menciones_pj.get(cid, {})
+        cant = int(info.get("cantidad", 0))
+        pos = int(info.get("primera_pos", -1))
+        if cant > 0:
+            if primera_idx is None:
+                primera_idx = idx
+            ultima_global_idx = idx
+            if idx <= cap_activo_idx:
+                ultima_hasta_activo_idx = idx
+        puntos.append({
+            "indice": idx,
+            "cap_id": cid,
+            "titulo": cap.get("titulo", f"Capítulo {idx + 1}"),
+            "etiqueta": cap.get("etiqueta", f"Cap. {idx + 1}"),
+            "cantidad": cant,
+            "primera_pos": pos,
+        })
+
+    ultima_idx = ultima_hasta_activo_idx if ultima_hasta_activo_idx is not None else ultima_global_idx
+    hace_caps = (cap_activo_idx - ultima_idx) if (ultima_idx is not None and cap_activo_idx >= ultima_idx) else 0
+    estado = (estado_vital_activo or pj.get("estado_vital") or "Vivo").strip()
+    olvidado = (
+        estado == "Vivo"
+        and ultima_idx is not None
+        and hace_caps >= max(2, int(umbral_olvido or 3))
+    )
+    info_desaparecido = (
+        estado == "Desaparecido"
+        and ultima_idx is not None
+        and hace_caps >= max(2, int(umbral_olvido or 3))
+    )
+
+    return {
+        "primera_idx": primera_idx,
+        "ultima_idx": ultima_idx,
+        "hace_capitulos": hace_caps,
+        "olvidado": olvidado,
+        "info_desaparecido": info_desaparecido,
+        "estado_vital": estado,
+        "puntos": puntos,
+    }

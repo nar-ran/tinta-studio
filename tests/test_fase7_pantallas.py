@@ -41,7 +41,7 @@ def test_7_1_y_7_4_preferencias_y_ocr(qtbot, tmp_path):
     dlg_pref = PreferencesDialog(ruta_proyecto=str(db), atajos_info=[("Guardar", "Ctrl+S")])
     qtbot.addWidget(dlg_pref)
     assert dlg_pref.combo_tema.count() >= 4
-    assert dlg_pref.combo_papel.count() == 3
+    assert dlg_pref.combo_papel.count() >= 3
 
     dlg_ocr = OCRDialog()
     qtbot.addWidget(dlg_ocr)

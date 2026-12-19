@@ -154,7 +154,7 @@ class PaginatedTextEdit(QTextEdit):
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
-        self.paleta = obtener_paleta(tema)
+        self.paleta = ThemeManager.instancia().paleta_actual()
         self._highlighter_ref = None
         self.page_w = 536
         self.page_h = 962
@@ -187,8 +187,8 @@ class PaginatedTextEdit(QTextEdit):
         pal.setColor(QPalette.ColorRole.Text, QColor(ink))
         self.setPalette(pal)
 
-    def actualizar_tema(self, tema: str):
-        self.paleta = obtener_paleta(tema)
+    def actualizar_tema(self, tema: str, paleta: dict | None = None):
+        self.paleta = dict(paleta) if paleta else ThemeManager.instancia().paleta_actual()
         self._aplicar_color_cursor()
         self.viewport().update()
 
@@ -412,7 +412,9 @@ class PaginatedTextEdit(QTextEdit):
             cf.setFontFamily(self._fuente_proyecto)
             cf.setFontPointSize(9)
             cf.setFontItalic(True)
-            cf.setForeground(QColor("#8A7F72"))
+            c_pie = QColor(self.paleta.get("ink", "#2C2825"))
+            c_pie.setAlpha(165)
+            cf.setForeground(c_pie)
             cur.insertText(texto.strip(), cf)
         finally:
             cur.endEditBlock()
@@ -724,15 +726,17 @@ class EditorCanvas(QFrame):
 
     def _resaltar_coincidencias(self):
         selecciones = []
-        paleta = obtener_paleta(self.tema)
+        paleta = ThemeManager.instancia().paleta_actual()
         c_gold = QColor(paleta["gold"])
         c_on = QColor(paleta["on"])
+        es_papel_oscuro = QColor(paleta.get("paper", "#FDFBF7")).lightnessF() < 0.4
+        alfa_resalte = 89 if es_papel_oscuro else 140  # 35 % en papel oscuro, 55 % en claro
         for idx, cur in enumerate(self._coincidencias_busqueda):
             extra = QTextEdit.ExtraSelection()
             extra.cursor = cur
             fmt = QTextCharFormat()
             bg = QColor(c_gold)
-            bg.setAlpha(140)  # 55 % de opacidad (<gold> al 55 %)
+            bg.setAlpha(alfa_resalte)
             fmt.setBackground(bg)
             if idx == self._indice_busqueda:
                 fmt.setForeground(c_on)
@@ -1463,4 +1467,7 @@ class EditorCanvas(QFrame):
     def _al_cambiar_tema(self, paleta: dict) -> None:
         self.tema = paleta.get("id", self.tema)
         self._contenedor_scroll.actualizar_tema(QColor(paleta.get("bg", "#E7E1D6")).lightnessF() < 0.4)
-        self.editor_texto.actualizar_tema(self.tema)
+        self.editor_texto.actualizar_tema(self.tema, paleta)
+        self._highlighter.rehighlight()
+        if self._coincidencias_busqueda:
+            self._resaltar_coincidencias()

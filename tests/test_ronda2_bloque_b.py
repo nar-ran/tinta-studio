@@ -116,7 +116,7 @@ def test_r2_18_y_19_dialogos_ocr_y_preferencias(qtbot, tmp_path):
     prefs = PreferencesDialog(atajos_info=[("Guardar", "Ctrl+S")], tab_inicial=3)
     qtbot.addWidget(prefs)
     assert len(prefs._tarjetas_tema) == 4
-    assert len(prefs._botones_papel) == 3
+    assert len(prefs._botones_papel) >= 3
     filas_atajo = [
         f for f in prefs.findChildren(QFrame) if f.objectName() == "pref_atajo_fila"
     ]

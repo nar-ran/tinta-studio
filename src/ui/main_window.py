@@ -11,12 +11,14 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QFileDialog, QMessageBox, QStackedWidget,
     QSplitter
 )
-from PySide6.QtCore import Qt, QTimer, QSettings
+from PySide6.QtCore import Qt, QTimer, QSettings, QThreadPool
 from PySide6.QtGui import QTextDocument, QKeySequence, QAction
 
 from src.core.icon_manager import obtener_icono_app
 from src.core.literary_analysis import franja_horaria_actual
+from src.core.menciones_service import calcular_menciones_proyecto
 from src.core.modelo import ProyectoService
+from src.core.tareas_async import TareaRunnable
 from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager
 from src.core.history_manager import (
     cargar_historial,
@@ -31,7 +33,9 @@ from src.database.repository import (
     actualizar_metadatos_proyecto_bd,
     cargar_clave_config_bd,
     cargar_diario_bd,
+    cargar_menciones_bd,
     guardar_clave_config_bd,
+    guardar_menciones_bd,
     registrar_diario_bd,
     validar_archivo_tinta,
 )
@@ -157,6 +161,8 @@ class MainWindow(QMainWindow):
         self.top_bar.toggle_zen.connect(self._toggle_zen)
         self.top_bar.modo_cambiado.connect(self._on_modo_cambiado)
         self.vista_personajes.grafo_modificado.connect(self._marcar_sin_guardar)
+        self.vista_personajes.grafo_modificado.connect(self._recalcular_menciones_async)
+        self.vista_personajes.ir_a_mencion_capitulo.connect(self._ir_a_mencion_en_manuscrito)
         self.top_bar.nuevo_manuscrito_solicitado.connect(self._nuevo_manuscrito)
         self.top_bar.abrir_manuscrito_solicitado.connect(lambda: self._abrir_manuscrito(None))
         self.top_bar.abrir_reciente_solicitado.connect(self._abrir_manuscrito)
@@ -187,6 +193,7 @@ class MainWindow(QMainWindow):
         self.sidebar_der.buscar_repeticion.connect(self._ir_a_repeticion_en_editor)
         self.sidebar_der.ir_a_parrafo.connect(lambda n: self._ir_a_repeticion_en_editor("", n))
         self.sidebar_der.reemplazar_sinonimo.connect(self._reemplazar_con_sinonimo)
+        self.sidebar_der.personaje_olvidado_clicado.connect(self._ir_a_personaje_en_grafo)
         self.editor_canvas.editor_texto.selectionChanged.connect(self._on_seleccion_editor_cambiada)
         self.editor_canvas.busqueda_fuera_limite.connect(self._navegar_busqueda_todo_manuscrito)
         self.editor_canvas.busqueda_actualizada.connect(self._actualizar_etiqueta_busqueda_global)
@@ -339,6 +346,7 @@ class MainWindow(QMainWindow):
         self._on_capitulo_seleccionado(cap)
         caps_todos = self.sidebar_izq.obtener_todos_los_capitulos()
         self.vista_personajes.cargar_datos(pjs, rels, caps_todos)
+        self._recalcular_menciones_async()
 
         self._cambios_pendientes = False
         self.barra_estado.actualizar_estado_guardado(True)
@@ -379,6 +387,74 @@ class MainWindow(QMainWindow):
             if "corrector" in datos["inspector"]:
                 self.editor_canvas.establecer_corrector_activo(bool(datos["inspector"]["corrector"]))
             self._actualizar_analisis_inspector()
+        self._recalcular_menciones_async()
+
+    def _recalcular_menciones_async(self, sincrono: bool = False) -> None:
+        self._sincronizar_contenido_editor()
+        caps = [dict(c) for c in self.sidebar_izq.obtener_todos_los_capitulos()]
+        for c in caps:
+            cid = c.get("id", "")
+            txt = self.editor_canvas.obtener_texto_plano_de_documento(cid, c.get("contenido", ""))
+            c["_texto_plano"] = txt
+        pjs = [dict(p) for p in self.vista_personajes.grafo.obtener_todos_los_personajes()]
+        ruta = self.ruta_proyecto
+
+        def _tarea():
+            cache = []
+            if ruta and Path(ruta).exists():
+                try:
+                    cache = cargar_menciones_bd(ruta)
+                except (sqlite3.Error, OSError):
+                    cache = []
+            res = calcular_menciones_proyecto(caps, pjs, cache)
+            if ruta and Path(ruta).exists() and res.get("nuevas_filas"):
+                try:
+                    guardar_menciones_bd(ruta, res["nuevas_filas"])
+                except (sqlite3.Error, OSError):
+                    pass
+            return res
+
+        def _on_ok(res: dict):
+            try:
+                settings = QSettings("Tinta Studio", "TintaStudio")
+                activo = settings.value("herramientas/olvidados_activo", True, type=bool)
+                umbral = int(settings.value("herramientas/olvidados_umbral", 3, type=int) or 3)
+                self.vista_personajes.establecer_menciones(res.get("por_personaje", {}), umbral_olvido=umbral)
+                alertas = self.vista_personajes.obtener_alertas_olvidados()
+                self.sidebar_der.actualizar_alertas_olvidados(alertas, habilitado=bool(activo))
+            except RuntimeError:
+                pass
+
+        if sincrono:
+            _on_ok(_tarea())
+            return
+
+        tarea = TareaRunnable(_tarea)
+        tarea.signals.terminado.connect(_on_ok)
+        self._tarea_menciones = tarea
+        QThreadPool.globalInstance().start(tarea)
+
+    def _ir_a_personaje_en_grafo(self, personaje_id: str) -> None:
+        self.top_bar.establecer_modo("personajes")
+        self._on_modo_cambiado("personajes")
+        if personaje_id:
+            self.vista_personajes._seleccionar_personaje(personaje_id)
+
+    def _ir_a_mencion_en_manuscrito(self, cap_id: str, primera_pos: int) -> None:
+        self.top_bar.establecer_modo("manuscrito")
+        self._on_modo_cambiado("manuscrito")
+        caps = self.sidebar_izq.obtener_todos_los_capitulos()
+        for idx, c in enumerate(caps):
+            if c.get("id") == cap_id:
+                self.sidebar_izq.seleccionar_capitulo(idx)
+                break
+        if primera_pos >= 0:
+            cur = self.editor_canvas.editor_texto.textCursor()
+            max_pos = max(0, len(self.editor_canvas.editor_texto.toPlainText()) - 1)
+            cur.setPosition(min(primera_pos, max_pos))
+            self.editor_canvas.editor_texto.setTextCursor(cur)
+            self.editor_canvas.editor_texto.ensureCursorVisible()
+            self.editor_canvas.editor_texto.setFocus()
 
     def _cargar_listas_corrector(self) -> None:
         if not self.ruta_proyecto:
@@ -694,6 +770,7 @@ class MainWindow(QMainWindow):
             self._cambios_pendientes = False
             hora_actual = datetime.now().strftime("%H:%M:%S")
             self.barra_estado.actualizar_estado_guardado(True, hora=hora_actual)
+            self._recalcular_menciones_async()
             return True
         except Exception as e:
             logger.exception("Error en Guardar como (%s)", ruta_path)
@@ -917,6 +994,7 @@ class MainWindow(QMainWindow):
             self._cambios_pendientes = False
             hora_actual = datetime.now().strftime("%H:%M:%S")
             self.barra_estado.actualizar_estado_guardado(True, hora=hora_actual)
+            self._recalcular_menciones_async()
             return True
         except Exception as e:
             logger.exception("Error al guardar proyecto en %s", self.ruta_proyecto)

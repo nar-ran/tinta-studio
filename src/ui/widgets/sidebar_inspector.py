@@ -134,6 +134,7 @@ class SidebarInspector(QFrame):
     buscar_repeticion = Signal(str, int)
     ir_a_parrafo = Signal(int)
     reemplazar_sinonimo = Signal(str)
+    personaje_olvidado_clicado = Signal(str)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -290,6 +291,10 @@ class SidebarInspector(QFrame):
         lbl_sec.setObjectName("inspector_subtitulo")
         lbl_sec.setWordWrap(True)
         layout.addWidget(lbl_sec)
+
+        self.layout_olvidados = QVBoxLayout()
+        self.layout_olvidados.setSpacing(4)
+        layout.addLayout(self.layout_olvidados)
 
         self.layout_repeticiones = QVBoxLayout()
         self.layout_repeticiones.setSpacing(4)
@@ -612,6 +617,36 @@ class SidebarInspector(QFrame):
     def _emitir_repeticion(self, palabra: str, parrafo: int):
         self.buscar_repeticion.emit(palabra, parrafo)
         self.buscar_palabra.emit(palabra)
+
+    def actualizar_alertas_olvidados(self, alertas: list[dict], habilitado: bool = True) -> None:
+        while self.layout_olvidados.count():
+            item = self.layout_olvidados.takeAt(0)
+            if item.widget():
+                w = item.widget()
+                w.setParent(None)
+                w.deleteLater()
+        if not habilitado or not alertas:
+            return
+        pal_tema = obtener_paleta(self.tema)
+        for al in alertas[:6]:
+            if al.get("solo_info"):
+                color = pal_tema["dim"]
+            elif al.get("es_rojo"):
+                color = pal_tema["red"]
+            else:
+                color = pal_tema["gold"]
+            nom = al.get("nombre", "")
+            ult = al.get("ultima_etiqueta", "—")
+            hace = int(al.get("hace_capitulos", 0))
+            pid = str(al.get("personaje_id", ""))
+            fila = self._crear_fila_alerta(
+                color,
+                f"{nom} — desde {ult}",
+                f"{hace} caps.",
+                f"{nom} sin aparecer desde {ult} ({hace} capítulos)",
+                lambda _=False, p=pid: self.personaje_olvidado_clicado.emit(p),
+            )
+            self.layout_olvidados.addWidget(fila)
 
     @staticmethod
     def calcular_palabras_hoy(registros_diario: list) -> int:
