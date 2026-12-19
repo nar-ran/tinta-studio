@@ -35,13 +35,25 @@ def _fuente_titulo_capitulo() -> QFont:
 
 
 def _dibujar_sombra_pagina(painter: QPainter, rect: QRectF) -> None:
-    """Dibuja una sombra sutil y nítida acorde al diseño alrededor de la página."""
+    """Dibuja una sombra sutil y difuminada suavemente alrededor de la página."""
     painter.save()
     painter.setPen(Qt.PenStyle.NoPen)
-    for expand, dy, alfa in ((6.0, 4.0, 14), (3.0, 2.0, 22), (1.0, 1.0, 28)):
-        r = rect.adjusted(-expand, -expand + dy, expand, expand + dy)
+    pasos = (
+        (14.0, 5.0, 2),
+        (11.5, 4.2, 3),
+        (9.5, 3.5, 4),
+        (7.5, 2.8, 5),
+        (6.0, 2.2, 6),
+        (4.5, 1.8, 7),
+        (3.2, 1.4, 8),
+        (2.0, 1.0, 9),
+        (1.0, 0.5, 10),
+    )
+    for expand, dy, alfa in pasos:
+        r = rect.adjusted(-expand, -expand * 0.5 + dy, expand, expand * 0.75 + dy)
         painter.setBrush(QColor(0, 0, 0, alfa))
-        painter.drawRoundedRect(r, 6.0, 6.0)
+        radio = 4.0 + expand * 0.55
+        painter.drawRoundedRect(r, radio, radio)
     painter.restore()
 
 
