@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QComboBox, QFontComboBox, QMenu, QMenuBar, QButtonGroup, QToolButton, QSizePolicy
 )
-from PySide6.QtCore import Signal, Qt, QSize, QSignalBlocker, QTimer
+from PySide6.QtCore import Signal, Qt, QSettings, QSize, QSignalBlocker, QTimer
 from PySide6.QtGui import QCursor, QAction, QActionGroup, QFont, QKeySequence
 from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import obtener_paleta, ThemeManager
@@ -63,6 +63,7 @@ class TopBar(QFrame):
     limpiar_formato_solicitado = Signal()
     alternar_mayusculas_solicitado = Signal()
     insertar_comillas_solicitado = Signal()
+    modo_vista_pagina_cambiado = Signal(str)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -464,6 +465,34 @@ class TopBar(QFrame):
 
         menu.addSeparator()
 
+        modo_pag_guardado = str(
+            QSettings("Tinta Studio", "TintaStudio").value("editor/modo_vista_pagina", "paginas") or "paginas"
+        )
+        self._grupo_vista_pagina = QActionGroup(self)
+        self._grupo_vista_pagina.setExclusive(True)
+        self.act_vista_paginas = self._crear_accion(
+            "Separado por páginas",
+            lambda: self.modo_vista_pagina_cambiado.emit("paginas"),
+            None,
+            "ph.files",
+            checkable=True,
+            checked=(modo_pag_guardado == "paginas"),
+        )
+        self.act_vista_infinito = self._crear_accion(
+            "Scroll infinito",
+            lambda: self.modo_vista_pagina_cambiado.emit("infinito"),
+            None,
+            "ph.article",
+            checkable=True,
+            checked=(modo_pag_guardado == "infinito"),
+        )
+        self._grupo_vista_pagina.addAction(self.act_vista_paginas)
+        self._grupo_vista_pagina.addAction(self.act_vista_infinito)
+        menu.addAction(self.act_vista_paginas)
+        menu.addAction(self.act_vista_infinito)
+
+        menu.addSeparator()
+
         self.act_zen = self._crear_accion(
             "Modo Zen", self.toggle_zen.emit, "F11", "ph.moon-stars", checkable=True, checked=False
         )
@@ -632,10 +661,10 @@ class TopBar(QFrame):
     def _crear_fila_herramientas(self) -> QFrame:
         frame = QFrame()
         frame.setObjectName("top_bar_fila_herramientas")
-        frame.setFixedHeight(50)
+        frame.setFixedHeight(52)
 
         layout = QHBoxLayout(frame)
-        layout.setContentsMargins(16, 6, 16, 6)
+        layout.setContentsMargins(16, 4, 16, 10)
         layout.setSpacing(8)
 
         self.btn_toggle_izq = self._crear_boton_icono(
@@ -868,7 +897,7 @@ class TopBar(QFrame):
                 self.act_zen.setChecked(activo)
         color_icono = self.paleta["gold"] if activo else self.paleta["text"]
         self.btn_zen.setIcon(obtener_icono("ph.moon-stars", color=color_icono, tamano=14))
-        self.fila_herramientas.setVisible(not activo)
+        self.fila_herramientas.setVisible((not activo) and self.btn_modo_manuscrito.isChecked())
 
     def _etiqueta_fuente(self, fuente: str) -> str:
         from PySide6.QtGui import QFontDatabase

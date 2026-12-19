@@ -165,6 +165,7 @@ class MainWindow(QMainWindow):
         self.top_bar.toggle_sidebar_der.connect(self._toggle_sidebar_der)
         self.top_bar.toggle_zen.connect(self._toggle_zen)
         self.top_bar.modo_cambiado.connect(self._on_modo_cambiado)
+        self.top_bar.modo_vista_pagina_cambiado.connect(self.editor_canvas.establecer_modo_vista_pagina)
         self.vista_personajes.grafo_modificado.connect(self._marcar_sin_guardar)
         self.vista_personajes.grafo_modificado.connect(self._recalcular_menciones_async)
         self.vista_personajes.ir_a_mencion_capitulo.connect(self._ir_a_mencion_en_manuscrito)

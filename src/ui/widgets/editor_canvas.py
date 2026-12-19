@@ -207,6 +207,9 @@ class PaginatedTextEdit(QTextEdit):
         self._pegar_sin_formato = False
         self._on_altura_cambiada = None
         self._marcadores_pagina: list[tuple[int, int]] = []
+        self._modo_vista_pagina: str = str(
+            QSettings("Tinta Studio", "TintaStudio").value("editor/modo_vista_pagina", "paginas") or "paginas"
+        )
         self.comillas_automaticas = QSettings("Tinta Studio", "TintaStudio").value(
             "editor/comillas_automaticas", True, type=bool
         )
@@ -517,6 +520,10 @@ class PaginatedTextEdit(QTextEdit):
         self._marcadores_pagina = list(marcadores or [])
         self.viewport().update()
 
+    def establecer_modo_vista_pagina(self, modo: str) -> None:
+        self._modo_vista_pagina = "infinito" if str(modo or "").lower() == "infinito" else "paginas"
+        self.viewport().update()
+
     def _emitir_paginacion(self):
         total = max(1, self.document().pageCount())
         rect_cursor = self.cursorRect()
@@ -556,23 +563,29 @@ class PaginatedTextEdit(QTextEdit):
                     )
             blk = blk.next()
 
-        if self._marcadores_pagina:
+        if self._marcadores_pagina and self._modo_vista_pagina == "paginas":
             if painter is None:
                 painter = QPainter(self.viewport())
-            painter.setPen(dim_color)
+            line_col = QColor(self.paleta["line"])
+            bg_banda = QColor(self.paleta["bg"])
+            bg_banda.setAlpha(150)
+            panel_col = QColor(self.paleta["panel"])
+            muted_col = QColor(self.paleta["muted"])
             f_m = QFont("Segoe UI")
             f_m.setPixelSize(10)
             painter.setFont(f_m)
             for num_pag, y_m in self._marcadores_pagina:
-                if 8 <= y_m <= self.height():
-                    painter.drawText(
-                        self.page_w - 58,
-                        y_m - 8,
-                        54,
-                        16,
-                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                        f"— {num_pag} —",
-                    )
+                if 10 <= y_m <= self.height():
+                    painter.fillRect(0, max(0, y_m - 5), self.page_w, 4, bg_banda)
+                    painter.setPen(QPen(line_col, 1, Qt.PenStyle.DashLine))
+                    painter.drawLine(0, y_m - 2, self.page_w, y_m - 2)
+                    etiq = f"Página {num_pag}"
+                    rect_pill = QRectF(self.page_w - 76, max(2, y_m - 17), 72, 14)
+                    painter.setPen(QPen(line_col, 1))
+                    painter.setBrush(panel_col)
+                    painter.drawRoundedRect(rect_pill, 4, 4)
+                    painter.setPen(muted_col)
+                    painter.drawText(rect_pill, Qt.AlignmentFlag.AlignCenter, etiq)
 
         if painter is not None:
             painter.end()
@@ -1593,6 +1606,15 @@ class EditorCanvas(QFrame):
 
     def recursos_cache(self) -> dict:
         return self._recursos_cache
+
+    def modo_vista_pagina(self) -> str:
+        return self.editor_texto._modo_vista_pagina
+
+    def establecer_modo_vista_pagina(self, modo: str) -> None:
+        m = "infinito" if str(modo or "").lower() == "infinito" else "paginas"
+        QSettings("Tinta Studio", "TintaStudio").setValue("editor/modo_vista_pagina", m)
+        self.editor_texto.establecer_modo_vista_pagina(m)
+        self._emitir_paginacion_export()
 
     def total_paginas(self) -> int:
         _, total, _ = self._asegurar_doc_exportacion()
