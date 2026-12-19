@@ -18,20 +18,27 @@ from src.ui.widgets.search_overlay import SearchOverlay
 
 
 def test_7_2_hoja_papel_clara_con_texto_oscuro_en_tema_tinta(qtbot, tmp_path):
-    db = tmp_path / "tinta_dark.tinta"
-    crear_nuevo_proyecto(db, "Tema Oscuro")
-    win = MainWindow(ruta_proyecto=str(db), tema="tinta")
-    qtbot.addWidget(win)
-    win.show()
+    from src.core.theme_manager import ThemeManager
+    tm = ThemeManager.instancia()
+    papel_prev = tm.papel_actual()
+    tm.establecer_papel("marfil")
+    try:
+        db = tmp_path / "tinta_dark.tinta"
+        crear_nuevo_proyecto(db, "Tema Oscuro")
+        win = MainWindow(ruta_proyecto=str(db), tema="tinta")
+        qtbot.addWidget(win)
+        win.show()
 
-    qss = obtener_estilo_ventana_principal("tinta")
-    assert "#FDFBF7" in qss
+        qss = obtener_estilo_ventana_principal("tinta", "marfil")
+        assert "#FDFBF7" in qss
 
-    bg_papel = win.editor_canvas.hoja_papel.palette().color(win.editor_canvas.hoja_papel.backgroundRole())
-    fg_editor = win.editor_canvas.editor_texto.palette().color(win.editor_canvas.editor_texto.foregroundRole())
-    assert bg_papel.lightness() > 200
-    assert fg_editor.lightness() < 80
-    win.close()
+        bg_papel = win.editor_canvas.hoja_papel.palette().color(win.editor_canvas.hoja_papel.backgroundRole())
+        fg_editor = win.editor_canvas.editor_texto.palette().color(win.editor_canvas.editor_texto.foregroundRole())
+        assert bg_papel.lightness() > 200
+        assert fg_editor.lightness() < 80
+        win.close()
+    finally:
+        tm.establecer_papel(papel_prev)
 
 
 def test_7_1_y_7_4_preferencias_y_ocr(qtbot, tmp_path):

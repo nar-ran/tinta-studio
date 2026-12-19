@@ -39,7 +39,8 @@ def test_r2_13_zoom_ajustar_al_ancho_y_persistencia(qtbot, tmp_path):
     qtbot.addWidget(win)
     win.resize(1280, 800)
     win.barra_estado.btn_zoom_ajustar.click()
-    assert win.editor_canvas.hoja_papel.width() <= win.editor_canvas.scroll_area.viewport().width()
+    ancho_visual = win.editor_canvas.hoja_papel.width() * (win.editor_canvas.zoom_porcentaje() / 100.0)
+    assert ancho_visual <= win.editor_canvas.scroll_area.viewport().width()
 
     win.barra_estado.btn_zoom_menos.click()
     zoom_guardado = win.editor_canvas.zoom_porcentaje()

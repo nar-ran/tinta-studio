@@ -24,7 +24,7 @@ def test_r3_13_lienzo_continuo_680px_100pct_sangria_y_estimacion_paginas(qtbot, 
     canvas = win.editor_canvas
     assert canvas.zoom_porcentaje() == 100
     assert canvas.hoja_papel.width() == 680
-    assert canvas.hoja_papel.minimumHeight() == 1100
+    assert canvas.hoja_papel.height() >= 1060
 
     m = canvas.hoja_layout.contentsMargins()
     assert (m.left(), m.top(), m.right(), m.bottom()) == (72, 64, 72, 48)

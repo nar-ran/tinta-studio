@@ -3,14 +3,14 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QLabel, QTextEdit, QMenu,
-    QScrollArea, QWidget, QFileDialog, QMessageBox, QInputDialog,
-    QGraphicsScene, QGraphicsPixmapItem, QGraphicsBlurEffect
+    QWidget, QFileDialog, QMessageBox, QInputDialog,
+    QGraphicsView, QGraphicsScene, QGraphicsPixmapItem, QGraphicsBlurEffect
 )
-from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QSettings, QEvent, QRectF, QRect
+from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QSettings, QEvent, QRectF, QRect, QPointF
 from PySide6.QtGui import (
     QFont, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
     QPainter, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor,
-    QTextImageFormat, QPalette, QPixmap
+    QTextImageFormat, QPalette, QPixmap, QTransform
 )
 
 from src.core.theme_manager import obtener_paleta, ThemeManager
@@ -147,6 +147,47 @@ class _ContenedorLienzo(QWidget):
         painter.end()
 
 
+class _LienzoGraphicsView(QGraphicsView):
+    """Vista gráfica escalable para la hoja continua (zoom visual 100 % fiel sin alterar cortes de línea)."""
+
+    def __init__(self, scene: QGraphicsScene, contenedor: _ContenedorLienzo, on_zoom_delta=None, parent=None):
+        super().__init__(scene, parent)
+        self._contenedor = contenedor
+        self._on_zoom_delta = on_zoom_delta
+        self.setObjectName("editor_scroll_area")
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self.setRenderHints(
+            QPainter.RenderHint.Antialiasing
+            | QPainter.RenderHint.TextAntialiasing
+            | QPainter.RenderHint.SmoothPixmapTransform
+        )
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+    def widget(self) -> _ContenedorLienzo:
+        return self._contenedor
+
+    def ensureVisible(self, x, y, xmargin=20, ymargin=60):  # type: ignore[override]
+        if isinstance(x, QRectF):
+            super().ensureVisible(x, int(y), int(xmargin))
+            return
+        super().ensureVisible(QRectF(x - xmargin, y - ymargin, xmargin * 2, ymargin * 2), 0, 0)
+
+    def drawBackground(self, painter: QPainter, rect: QRectF):
+        pal = ThemeManager.instancia().paleta_actual()
+        painter.fillRect(rect, QColor(pal.get("bg", "#E7E1D6")))
+
+    def wheelEvent(self, event):
+        if (event.modifiers() & Qt.KeyboardModifier.ControlModifier) and self._on_zoom_delta is not None:
+            delta = 10 if event.angleDelta().y() > 0 else -10
+            self._on_zoom_delta(delta)
+            event.accept()
+            return
+        super().wheelEvent(event)
+
+
 class PaginatedTextEdit(QTextEdit):
     paginacion_actualizada = Signal(int, int)
     palabra_ignorada = Signal(str)
@@ -164,6 +205,8 @@ class PaginatedTextEdit(QTextEdit):
         self._pagina_actual_previa = 1
         self._ajustando_tamano = False
         self._pegar_sin_formato = False
+        self._on_altura_cambiada = None
+        self._marcadores_pagina: list[tuple[int, int]] = []
         self.comillas_automaticas = QSettings("Tinta Studio", "TintaStudio").value(
             "editor/comillas_automaticas", True, type=bool
         )
@@ -457,10 +500,22 @@ class PaginatedTextEdit(QTextEdit):
             alto_total = max(self.min_alto_editor, alto_doc)
             if self.width() != self.page_w or self.height() != alto_total:
                 self.setFixedSize(self.page_w, alto_total)
+                hoja = self.parentWidget()
+                if hoja is not None:
+                    if hoja.layout() is not None:
+                        hoja.layout().activate()
+                    hoja.updateGeometry()
+                    hoja.adjustSize()
+                if self._on_altura_cambiada is not None:
+                    self._on_altura_cambiada()
             self._emitir_paginacion()
             self.viewport().update()
         finally:
             self._ajustando_tamano = False
+
+    def establecer_marcadores_pagina(self, marcadores: list[tuple[int, int]]) -> None:
+        self._marcadores_pagina = list(marcadores or [])
+        self.viewport().update()
 
     def _emitir_paginacion(self):
         total = max(1, self.document().pageCount())
@@ -500,6 +555,25 @@ class PaginatedTextEdit(QTextEdit):
                         "salto de página",
                     )
             blk = blk.next()
+
+        if self._marcadores_pagina:
+            if painter is None:
+                painter = QPainter(self.viewport())
+            painter.setPen(dim_color)
+            f_m = QFont("Segoe UI")
+            f_m.setPixelSize(10)
+            painter.setFont(f_m)
+            for num_pag, y_m in self._marcadores_pagina:
+                if 8 <= y_m <= self.height():
+                    painter.drawText(
+                        self.page_w - 58,
+                        y_m - 8,
+                        54,
+                        16,
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                        f"— {num_pag} —",
+                    )
+
         if painter is not None:
             painter.end()
 
@@ -531,6 +605,10 @@ class EditorCanvas(QFrame):
         self._documentos_cache: dict[str, QTextDocument] = {}
         self._recursos_cache: dict[str, tuple[str, str, bytes]] = {}
         self._capitulo_actual_id: str | None = None
+        self._export_pag_cache_key = None
+        self._export_doc_cache: QTextDocument | None = None
+        self._export_h_util_px: float = 960.0
+        self._export_total_pags: int = 1
         self._timer_conteo = QTimer(self)
         self._timer_conteo.setSingleShot(True)
         self._timer_conteo.setInterval(400)
@@ -555,22 +633,16 @@ class EditorCanvas(QFrame):
         layout_principal.setContentsMargins(0, 0, 0, 0)
         layout_principal.setSpacing(0)
 
-        self.scroll_area = QScrollArea()
-        self.scroll_area.setObjectName("editor_scroll_area")
-        self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-
         self._contenedor_scroll = _ContenedorLienzo()
         self._contenedor_scroll.setObjectName("editor_contenedor_scroll")
         self._contenedor_scroll.actualizar_tema(QColor(obtener_paleta(self.tema)["bg"]).lightnessF() < 0.4)
         scroll_layout = QVBoxLayout(self._contenedor_scroll)
-        scroll_layout.setContentsMargins(20, 32, 20, 32)
+        scroll_layout.setContentsMargins(24, 32, 24, 32)
         scroll_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
 
         self.hoja_papel = QFrame()
         self.hoja_papel.setObjectName("hoja_papel")
         self.hoja_papel.setFixedWidth(ANCHO_HOJA_CONTINUA)
-        self.hoja_papel.setMinimumHeight(ALTO_MIN_HOJA_CONTINUA)
         self._contenedor_scroll.set_hoja(self.hoja_papel)
 
         self.hoja_layout = QVBoxLayout(self.hoja_papel)
@@ -583,6 +655,7 @@ class EditorCanvas(QFrame):
         self.hoja_layout.addWidget(self.lbl_titulo_capitulo)
 
         self.editor_texto = PaginatedTextEdit(tema=self.tema)
+        self.editor_texto._on_altura_cambiada = self._sincronizar_tamano_escena
         self.editor_texto.setObjectName("editor_texto")
         self.editor_texto.setPlaceholderText("Comienza a escribir aquí tu historia...")
         self.editor_texto.setAcceptRichText(True)
@@ -598,13 +671,20 @@ class EditorCanvas(QFrame):
         self.editor_texto.palabra_diccionario.connect(self._al_agregar_diccionario)
         self.editor_texto.textChanged.connect(self._on_texto_cambiado)
         self.editor_texto.cursorPositionChanged.connect(self._on_posicion_cursor_cambiada)
-        self.editor_texto.paginacion_actualizada.connect(self.paginacion_cambiada.emit)
+        self.editor_texto.paginacion_actualizada.connect(lambda _a, _t: self._emitir_paginacion_export())
         self.editor_texto.undoAvailable.connect(self.deshacer_disponible.emit)
         self.editor_texto.redoAvailable.connect(self.rehacer_disponible.emit)
         self.hoja_layout.addWidget(self.editor_texto)
 
         scroll_layout.addWidget(self.hoja_papel)
-        self.scroll_area.setWidget(self._contenedor_scroll)
+
+        self._scene_lienzo = QGraphicsScene(self)
+        self._proxy_lienzo = self._scene_lienzo.addWidget(self._contenedor_scroll)
+        self.scroll_area = _LienzoGraphicsView(
+            self._scene_lienzo,
+            self._contenedor_scroll,
+            on_zoom_delta=lambda d: self.establecer_zoom(self.zoom_porcentaje() + d),
+        )
         layout_principal.addWidget(self.scroll_area)
 
         QShortcut(
@@ -811,6 +891,19 @@ class EditorCanvas(QFrame):
     def zoom_porcentaje(self) -> int:
         return int(round(self._zoom_factor * 100))
 
+    def _sincronizar_tamano_escena(self) -> None:
+        if hasattr(self, "hoja_papel") and hasattr(self, "_contenedor_scroll") and hasattr(self, "_scene_lienzo"):
+            if self.hoja_papel.layout() is not None:
+                self.hoja_papel.layout().activate()
+            self.hoja_papel.updateGeometry()
+            self.hoja_papel.adjustSize()
+            if self._contenedor_scroll.layout() is not None:
+                self._contenedor_scroll.layout().activate()
+            self._contenedor_scroll.adjustSize()
+            w = max(ANCHO_HOJA_CONTINUA + 48, self._contenedor_scroll.width())
+            h = max(ALTO_MIN_HOJA_CONTINUA + 64, self._contenedor_scroll.height())
+            self._scene_lienzo.setSceneRect(0, 0, w, h)
+
     def establecer_zoom(self, zoom_pct: int, auto: bool = False, guardar: bool = True) -> None:
         zoom_pct = max(50, min(200, int(zoom_pct)))
         self._zoom_auto = auto
@@ -819,16 +912,14 @@ class EditorCanvas(QFrame):
             settings = QSettings("Tinta Studio", "TintaStudio")
             settings.setValue("editor/zoom_pct", zoom_pct)
             settings.setValue("editor/zoom_auto", auto)
-        self.configurar_pagina(self.config_pagina)
+        self.scroll_area.setTransform(QTransform.fromScale(self._zoom_factor, self._zoom_factor))
+        self._sincronizar_tamano_escena()
         self.zoom_cambiado.emit(zoom_pct)
 
     def ajustar_al_ancho(self, guardar: bool = True) -> None:
-        w_base_px = ANCHO_HOJA_CONTINUA
-        ancho_disp = max(200, self.scroll_area.viewport().width() - 48)
-        if w_base_px <= ancho_disp:
-            pct = 100
-        else:
-            pct = max(50, min(200, int((ancho_disp / w_base_px) * 100)))
+        # 48 px de aire a cada lado (96 px en total)
+        ancho_disp = max(200, self.scroll_area.viewport().width() - 96)
+        pct = max(50, min(150, int((ancho_disp / ANCHO_HOJA_CONTINUA) * 100)))
         self.establecer_zoom(pct, auto=True, guardar=guardar)
 
     def configurar_pagina(self, config: dict):
@@ -866,24 +957,27 @@ class EditorCanvas(QFrame):
         }
         self.pagina_tamano = tamano
 
-        zoom = self._zoom_factor
-        w_hoja = max(320, round(ANCHO_HOJA_CONTINUA * zoom))
-        pad_x = round(72 * zoom)
-        pad_top = round(64 * zoom)
-        pad_bot = round(48 * zoom)
-        sep_tit = round(34 * zoom)
+        # La hoja se maqueta siempre al 100 % (680 px) y el zoom escala visualmente la vista (R5-01, R5-02)
+        w_hoja = ANCHO_HOJA_CONTINUA
+        pad_x = 72
+        pad_top = 64
+        pad_bot = 48
+        sep_tit = 34
 
         self.hoja_papel.setFixedWidth(w_hoja)
-        self.hoja_papel.setMinimumHeight(round(ALTO_MIN_HOJA_CONTINUA * zoom))
         self.hoja_layout.setContentsMargins(pad_x, pad_top, pad_x, pad_bot)
         self.hoja_layout.setSpacing(sep_tit)
 
-        w_editor = max(200, w_hoja - 2 * pad_x)
+        w_editor = w_hoja - 2 * pad_x
         alto_export_mm = ancho_mm if orientacion == "horizontal" else alto_mm
         h_util_mm = max(80, alto_export_mm - m_sup - m_inf)
-        h_export_px = max(200, mm_a_px(h_util_mm, zoom=zoom))
-        min_alto_editor = max(280, round(ALTO_MIN_HOJA_CONTINUA * zoom) - pad_top - pad_bot - sep_tit - 40)
+        h_export_px = max(200, mm_a_px(h_util_mm, zoom=1.0))
+        min_alto_editor = max(280, ALTO_MIN_HOJA_CONTINUA - pad_top - pad_bot - sep_tit - 40)
         self.editor_texto.configurar_pagina(w_editor, h_export_px, (0, 0, 0, 0), min_alto=min_alto_editor)
+        self.scroll_area.setTransform(QTransform.fromScale(self._zoom_factor, self._zoom_factor))
+        self._export_pag_cache_key = None
+        self._sincronizar_tamano_escena()
+        self._emitir_paginacion_export()
 
     def _on_texto_cambiado(self):
         self.texto_editado.emit()
@@ -970,9 +1064,9 @@ class EditorCanvas(QFrame):
 
         rect = self.editor_texto.cursorRect()
         vp = self.scroll_area.viewport()
-        pos_en_vp = self.editor_texto.mapTo(vp, rect.center())
+        pos_en_scroll = self.editor_texto.mapTo(self.scroll_area.widget(), rect.center())
+        pos_en_vp = self.scroll_area.mapFromScene(self._proxy_lienzo.mapToScene(QPointF(pos_en_scroll)))
         if not vp.rect().adjusted(0, 24, 0, -24).contains(pos_en_vp):
-            pos_en_scroll = self.editor_texto.mapTo(self.scroll_area.widget(), rect.center())
             self.scroll_area.ensureVisible(pos_en_scroll.x(), pos_en_scroll.y(), 20, 60)
 
     def aplicar_formato(self, tipo: str, activo: bool):
@@ -1412,21 +1506,81 @@ class EditorCanvas(QFrame):
     def establecer_titulo_capitulo(self, titulo: str) -> None:
         self.lbl_titulo_capitulo.setText(titulo)
 
+    def _asegurar_doc_exportacion(self) -> tuple[QTextDocument, int, float]:
+        doc_scr = self.editor_texto.document()
+        cfg_key = (
+            self._capitulo_actual_id,
+            doc_scr.revision(),
+            self.fuente_defecto,
+            self.tamano_defecto,
+            self.interlineado_defecto,
+            tuple(sorted(self.config_pagina.items())),
+        )
+        if self._export_pag_cache_key == cfg_key and self._export_doc_cache is not None:
+            return self._export_doc_cache, self._export_total_pags, self._export_h_util_px
+
+        orient = self.config_pagina.get("orientacion", "vertical")
+        ancho_mm = int(self.config_pagina.get("ancho_mm", 210))
+        alto_mm = int(self.config_pagina.get("alto_mm", 297))
+        if orient == "horizontal":
+            ancho_mm, alto_mm = alto_mm, ancho_mm
+        w_mm = max(60, ancho_mm - int(self.config_pagina.get("margen_izq_mm", 16)) - int(self.config_pagina.get("margen_der_mm", 16)))
+        h_mm = max(80, alto_mm - int(self.config_pagina.get("margen_sup_mm", 16)) - int(self.config_pagina.get("margen_inf_mm", 16)))
+        w_exp = float(max(200, mm_a_px(w_mm, zoom=1.0)))
+        h_exp = float(max(200, mm_a_px(h_mm, zoom=1.0)))
+
+        doc_exp = doc_scr.clone()
+        doc_exp.setDocumentMargin(0)
+        doc_exp.setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
+        doc_exp.setTextWidth(w_exp)
+        doc_exp.setPageSize(QSizeF(w_exp, h_exp))
+        total = max(1, doc_exp.pageCount())
+
+        # Calcular marcadores discretos ("— 2 —", "— 3 —") en las posiciones del editor continuo
+        marcadores: list[tuple[int, int]] = []
+        if total > 1:
+            lay_exp = doc_exp.documentLayout()
+            lay_scr = doc_scr.documentLayout()
+            pagina_obj = 2
+            blk_exp = doc_exp.begin()
+            blk_scr = doc_scr.begin()
+            while blk_exp.isValid() and blk_scr.isValid() and pagina_obj <= total:
+                y_exp = lay_exp.blockBoundingRect(blk_exp).top()
+                if y_exp >= (pagina_obj - 1) * h_exp - 2:
+                    y_scr = round(lay_scr.blockBoundingRect(blk_scr).top())
+                    marcadores.append((pagina_obj, y_scr))
+                    pagina_obj += 1
+                blk_exp = blk_exp.next()
+                blk_scr = blk_scr.next()
+        self.editor_texto.establecer_marcadores_pagina(marcadores)
+
+        self._export_pag_cache_key = cfg_key
+        self._export_doc_cache = doc_exp
+        self._export_h_util_px = h_exp
+        self._export_total_pags = total
+        return doc_exp, total, h_exp
+
+    def _emitir_paginacion_export(self) -> None:
+        self.paginacion_cambiada.emit(self.pagina_cursor(), self.total_paginas())
+
     def pagina_cursor(self) -> int:
-        return self.editor_texto._pagina_actual_previa
+        doc_exp, total, h_exp = self._asegurar_doc_exportacion()
+        pos = self.editor_texto.textCursor().position()
+        max_pos = max(0, doc_exp.characterCount() - 1)
+        cur_exp = QTextCursor(doc_exp)
+        cur_exp.setPosition(min(pos, max_pos))
+        y_top = doc_exp.documentLayout().blockBoundingRect(cur_exp.block()).top()
+        pag = int(y_top // max(1.0, h_exp)) + 1
+        return max(1, min(total, pag))
 
     def pagina_visible(self) -> int:
-        sb = self.scroll_area.verticalScrollBar()
-        y_top = sb.value() + max(0, self.scroll_area.viewport().height() // 4)
-        y_editor = max(0, y_top - self.editor_texto.y())
-        pag = int(y_editor // max(1, self.editor_texto.page_h)) + 1
-        return max(1, min(self.total_paginas(), pag))
+        return self.pagina_cursor()
 
     def pagina_actual(self) -> int:
         return self.pagina_visible()
 
     def _on_scroll_cambiado(self, _valor: int) -> None:
-        self.paginacion_cambiada.emit(self.pagina_visible(), self.total_paginas())
+        self._emitir_paginacion_export()
 
     def capitulo_actual_id(self) -> str | None:
         return self._capitulo_actual_id
@@ -1441,7 +1595,8 @@ class EditorCanvas(QFrame):
         return self._recursos_cache
 
     def total_paginas(self) -> int:
-        return max(1, self.editor_texto.document().pageCount())
+        _, total, _ = self._asegurar_doc_exportacion()
+        return total
 
     def _al_ignorar_palabra(self, palabra: str) -> None:
         self._highlighter.ignorar_palabra(palabra)

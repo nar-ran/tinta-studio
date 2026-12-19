@@ -142,10 +142,12 @@ class StatusBar(QFrame):
 
     def actualizar_paginacion(self, pag_actual: int, total_paginas: int, formato: str = None, pag_cursor: int = None):
         total = max(1, int(total_paginas))
+        pag_cur = max(1, min(total, int(pag_cursor if pag_cursor is not None else pag_actual)))
         unidad = "pág." if total == 1 else "págs."
         texto = f"≈ {total} {unidad}"
         if formato:
             texto += f" en {formato}"
+        texto += f" · pág. {pag_cur} de {total}"
         self.lbl_paginas.setText(texto)
 
     def actualizar_tipografia(self, fuente: str = None, tamano: int = None):
