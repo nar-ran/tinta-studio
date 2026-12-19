@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QGraphicsView, QGraphicsScene, QGraphicsItem, QSlider,
     QScrollArea, QWidget, QDialog, QFormLayout, QLineEdit,
     QComboBox, QSpinBox, QTextEdit, QMessageBox, QSplitter,
-    QStackedWidget, QCheckBox, QButtonGroup
+    QStackedWidget, QCheckBox, QButtonGroup, QSizePolicy
 )
 from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QSettings
 from PySide6.QtGui import (
@@ -68,9 +68,7 @@ class _PersonajeDialog(QDialog):
         self.personaje = personaje
         self.paleta = obtener_paleta(self.tema)
         self.eliminar_solicitado = False
-        ThemeManager.instancia().tema_cambiado.connect(
-            lambda pal: self.setStyleSheet(obtener_estilo_dialogos(pal.get("id", ThemeManager.instancia().tema_actual())))
-        )
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
         self.setWindowTitle("Editar personaje" if personaje else "Nuevo personaje")
         self.setFixedWidth(480)
@@ -371,6 +369,9 @@ class _PersonajeDialog(QDialog):
             "notas": self.input_notas.toPlainText().strip(),
         }
 
+    def _al_cambiar_tema(self, pal: dict):
+        self.setStyleSheet(obtener_estilo_dialogos(pal.get("id", ThemeManager.instancia().tema_actual())))
+
 
 class _RelacionDialog(QDialog):
     def __init__(
@@ -388,9 +389,7 @@ class _RelacionDialog(QDialog):
         self.paleta = obtener_paleta(self.tema)
         self.relacion = relacion
         self.eliminar_solicitado = False
-        ThemeManager.instancia().tema_cambiado.connect(
-            lambda pal: self.setStyleSheet(obtener_estilo_dialogos(pal.get("id", ThemeManager.instancia().tema_actual())))
-        )
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
         self.setWindowTitle("Editar relación" if relacion else "Nueva relación")
         self.setFixedWidth(360)
         self.setModal(True)
@@ -499,6 +498,9 @@ class _RelacionDialog(QDialog):
             "capitulo": int(self.combo_capitulo.currentData() or 1),
             "fuerza": self.spin_fuerza.value(),
         }
+
+    def _al_cambiar_tema(self, pal: dict):
+        self.setStyleSheet(obtener_estilo_dialogos(pal.get("id", ThemeManager.instancia().tema_actual())))
 
 
 RADIO_NODO = 38
@@ -642,7 +644,12 @@ class NodoPersonajeItem(QGraphicsItem):
         )
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.setZValue(2)
-        self.setPos(float(datos.get("x") or 200.0), float(datos.get("y") or 200.0))
+        x_val = datos.get("x")
+        y_val = datos.get("y")
+        self.setPos(
+            200.0 if x_val is None else float(x_val),
+            200.0 if y_val is None else float(y_val),
+        )
 
     def boundingRect(self) -> QRectF:
         r = RADIO_NODO + 8
@@ -1183,7 +1190,7 @@ class CharacterGraphView(QFrame):
         # Panel derecho: FICHA (ancho mínimo 220 px, inicial ~268 px)
         self.panel_ficha = QFrame()
         self.panel_ficha.setObjectName("graph_ficha")
-        self.panel_ficha.setMinimumWidth(220)
+        self.panel_ficha.setMinimumWidth(256)
         ficha_raiz = QVBoxLayout(self.panel_ficha)
         ficha_raiz.setContentsMargins(0, 0, 0, 0)
         ficha_raiz.setSpacing(0)
@@ -1211,11 +1218,13 @@ class CharacterGraphView(QFrame):
 
         scroll_ficha = QScrollArea()
         scroll_ficha.setWidgetResizable(True)
+        scroll_ficha.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll_ficha.setFrameShape(QFrame.Shape.NoFrame)
         scroll_ficha.setObjectName("graph_ficha_scroll")
 
         cont_ficha = QWidget()
         cont_ficha.setObjectName("graph_ficha_contenido")
+        cont_ficha.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         cont_layout = QVBoxLayout(cont_ficha)
         cont_layout.setContentsMargins(18, 14, 18, 14)
         cont_layout.setSpacing(12)
@@ -1228,14 +1237,18 @@ class CharacterGraphView(QFrame):
         fila_vital.setSpacing(4)
         self.btns_vital: Dict[str, QPushButton] = {}
         self._orden_estados_vital = ("Vivo", "Fallecido", "Desaparecido")
+        _stretches_vital = {"Vivo": 2, "Fallecido": 3, "Desaparecido": 4}
         for estado in self._orden_estados_vital:
             b = QPushButton(estado)
             b.setObjectName(f"graph_btn_vital_{estado.lower()}")
             b.setProperty("class", "graph_btn_vital")
             b.setCheckable(True)
+            b.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            b.setMinimumWidth(0)
+            b.setMinimumHeight(26)
             b.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
             b.clicked.connect(lambda checked, est=estado: self._cambiar_estado_vital_slot(est))
-            fila_vital.addWidget(b)
+            fila_vital.addWidget(b, _stretches_vital.get(estado, 1))
             self.btns_vital[estado] = b
         cont_layout.addLayout(fila_vital)
 
@@ -1593,6 +1606,12 @@ class CharacterGraphView(QFrame):
         self._recalcular_scene_rect()
         self._centrar_grafo()
 
+    def _tiene_relacion_en_capitulo(self, nid: str, cap_pos: int) -> bool:
+        for rel in self.grafo.obtener_todas_las_relaciones():
+            if (rel.get("origen") == nid or rel.get("destino") == nid) and self.grafo._pos_arista(rel) == cap_pos:
+                return True
+        return False
+
     def _evaluar_visibilidad_nodo(self, n: dict, res_m: dict) -> tuple[bool, bool]:
         """Devuelve (visible, atenuado_acumulado) según categoría, filtro mundo y modo de vista."""
         cat = n.get("categoria") or "Personaje"
@@ -1607,12 +1626,21 @@ class CharacterGraphView(QFrame):
 
         cap_idx = max(0, self.capitulo_activo - 1)
         puntos = res_m.get("puntos", [])
-        presente = bool(puntos[cap_idx]["presente"]) if 0 <= cap_idx < len(puntos) else False
+        pt = puntos[cap_idx] if 0 <= cap_idx < len(puntos) else {}
+        presente = bool(pt.get("presente"))
+        marca_manual = pt.get("marca_manual", "")
 
         if self._modo_vista == "todos":
             return True, False
         if self._modo_vista == "capitulo":
-            return presente, False
+            if marca_manual == "excluir":
+                return False, False
+            if presente:
+                return True, False
+            nid = n.get("id")
+            if nid and self._tiene_relacion_en_capitulo(nid, self.capitulo_activo):
+                return True, False
+            return False, False
         visible_cap = self.grafo.pos_capitulo(n.get("primera_aparicion", 1)) <= self.capitulo_activo
         if not visible_cap:
             return False, False
@@ -2325,7 +2353,7 @@ class CharacterGraphView(QFrame):
                 border: 1px solid {t['line']};
                 border-radius: 4px;
                 padding: 4px 2px;
-                font-size: 11px;
+                font-size: 10.5px;
                 color: {t['muted']};
             }}
             #graph_btn_vital_vivo:checked {{

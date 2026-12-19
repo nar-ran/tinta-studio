@@ -87,6 +87,12 @@ def _es_palabra_comun(alias: str) -> bool:
     return False
 
 
+_RE_ARTICULO_PRECEDENTE = re.compile(
+    r"(?:^|(?<!\w))(?:el|la|los|las|un|una|unos|unas|al|del)\s+$",
+    re.IGNORECASE,
+)
+
+
 def contar_menciones_texto(texto_plano: str, personajes: list[dict]) -> dict[str, tuple[int, int]]:
     """Cuenta menciones por personaje en texto plano (palabra completa, sin tildes)."""
     if not texto_plano or not personajes:
@@ -104,18 +110,27 @@ def contar_menciones_texto(texto_plano: str, personajes: list[dict]) -> dict[str
             resultados[pid] = (0, -1)
             continue
 
+        manuales = {
+            _normalizar_1a1(a).strip().lower()
+            for a in str(pj.get("alias", "") or "").split(",")
+            if a.strip()
+        }
+
         spans_vistos: list[tuple[int, int]] = []
         for al in aliases:
             al_norm = _normalizar_1a1(al).strip()
             if not al_norm:
                 continue
-            es_comun = _es_palabra_comun(al)
+            es_manual = al_norm.lower() in manuales
+            es_comun = (not es_manual) and _es_palabra_comun(al)
             patron = re.compile(rf"(?<!\w){re.escape(al_norm)}(?!\w)", re.IGNORECASE)
             for m in patron.finditer(norm):
                 s, e = m.start(), m.end()
                 if es_comun:
                     frag = texto_plano[s:e]
-                    if not frag or not frag[0].isupper():
+                    capitalizado = bool(frag and frag[0].isupper())
+                    con_articulo = bool(_RE_ARTICULO_PRECEDENTE.search(norm[:s]))
+                    if not (capitalizado or con_articulo):
                         continue
                 # Evitar doble conteo cuando un alias largo contiene a otro corto en la misma posición
                 if any(not (e <= vs or s >= ve) for vs, ve in spans_vistos):
