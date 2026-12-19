@@ -9,7 +9,7 @@ import uuid
 logger = logging.getLogger(__name__)
 
 APP_ID = 1414090324  # 'TINT'
-VERSION_ACTUAL = 9
+VERSION_ACTUAL = 10
 
 
 def _columnas_tabla(conn: sqlite3.Connection, tabla: str) -> set[str]:
@@ -244,6 +244,56 @@ def _mig_9_alias_y_menciones(conn: sqlite3.Connection) -> None:
     )
 
 
+def _mig_10_atributos_y_recurrente(conn: sqlite3.Connection) -> None:
+    tablas = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()}
+    if "personajes" not in tablas:
+        return
+    cols = _columnas_tabla(conn, "personajes")
+    if "atributos" not in cols:
+        conn.execute("ALTER TABLE personajes ADD COLUMN atributos TEXT NOT NULL DEFAULT '{}';")
+    if "recurrente" not in cols:
+        conn.execute("ALTER TABLE personajes ADD COLUMN recurrente INTEGER NOT NULL DEFAULT 1;")
+    if "presencia_manual_json" not in cols:
+        conn.execute("ALTER TABLE personajes ADD COLUMN presencia_manual_json TEXT NOT NULL DEFAULT '{}';")
+
+    # Migrar datos heredados de nodos no-Personaje a atributos y notas
+    filas = conn.execute(
+        "SELECT id, categoria, rol, arquetipo, motivacion, miedo, notas, atributos FROM personajes;"
+    ).fetchall()
+    for f in filas:
+        cat = (f["categoria"] or "Personaje").strip()
+        rol = (f["rol"] or "").strip()
+        es_rec = 1 if (cat == "Personaje" and rol in ("Protagonista", "Antagonista")) else 0
+        try:
+            atr = json.loads(f["atributos"] or "{}")
+            if not isinstance(atr, dict):
+                atr = {}
+        except (ValueError, TypeError):
+            atr = {}
+
+        notas = (f["notas"] or "").strip()
+        if cat != "Personaje":
+            extras_notas = []
+            for campo, clave_leg, etiq in (
+                ("arquetipo", "legado_arquetipo", "Arquetipo"),
+                ("motivacion", "legado_motivacion", "Motivación"),
+                ("miedo", "legado_miedo", "Miedo"),
+            ):
+                val = (f[campo] or "").strip()
+                if val:
+                    atr.setdefault(clave_leg, val)
+                    linea = f"{etiq}: {val}"
+                    if linea not in notas:
+                        extras_notas.append(linea)
+            if extras_notas:
+                notas = (notas + "\n" if notas else "") + "\n".join(extras_notas)
+
+        conn.execute(
+            "UPDATE personajes SET atributos = ?, notas = ?, recurrente = ? WHERE id = ?;",
+            (json.dumps(atr, ensure_ascii=False), notas, es_rec, f["id"]),
+        )
+
+
 MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _mig_1_esquema_base),
     (2, _mig_2_notas_papelera_recursos),
@@ -254,6 +304,7 @@ MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (7, _mig_7_tabla_diario),
     (8, _mig_8_estado_y_categoria),
     (9, _mig_9_alias_y_menciones),
+    (10, _mig_10_atributos_y_recurrente),
 ]
 
 

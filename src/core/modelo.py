@@ -114,6 +114,7 @@ class Proyecto:
     interlineado: float = 1.5
     ultimo_capitulo_abierto: Optional[str] = None
     carpeta_respaldos: Optional[str] = None
+    estructura_libro: str = "continua"
     pagina: ConfiguracionPagina = field(default_factory=ConfiguracionPagina)
     capitulos: List[Capitulo] = field(default_factory=list)
     papelera: List[Capitulo] = field(default_factory=list)
@@ -219,6 +220,7 @@ class ProyectoService(QObject):
             interlineado=float(configs.get("interlineado", 1.5)),
             ultimo_capitulo_abierto=configs.get("ultimo_capitulo_abierto"),
             carpeta_respaldos=configs.get("carpeta_respaldos") or None,
+            estructura_libro=configs.get("estructura_libro", "continua") or "continua",
             pagina=pagina,
             capitulos=[Capitulo.desde_dict(d) for d in docs],
             papelera=[Capitulo.desde_dict(d) for d in eliminados],

@@ -35,23 +35,38 @@ def _normalizar_1a1(texto: str) -> str:
     return "".join(out)
 
 
-def alias_por_defecto(nombre: str, alias_actual: str = "") -> str:
-    """Devuelve los alias del personaje; si está vacío, incluye nombre completo y primer nombre."""
+_PREFIJOS_COMUNES_ALIAS: frozenset[str] = frozenset({
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del",
+    "nueva", "nuevo", "nuevas", "nuevos", "vieja", "viejo", "gran", "grande",
+    "san", "santa", "santo", "monte", "puerto", "villa", "ciudad", "reino",
+})
+
+
+def alias_por_defecto(nombre: str, alias_actual: str = "", categoria: str = "Personaje") -> str:
+    """Devuelve los alias del nodo; para no-personajes o inicios comunes usa solo el nombre completo."""
     actual = str(alias_actual or "").strip()
     if actual:
         return actual
     nom = str(nombre or "").strip()
     if not nom:
         return ""
+    if (categoria or "Personaje") != "Personaje":
+        return nom
     partes = [p for p in nom.split() if p]
     if len(partes) > 1:
-        return f"{nom}, {partes[0]}"
+        primero = partes[0]
+        if _normalizar_1a1(primero).lower() not in _PREFIJOS_COMUNES_ALIAS and not _es_palabra_comun(primero):
+            return f"{nom}, {primero}"
     return nom
 
 
 def lista_alias_personaje(pj: dict) -> list[str]:
     """Extrae la lista ordenada de alias no vacíos (incluyendo el nombre si faltara)."""
-    raw = alias_por_defecto(pj.get("nombre", ""), pj.get("alias", ""))
+    raw = alias_por_defecto(
+        pj.get("nombre", ""),
+        pj.get("alias", ""),
+        pj.get("categoria", "Personaje"),
+    )
     items = [a.strip() for a in raw.split(",") if a.strip()]
     nombre = str(pj.get("nombre", "")).strip()
     if nombre and nombre.lower() not in {x.lower() for x in items}:
@@ -185,8 +200,13 @@ def resumir_apariciones_personaje(
     cap_activo_idx: int,
     estado_vital_activo: str = "Vivo",
     umbral_olvido: int = 3,
+    estructura_libro: str = "continua",
 ) -> dict:
-    """Genera resumen de primera/última aparición, racha sin aparecer y puntos por capítulo."""
+    """Genera resumen de primera/última aparición, presencia manual/detectada y puntos por capítulo."""
+    pres_manual = pj.get("presencia_manual") or {}
+    incluir = {str(x) for x in (pres_manual.get("incluir") or [])}
+    excluir = {str(x) for x in (pres_manual.get("excluir") or [])}
+
     puntos: list[dict] = []
     primera_idx: int | None = None
     ultima_hasta_activo_idx: int | None = None
@@ -197,7 +217,9 @@ def resumir_apariciones_personaje(
         info = menciones_pj.get(cid, {})
         cant = int(info.get("cantidad", 0))
         pos = int(info.get("primera_pos", -1))
-        if cant > 0:
+        presente = (cant > 0 or cid in incluir) and (cid not in excluir)
+        marca_manual = "incluir" if cid in incluir else ("excluir" if cid in excluir else "")
+        if presente:
             if primera_idx is None:
                 primera_idx = idx
             ultima_global_idx = idx
@@ -209,19 +231,27 @@ def resumir_apariciones_personaje(
             "titulo": cap.get("titulo", f"Capítulo {idx + 1}"),
             "etiqueta": cap.get("etiqueta", f"Cap. {idx + 1}"),
             "cantidad": cant,
+            "presente": presente,
+            "marca_manual": marca_manual,
             "primera_pos": pos,
         })
 
     ultima_idx = ultima_hasta_activo_idx if ultima_hasta_activo_idx is not None else ultima_global_idx
     hace_caps = (cap_activo_idx - ultima_idx) if (ultima_idx is not None and cap_activo_idx >= ultima_idx) else 0
     estado = (estado_vital_activo or pj.get("estado_vital") or "Vivo").strip()
+    cat = (pj.get("categoria") or "Personaje").strip()
+    es_recurrente = bool(pj.get("recurrente", True)) if estructura_libro == "episodica" else True
     olvidado = (
-        estado == "Vivo"
+        cat == "Personaje"
+        and es_recurrente
+        and estado == "Vivo"
         and ultima_idx is not None
         and hace_caps >= max(2, int(umbral_olvido or 3))
     )
     info_desaparecido = (
-        estado == "Desaparecido"
+        cat == "Personaje"
+        and es_recurrente
+        and estado == "Desaparecido"
         and ultima_idx is not None
         and hace_caps >= max(2, int(umbral_olvido or 3))
     )

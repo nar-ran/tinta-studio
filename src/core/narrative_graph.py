@@ -67,6 +67,9 @@ class NarrativeGraph:
         notas: str = "",
         categoria: str = "Personaje",
         alias: str = "",
+        atributos: Optional[Dict] = None,
+        recurrente: Optional[bool] = None,
+        presencia_manual: Optional[Dict] = None,
         x: Optional[float] = None,
         y: Optional[float] = None,
     ) -> None:
@@ -76,6 +79,9 @@ class NarrativeGraph:
                 estados[str(k)] = v
         if not estados:
             estados[str(primera_aparicion)] = estado_vital or "Vivo"
+
+        cat_limpia = categoria or "Personaje"
+        es_rec = bool(recurrente) if recurrente is not None else (cat_limpia == "Personaje" and rol in ("Protagonista", "Antagonista"))
 
         self.grafo.add_node(
             id,
@@ -90,8 +96,11 @@ class NarrativeGraph:
             estado_vital=estado_vital,
             estados_por_capitulo=estados,
             notas=notas,
-            categoria=categoria or "Personaje",
+            categoria=cat_limpia,
             alias=alias,
+            atributos=dict(atributos or {}),
+            recurrente=es_rec,
+            presencia_manual=dict(presencia_manual or {}),
             x=x,
             y=y,
         )

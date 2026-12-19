@@ -323,8 +323,9 @@ def _guardar_grafo_en_conn(conn: sqlite3.Connection, personajes: List[dict], rel
             """
             INSERT INTO personajes(
                 id, nombre, rol, color, arquetipo, motivacion, miedo,
-                primera_aparicion, estado_vital, estados_json, notas, categoria, alias, pos_x, pos_y
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                primera_aparicion, estado_vital, estados_json, notas, categoria, alias,
+                atributos, recurrente, presencia_manual_json, pos_x, pos_y
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
                 nombre = excluded.nombre,
                 rol = excluded.rol,
@@ -338,6 +339,9 @@ def _guardar_grafo_en_conn(conn: sqlite3.Connection, personajes: List[dict], rel
                 notas = excluded.notas,
                 categoria = excluded.categoria,
                 alias = excluded.alias,
+                atributos = excluded.atributos,
+                recurrente = excluded.recurrente,
+                presencia_manual_json = excluded.presencia_manual_json,
                 pos_x = excluded.pos_x,
                 pos_y = excluded.pos_y;
             """,
@@ -355,6 +359,9 @@ def _guardar_grafo_en_conn(conn: sqlite3.Connection, personajes: List[dict], rel
                 p.get("notas", ""),
                 p.get("categoria", "Personaje"),
                 p.get("alias", ""),
+                json.dumps(p.get("atributos") or {}, ensure_ascii=False),
+                1 if p.get("recurrente", True) else 0,
+                json.dumps(p.get("presencia_manual") or {}, ensure_ascii=False),
                 p.get("x"),
                 p.get("y"),
             ),
@@ -533,12 +540,18 @@ def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
         tiene_estados_json = "estados_json" in cols_pj
         tiene_categoria = "categoria" in cols_pj
         tiene_alias = "alias" in cols_pj
+        tiene_atributos = "atributos" in cols_pj
+        tiene_recurrente = "recurrente" in cols_pj
+        tiene_presencia = "presencia_manual_json" in cols_pj
         select_cols = (
             "id, nombre, rol, color, arquetipo, motivacion, miedo, "
             "primera_aparicion, estado_vital, "
             + ("estados_json, " if tiene_estados_json else "'{}' AS estados_json, ")
             + ("categoria, " if tiene_categoria else "'Personaje' AS categoria, ")
             + ("alias, " if tiene_alias else "'' AS alias, ")
+            + ("atributos, " if tiene_atributos else "'{}' AS atributos, ")
+            + ("recurrente, " if tiene_recurrente else "1 AS recurrente, ")
+            + ("presencia_manual_json, " if tiene_presencia else "'{}' AS presencia_manual_json, ")
             + "notas, pos_x, pos_y"
         )
         personajes = []
@@ -550,6 +563,19 @@ def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
                     estados_dict = {str(k): v for k, v in raw.items()}
             except (json.JSONDecodeError, TypeError):
                 logger.warning("estados_json inválido para personaje %s", fila["id"])
+
+            try:
+                atr_dict = json.loads(fila["atributos"] or "{}")
+                if not isinstance(atr_dict, dict):
+                    atr_dict = {}
+            except (json.JSONDecodeError, TypeError):
+                atr_dict = {}
+            try:
+                pres_dict = json.loads(fila["presencia_manual_json"] or "{}")
+                if not isinstance(pres_dict, dict):
+                    pres_dict = {}
+            except (json.JSONDecodeError, TypeError):
+                pres_dict = {}
 
             primera = fila["primera_aparicion"]
             if primera is None or primera == "":
@@ -568,6 +594,9 @@ def cargar_grafo_bd(ruta_bd: str | Path) -> Tuple[List[dict], List[dict]]:
                 "notas": fila["notas"] or "",
                 "categoria": fila["categoria"] or "Personaje",
                 "alias": fila["alias"] or "",
+                "atributos": atr_dict,
+                "recurrente": bool(fila["recurrente"]),
+                "presencia_manual": pres_dict,
                 "x": fila["pos_x"],
                 "y": fila["pos_y"],
             })
@@ -623,8 +652,9 @@ def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: Li
                 """
                 INSERT INTO personajes(
                     id, nombre, rol, color, arquetipo, motivacion, miedo,
-                    primera_aparicion, estado_vital, estados_json, notas, alias, pos_x, pos_y
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    primera_aparicion, estado_vital, estados_json, notas, categoria, alias,
+                    atributos, recurrente, presencia_manual_json, pos_x, pos_y
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET
                     nombre = excluded.nombre,
                     rol = excluded.rol,
@@ -636,7 +666,11 @@ def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: Li
                     estado_vital = excluded.estado_vital,
                     estados_json = excluded.estados_json,
                     notas = excluded.notas,
+                    categoria = excluded.categoria,
                     alias = excluded.alias,
+                    atributos = excluded.atributos,
+                    recurrente = excluded.recurrente,
+                    presencia_manual_json = excluded.presencia_manual_json,
                     pos_x = excluded.pos_x,
                     pos_y = excluded.pos_y;
                 """,
@@ -652,7 +686,11 @@ def guardar_grafo_bd(ruta_bd: str | Path, personajes: List[dict], relaciones: Li
                     p.get("estado_vital", "Vivo"),
                     estados_json,
                     p.get("notas", ""),
+                    p.get("categoria", "Personaje"),
                     p.get("alias", ""),
+                    json.dumps(p.get("atributos") or {}, ensure_ascii=False),
+                    1 if p.get("recurrente", True) else 0,
+                    json.dumps(p.get("presencia_manual") or {}, ensure_ascii=False),
                     p.get("x"),
                     p.get("y"),
                 ),
