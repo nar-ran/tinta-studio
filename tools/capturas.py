@@ -58,9 +58,21 @@ def capturar_todo(salida_base: Path | None = None) -> list[Path]:
             win.show()
             app.processEvents()
 
-            p_main = carpeta / "01_ventana_principal.png"
-            win.grab().save(str(p_main))
-            generadas.append(p_main)
+            for ancho, alto in ((1000, 720), (1280, 800), (1700, 900)):
+                win.resize(ancho, alto)
+                app.processEvents()
+                p_main = carpeta / f"01_ventana_principal_{ancho}.png"
+                win.grab().save(str(p_main))
+                generadas.append(p_main)
+
+            win.resize(1280, 800)
+            for zoom_pct in (50, 100, 150):
+                win.editor_canvas.establecer_zoom(zoom_pct)
+                app.processEvents()
+                p_zoom = carpeta / f"01_editor_zoom_{zoom_pct}.png"
+                win.grab().save(str(p_zoom))
+                generadas.append(p_zoom)
+            win.editor_canvas.establecer_zoom(100)
 
             win.top_bar._cambiar_modo("personajes")
             app.processEvents()

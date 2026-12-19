@@ -18,6 +18,7 @@ from src.core.icon_manager import obtener_icono_app
 from src.core.literary_analysis import franja_horaria_actual
 from src.core.menciones_service import calcular_menciones_proyecto
 from src.core.modelo import ProyectoService
+from src.core.spellcheck import diccionario_hunspell_disponible
 from src.core.tareas_async import TareaRunnable
 from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager
 from src.core.history_manager import (
@@ -68,6 +69,7 @@ class MainWindow(QMainWindow):
         self._estructura_libro: str = "continua"
         self._cronologia_capitulos: dict = {}
         self._arcos_narrativos: dict = {}
+        self._aviso_corrector_limitado_mostrado: bool = False
         self._atajos_info: list[tuple[str, str]] = []
         self.servicio_proyecto = ProyectoService(self)
 
@@ -409,7 +411,10 @@ class MainWindow(QMainWindow):
         if "inspector" in datos:
             self.sidebar_der.aplicar_visibilidad_secciones(datos["inspector"])
             if "corrector" in datos["inspector"]:
-                self.editor_canvas.establecer_corrector_activo(bool(datos["inspector"]["corrector"]))
+                activo_corr = bool(datos["inspector"]["corrector"])
+                self.editor_canvas.establecer_corrector_activo(activo_corr)
+                if activo_corr:
+                    self._verificar_diccionario_corrector()
             self._actualizar_analisis_inspector()
         self._recalcular_menciones_async()
 
@@ -480,6 +485,11 @@ class MainWindow(QMainWindow):
             self.editor_canvas.editor_texto.ensureCursorVisible()
             self.editor_canvas.editor_texto.setFocus()
 
+    def _verificar_diccionario_corrector(self) -> None:
+        if not self._aviso_corrector_limitado_mostrado and not diccionario_hunspell_disponible():
+            self._aviso_corrector_limitado_mostrado = True
+            self.barra_estado.mostrar_aviso("Corrector limitado: falta el diccionario completo", 6000)
+
     def _cargar_listas_corrector(self) -> None:
         if not self.ruta_proyecto:
             return
@@ -489,6 +499,8 @@ class MainWindow(QMainWindow):
         except (sqlite3.Error, OSError, ValueError):
             ign, dic = [], []
         self.editor_canvas.establecer_listas_corrector(ign, dic)
+        if QSettings("Tinta Studio", "TintaStudio").value("editor/corrector_ortografico", False, type=bool):
+            self._verificar_diccionario_corrector()
 
     def _guardar_lista_corrector(self, clave: str, palabra: str) -> None:
         if not self.ruta_proyecto or not palabra.strip():

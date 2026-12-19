@@ -34,3 +34,7 @@ desktop.ini
 build/
 dist/
 *.spec
+
+# Capturas generadas por herramientas
+captures/
+tools/captures/

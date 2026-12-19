@@ -102,6 +102,11 @@ class StatusBar(QFrame):
 
         layout.addWidget(self._crear_separador())
 
+        self.lbl_aviso = QLabel("")
+        self.lbl_aviso.setObjectName("status_bar_aviso")
+        self.lbl_aviso.hide()
+        layout.addWidget(self.lbl_aviso)
+
         self.frame_guardado = QFrame()
         self.frame_guardado.setObjectName("status_bar_guardado")
         layout_guardado = QHBoxLayout(self.frame_guardado)
@@ -168,6 +173,14 @@ class StatusBar(QFrame):
 
     def actualizar_zoom(self, zoom_pct: int):
         self.lbl_zoom.setText(f"{zoom_pct} %")
+
+    def mostrar_aviso(self, texto: str, timeout_ms: int = 6000):
+        from PySide6.QtCore import QTimer
+        self.lbl_aviso.setStyleSheet(f"color: {self.paleta['gold']}; font-size: 11px;")
+        self.lbl_aviso.setText(texto)
+        self.lbl_aviso.show()
+        if timeout_ms > 0:
+            QTimer.singleShot(timeout_ms, self.lbl_aviso.hide)
 
     def actualizar_estado_guardado(self, guardado: bool, hora: str = None, error: str = None):
         self._ultimo_guardado = (guardado, hora, error)

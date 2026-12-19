@@ -53,6 +53,11 @@ def _obtener_diccionario_hunspell():
     return obtener_diccionario_hunspell("es")
 
 
+def diccionario_hunspell_disponible() -> bool:
+    """Indica si el diccionario Hunspell completo (spylls + .dic/.aff) está disponible."""
+    return _obtener_diccionario_hunspell() is not None
+
+
 def _cargar_vocabulario_es() -> frozenset[str]:
     palabras: set[str] = set(_PALABRAS_BASE_ES)
     if _RUTA_TESAURO.exists():
