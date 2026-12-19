@@ -1294,20 +1294,21 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
     }}
 
     #editor_contenedor_scroll {{
-        background-color: {t['bg']};
+        background-color: {t.get('canvas', t['bg'])};
     }}
 
     #hoja_papel {{
         background-color: {paper};
         border: 1px solid {t['line']};
-        border-radius: 3px;
+        border-radius: 4px;
     }}
 
     #editor_titulo_capitulo {{
         font-family: 'Georgia', serif;
         font-size: 20px;
+        font-weight: 400;
         color: {ink};
-        letter-spacing: 3px;
+        letter-spacing: 3.2px;
     }}
 
     #editor_texto, #editor_texto > QWidget {{

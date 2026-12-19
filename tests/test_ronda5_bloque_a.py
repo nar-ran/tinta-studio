@@ -39,6 +39,7 @@ def test_r5_01_a_04_hoja_zoom_lineas_y_paginacion_capitulo_largo(qtbot, tmp_path
     win.show()
 
     canvas = win.editor_canvas
+    canvas.establecer_modo_vista_pagina("infinito")
     doc = canvas.editor_texto.document()
 
     def _conteos_linea():
@@ -87,13 +88,16 @@ def test_r5_01_a_04_hoja_zoom_lineas_y_paginacion_capitulo_largo(qtbot, tmp_path
     qtbot.wait(20)
     assert canvas.scroll_area.horizontalScrollBar().maximum() == 0
 
-    # R5-04: Indicador "pág. X de N" al mover el cursor al inicio y al final
+    # R5-04: Indicador "pág. X de N" al mover el scroll al inicio y al final
+    sb = canvas.scroll_area.verticalScrollBar()
+    sb.setValue(0)
     cur = canvas.editor_texto.textCursor()
     cur.movePosition(QTextCursor.MoveOperation.Start)
     canvas.editor_texto.setTextCursor(cur)
     qtbot.wait(20)
     assert f"pág. 1 de {pags_100}" in win.barra_estado.lbl_paginas.text()
 
+    sb.setValue(sb.maximum())
     cur.movePosition(QTextCursor.MoveOperation.End)
     canvas.editor_texto.setTextCursor(cur)
     qtbot.wait(20)

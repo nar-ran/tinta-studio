@@ -1094,7 +1094,7 @@ class MainWindow(QMainWindow):
             pag_actual,
             total_paginas,
             formato=self.editor_canvas.pagina_tamano,
-            pag_cursor=self.editor_canvas.pagina_cursor(),
+            pag_cursor=pag_actual,
         )
 
     def _abrir_propiedades_proyecto(self):
