@@ -1,10 +1,11 @@
+from pathlib import Path
 import sys
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QComboBox, QFontComboBox, QMenu, QMenuBar, QButtonGroup, QToolButton
 )
 from PySide6.QtCore import Signal, Qt, QSize, QSignalBlocker
-from PySide6.QtGui import QCursor, QAction, QFont, QKeySequence
+from PySide6.QtGui import QCursor, QAction, QActionGroup, QFont, QKeySequence
 from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import obtener_paleta, ThemeManager
 
@@ -40,6 +41,12 @@ class TopBar(QFrame):
     exportar_manuscrito = Signal()
     abrir_temas = Signal()
     configuracion_pagina_solicitada = Signal()
+    nuevo_manuscrito_solicitado = Signal()
+    abrir_manuscrito_solicitado = Signal()
+    abrir_reciente_solicitado = Signal(str)
+    limpiar_recientes_solicitado = Signal()
+    cerrar_manuscrito_solicitado = Signal()
+    salir_solicitado = Signal()
     guardar_solicitado = Signal()
     guardar_como_solicitado = Signal()
     propiedades_solicitadas = Signal()
@@ -115,9 +122,9 @@ class TopBar(QFrame):
                 btn.setIcon(btn._icon_checked if btn.isChecked() else btn._icon_normal)
         for act in self.findChildren(QAction):
             icono_id = act.property("icono_id")
-            color_key = act.property("icono_color") or "text"
+            color_key = act.property("icono_color") or "muted"
             if icono_id:
-                act.setIcon(obtener_icono(icono_id, color=self.paleta[color_key], tamano=14))
+                act.setIcon(obtener_icono(icono_id, color=self.paleta[color_key], tamano=16))
 
     def _crear_fila_superior(self) -> QFrame:
         frame = QFrame()
@@ -219,12 +226,12 @@ class TopBar(QFrame):
         receptor,
         atajo: str | QKeySequence.StandardKey | None = None,
         icono: str | None = None,
-        color_key: str = "text",
+        color_key: str = "muted",
         checkable: bool = False,
         checked: bool = False,
     ) -> QAction:
         if icono:
-            act = QAction(obtener_icono(icono, color=self.paleta[color_key], tamano=14), texto, self)
+            act = QAction(obtener_icono(icono, color=self.paleta[color_key], tamano=16), texto, self)
             act.setProperty("icono_id", icono)
             act.setProperty("icono_color", color_key)
         else:
@@ -239,191 +246,315 @@ class TopBar(QFrame):
         return act
 
     def _poblar_menu_archivo(self, menu: QMenu):
-        self.act_guardar = self._crear_accion("Guardar", self.guardar_solicitado.emit, QKeySequence.StandardKey.Save, "ph.floppy-disk")
-        menu.addAction(self.act_guardar)
+        self.act_nuevo_manuscrito = self._crear_accion(
+            "Nuevo manuscrito…", self.nuevo_manuscrito_solicitado.emit, "Ctrl+Shift+N", "ph.file-plus"
+        )
+        menu.addAction(self.act_nuevo_manuscrito)
 
-        self.act_guardar_como = self._crear_accion("Guardar como…", self.guardar_como_solicitado.emit, "Ctrl+Shift+S", "ph.file-arrow-down")
-        menu.addAction(self.act_guardar_como)
+        self.act_abrir = self._crear_accion(
+            "Abrir…", self.abrir_manuscrito_solicitado.emit, QKeySequence.StandardKey.Open, "ph.folder-open"
+        )
+        menu.addAction(self.act_abrir)
+
+        self.menu_recientes = menu.addMenu(
+            obtener_icono("ph.clock-counter-clockwise", color=self.paleta["muted"], tamano=16),
+            "Abrir reciente",
+        )
+        self.actualizar_recientes([])
+
+        self.act_cerrar_manuscrito = self._crear_accion(
+            "Cerrar manuscrito", self.cerrar_manuscrito_solicitado.emit, "Ctrl+W", "ph.x-circle"
+        )
+        menu.addAction(self.act_cerrar_manuscrito)
 
         menu.addSeparator()
 
-        self.act_propiedades = self._crear_accion("Propiedades del proyecto…", self.propiedades_solicitadas.emit)
+        self.act_guardar = self._crear_accion(
+            "Guardar", self.guardar_solicitado.emit, QKeySequence.StandardKey.Save, "ph.floppy-disk"
+        )
+        menu.addAction(self.act_guardar)
+
+        self.act_guardar_como = self._crear_accion(
+            "Guardar como…", self.guardar_como_solicitado.emit, "Ctrl+Shift+S", "ph.file-arrow-down"
+        )
+        menu.addAction(self.act_guardar_como)
+
+        self.act_exportar = self._crear_accion(
+            "Exportar…", self.exportar_manuscrito.emit, "Ctrl+Shift+E", "ph.export"
+        )
+        menu.addAction(self.act_exportar)
+
+        menu.addSeparator()
+
+        self.act_propiedades = self._crear_accion(
+            "Propiedades del proyecto…", self.propiedades_solicitadas.emit, None, "ph.sliders"
+        )
         menu.addAction(self.act_propiedades)
 
-        self.act_respaldos = self._crear_accion("Respaldos…", self.respaldos_solicitado.emit, None, "ph.shield-check", "green")
+        self.act_respaldos = self._crear_accion(
+            "Respaldos…", self.respaldos_solicitado.emit, None, "ph.shield-check"
+        )
         menu.addAction(self.act_respaldos)
 
-        self.act_restaurar_respaldo = self._crear_accion("Restaurar desde respaldo…", self.restaurar_respaldo_solicitado.emit)
+        self.act_restaurar_respaldo = self._crear_accion(
+            "Restaurar desde respaldo…", self.restaurar_respaldo_solicitado.emit, None, "ph.arrow-u-up-left"
+        )
         menu.addAction(self.act_restaurar_respaldo)
 
+        menu.addSeparator()
+
+        self.act_salir = self._crear_accion(
+            "Salir", self.salir_solicitado.emit, "Ctrl+Q", "ph.sign-out"
+        )
+        menu.addAction(self.act_salir)
+
+    def actualizar_recientes(self, recientes: list[dict]) -> None:
+        if not hasattr(self, "menu_recientes"):
+            return
+        self.menu_recientes.clear()
+        entradas = list(recientes or [])[:8]
+        if not entradas:
+            act_vacio = QAction("Sin proyectos recientes", self)
+            act_vacio.setEnabled(False)
+            self.menu_recientes.addAction(act_vacio)
+        else:
+            for item in entradas:
+                ruta = str(item.get("ruta") or "")
+                titulo = str(item.get("titulo") or Path(ruta).stem or "Sin título")
+                existe = bool(ruta and Path(ruta).exists())
+                etiqueta = titulo if existe else f"{titulo} (no encontrado)"
+                act = self._crear_accion(
+                    etiqueta,
+                    lambda _=False, r=ruta: self.abrir_reciente_solicitado.emit(r),
+                    None,
+                    "ph.file-text",
+                )
+                act.setToolTip(f"{titulo}\n{ruta}")
+                act.setEnabled(existe)
+                self.menu_recientes.addAction(act)
+        self.menu_recientes.addSeparator()
+        act_limpiar = self._crear_accion("Limpiar lista", self.limpiar_recientes_solicitado.emit, None, "ph.trash")
+        act_limpiar.setEnabled(bool(entradas))
+        self.menu_recientes.addAction(act_limpiar)
+
     def _poblar_menu_editar(self, menu: QMenu):
-        self.act_deshacer = self._crear_accion("Deshacer", self.deshacer.emit, QKeySequence.StandardKey.Undo)
+        self.act_deshacer = self._crear_accion(
+            "Deshacer", self.deshacer.emit, QKeySequence.StandardKey.Undo, "ph.arrow-counter-clockwise"
+        )
         self.act_deshacer.setEnabled(False)
         menu.addAction(self.act_deshacer)
 
-        self.act_rehacer = self._crear_accion("Rehacer", self.rehacer.emit, QKeySequence.StandardKey.Redo)
+        self.act_rehacer = self._crear_accion(
+            "Rehacer", self.rehacer.emit, QKeySequence.StandardKey.Redo, "ph.arrow-clockwise"
+        )
         self.act_rehacer.setEnabled(False)
         menu.addAction(self.act_rehacer)
 
         menu.addSeparator()
 
-        self.act_cortar = self._crear_accion("Cortar", self.cortar.emit, QKeySequence.StandardKey.Cut)
+        self.act_cortar = self._crear_accion("Cortar", self.cortar.emit, QKeySequence.StandardKey.Cut, "ph.scissors")
         menu.addAction(self.act_cortar)
 
-        self.act_copiar = self._crear_accion("Copiar", self.copiar.emit, QKeySequence.StandardKey.Copy)
+        self.act_copiar = self._crear_accion("Copiar", self.copiar.emit, QKeySequence.StandardKey.Copy, "ph.copy")
         menu.addAction(self.act_copiar)
 
-        self.act_pegar = self._crear_accion("Pegar", self.pegar.emit, QKeySequence.StandardKey.Paste)
+        self.act_pegar = self._crear_accion("Pegar", self.pegar.emit, QKeySequence.StandardKey.Paste, "ph.clipboard-text")
         menu.addAction(self.act_pegar)
 
         self.act_pegar_sin_formato = self._crear_accion(
-            "Pegar sin formato", self.pegar_sin_formato_solicitado.emit, "Ctrl+Shift+V"
+            "Pegar sin formato", self.pegar_sin_formato_solicitado.emit, "Ctrl+Shift+V", "ph.clipboard"
         )
         menu.addAction(self.act_pegar_sin_formato)
 
-        self.act_seleccionar_todo = self._crear_accion("Seleccionar todo", self.seleccionar_todo.emit, QKeySequence.StandardKey.SelectAll)
+        self.act_seleccionar_todo = self._crear_accion(
+            "Seleccionar todo", self.seleccionar_todo.emit, QKeySequence.StandardKey.SelectAll, "ph.selection-all"
+        )
         menu.addAction(self.act_seleccionar_todo)
 
         menu.addSeparator()
 
-        self.act_buscar = self._crear_accion("Buscar…", self.buscar.emit, QKeySequence.StandardKey.Find)
+        self.act_buscar = self._crear_accion("Buscar…", self.buscar.emit, QKeySequence.StandardKey.Find, "ph.magnifying-glass")
         menu.addAction(self.act_buscar)
 
-        self.act_reemplazar = self._crear_accion("Reemplazar…", self.reemplazar.emit, "Ctrl+H")
+        self.act_reemplazar = self._crear_accion("Reemplazar…", self.reemplazar.emit, "Ctrl+H", "ph.swap")
         menu.addAction(self.act_reemplazar)
 
     def _poblar_menu_ver(self, menu: QMenu):
-        self.act_panel_izq = self._crear_accion("Panel de capítulos", self.toggle_sidebar_izq.emit, checkable=True, checked=True)
+        self.act_panel_izq = self._crear_accion(
+            "Panel de capítulos", self.toggle_sidebar_izq.emit, None, "ri.layout-left-line", checkable=True, checked=True
+        )
         menu.addAction(self.act_panel_izq)
 
-        self.act_panel_der = self._crear_accion("Panel de métricas", self.toggle_sidebar_der.emit, checkable=True, checked=True)
+        self.act_panel_der = self._crear_accion(
+            "Panel de métricas", self.toggle_sidebar_der.emit, None, "ph.chart-bar", checkable=True, checked=True
+        )
         menu.addAction(self.act_panel_der)
 
         menu.addSeparator()
 
-        self.act_manuscrito = self._crear_accion("Modo Manuscrito", lambda: self._cambiar_modo("manuscrito"))
+        self._grupo_ver_modo = QActionGroup(self)
+        self._grupo_ver_modo.setExclusive(True)
+        self.act_manuscrito = self._crear_accion(
+            "Modo Manuscrito", lambda: self._cambiar_modo("manuscrito"), None, "ph.file-text", checkable=True, checked=True
+        )
+        self.act_personajes = self._crear_accion(
+            "Modo Personajes", lambda: self._cambiar_modo("personajes"), None, "ri.git-branch-line", checkable=True, checked=False
+        )
+        self._grupo_ver_modo.addAction(self.act_manuscrito)
+        self._grupo_ver_modo.addAction(self.act_personajes)
         menu.addAction(self.act_manuscrito)
-
-        self.act_personajes = self._crear_accion("Modo Personajes", lambda: self._cambiar_modo("personajes"))
         menu.addAction(self.act_personajes)
 
         menu.addSeparator()
 
-        self.act_zen = self._crear_accion("Modo Zen", self.toggle_zen.emit, "F11", checkable=True, checked=False)
+        self.act_zen = self._crear_accion(
+            "Modo Zen", self.toggle_zen.emit, "F11", "ph.moon-stars", checkable=True, checked=False
+        )
         menu.addAction(self.act_zen)
 
     def _poblar_menu_insertar(self, menu: QMenu):
-        self.act_img = self._crear_accion("Imagen…", self.insertar_imagen.emit, "Ctrl+Shift+I")
+        self.act_img = self._crear_accion("Imagen…", self.insertar_imagen.emit, "Ctrl+Shift+I", "ph.image")
         menu.addAction(self.act_img)
 
-        self.act_sep = self._crear_accion("Separador de escena (* * *)", self.insertar_separador.emit, "Ctrl+Shift+8")
+        self.act_sep = self._crear_accion("Separador de escena (* * *)", self.insertar_separador.emit, "Ctrl+Shift+8", "ph.asterisk")
         menu.addAction(self.act_sep)
 
-        self.act_raya = self._crear_accion("Raya de diálogo (—)", self.insertar_raya.emit, "Alt+-")
+        self.act_raya = self._crear_accion("Raya de diálogo (—)", self.insertar_raya.emit, "Alt+-", "ph.minus")
         menu.addAction(self.act_raya)
 
-        self.act_salto = self._crear_accion("Salto de página", self.insertar_salto_pagina.emit, "Ctrl+Return")
+        self.act_salto = self._crear_accion("Salto de página", self.insertar_salto_pagina.emit, "Ctrl+Return", "ph.file-dotted")
         menu.addAction(self.act_salto)
 
+        menu.addSeparator()
+
+        self.act_ocr_insertar = self._crear_accion("Digitalizar cuaderno (OCR)…", self.digitalizar_ocr.emit, None, "ph.camera")
+        menu.addAction(self.act_ocr_insertar)
+
     def _poblar_menu_formato(self, menu: QMenu):
-        self.act_b = self._crear_accion("Negrita", lambda: self.btn_bold.toggle(), "Ctrl+B")
+        self.act_b = self._crear_accion("Negrita", lambda: self.btn_bold.toggle(), "Ctrl+B", "ph.text-bolder", checkable=True)
         menu.addAction(self.act_b)
 
-        self.act_i = self._crear_accion("Cursiva", lambda: self.btn_italic.toggle(), "Ctrl+I")
+        self.act_i = self._crear_accion("Cursiva", lambda: self.btn_italic.toggle(), "Ctrl+I", "ph.text-italic", checkable=True)
         menu.addAction(self.act_i)
 
-        self.act_u = self._crear_accion("Subrayado", lambda: self.btn_underline.toggle(), "Ctrl+U")
+        self.act_u = self._crear_accion("Subrayado", lambda: self.btn_underline.toggle(), "Ctrl+U", "ph.text-underline", checkable=True)
         menu.addAction(self.act_u)
 
-        self.act_s = self._crear_accion("Tachado", lambda: self.btn_strike.toggle())
+        self.act_s = self._crear_accion("Tachado", lambda: self.btn_strike.toggle(), None, "ph.text-strikethrough", checkable=True)
         menu.addAction(self.act_s)
 
         menu.addSeparator()
 
-        self.act_al_izq = self._crear_accion("Alinear a la izquierda", lambda: self.btn_align_left.setChecked(True), "Ctrl+L")
-        menu.addAction(self.act_al_izq)
-
-        self.act_al_cen = self._crear_accion("Centrar", lambda: self.btn_align_center.setChecked(True), "Ctrl+E")
-        menu.addAction(self.act_al_cen)
-
-        self.act_al_der = self._crear_accion("Alinear a la derecha", lambda: self.btn_align_right.setChecked(True), "Ctrl+R")
-        menu.addAction(self.act_al_der)
-
-        self.act_al_jus = self._crear_accion("Justificar", lambda: self.btn_align_justify.setChecked(True), "Ctrl+J")
-        menu.addAction(self.act_al_jus)
+        self._grupo_menu_alineacion = QActionGroup(self)
+        self._grupo_menu_alineacion.setExclusive(True)
+        self.act_al_izq = self._crear_accion(
+            "Alinear a la izquierda", lambda: self.btn_align_left.setChecked(True), "Ctrl+L", "ph.text-align-left", checkable=True, checked=True
+        )
+        self.act_al_cen = self._crear_accion(
+            "Centrar", lambda: self.btn_align_center.setChecked(True), "Ctrl+E", "ph.text-align-center", checkable=True
+        )
+        self.act_al_der = self._crear_accion(
+            "Alinear a la derecha", lambda: self.btn_align_right.setChecked(True), "Ctrl+R", "ph.text-align-right", checkable=True
+        )
+        self.act_al_jus = self._crear_accion(
+            "Justificar", lambda: self.btn_align_justify.setChecked(True), "Ctrl+J", "ph.text-align-justify", checkable=True
+        )
+        for a in (self.act_al_izq, self.act_al_cen, self.act_al_der, self.act_al_jus):
+            self._grupo_menu_alineacion.addAction(a)
+            menu.addAction(a)
 
         menu.addSeparator()
 
-        submenu_estilo = menu.addMenu("Estilo de párrafo")
-        for nombre_estilo in ("Párrafo normal", "Título de capítulo", "Subtítulo / escena", "Cita en bloque"):
-            submenu_estilo.addAction(
-                self._crear_accion(nombre_estilo, lambda _=False, est=nombre_estilo: self.estilo_parrafo_cambiado.emit(est))
+        submenu_estilo = menu.addMenu(
+            obtener_icono("ph.list-numbers", color=self.paleta["muted"], tamano=16),
+            "Estilo de párrafo",
+        )
+        self._grupo_menu_estilo = QActionGroup(self)
+        self._grupo_menu_estilo.setExclusive(True)
+        self._acciones_estilo: dict[str, QAction] = {}
+        for idx, nombre_estilo in enumerate(("Párrafo normal", "Título de capítulo", "Subtítulo / escena", "Cita en bloque")):
+            act_e = self._crear_accion(
+                nombre_estilo,
+                lambda _=False, est=nombre_estilo: self.estilo_parrafo_cambiado.emit(est),
+                checkable=True,
+                checked=(idx == 0),
             )
+            self._grupo_menu_estilo.addAction(act_e)
+            submenu_estilo.addAction(act_e)
+            self._acciones_estilo[nombre_estilo] = act_e
 
         menu.addSeparator()
 
-        self.act_limpiar = self._crear_accion("Limpiar formato de la selección", self.limpiar_formato_solicitado.emit)
+        self.act_limpiar = self._crear_accion(
+            "Limpiar formato de la selección", self.limpiar_formato_solicitado.emit, None, "ph.eraser"
+        )
         menu.addAction(self.act_limpiar)
 
         self.act_mayusculas = self._crear_accion(
-            "Alternar mayúsculas/minúsculas", self.alternar_mayusculas_solicitado.emit, "Ctrl+Shift+K"
+            "Alternar mayúsculas/minúsculas", self.alternar_mayusculas_solicitado.emit, "Ctrl+Shift+K", "ph.text-aa"
         )
         menu.addAction(self.act_mayusculas)
 
         self.act_comillas = self._crear_accion(
-            "Comillas latinas (« »)", self.insertar_comillas_solicitado.emit, 'Ctrl+Shift+"'
+            "Comillas latinas (« »)", self.insertar_comillas_solicitado.emit, 'Ctrl+Shift+"', "ph.quotes"
         )
         menu.addAction(self.act_comillas)
 
-        submenu_inter = menu.addMenu("Interlineado")
+        submenu_inter = menu.addMenu(
+            obtener_icono("ph.arrows-down-up", color=self.paleta["muted"], tamano=16),
+            "Interlineado",
+        )
+        self._grupo_menu_inter = QActionGroup(self)
+        self._grupo_menu_inter.setExclusive(True)
+        self._acciones_interlineado: dict[str, QAction] = {}
         for lbl_i, val_i, atajo_i in [("Simple (1.0)", "1.0", "Ctrl+1"), ("1.5 líneas", "1.5", "Ctrl+5"), ("Doble (2.0)", "2.0", "Ctrl+2")]:
-            submenu_inter.addAction(
-                self._crear_accion(lbl_i, lambda _=False, v=val_i: self.combo_interlineado.setCurrentText(v), atajo_i)
+            act_i = self._crear_accion(
+                lbl_i,
+                lambda _=False, v=val_i: self.combo_interlineado.setCurrentText(v),
+                atajo_i,
+                checkable=True,
+                checked=(val_i == "1.5"),
             )
+            self._grupo_menu_inter.addAction(act_i)
+            submenu_inter.addAction(act_i)
+            self._acciones_interlineado[val_i] = act_i
 
-        self.act_config_pagina_fmt = self._crear_accion("Configuración de página…", self.configuracion_pagina_solicitada.emit)
+        self.act_config_pagina_fmt = self._crear_accion(
+            "Configuración de página…", self.configuracion_pagina_solicitada.emit, None, "ph.file-dotted"
+        )
         menu.addAction(self.act_config_pagina_fmt)
 
     def _poblar_menu_herramientas(self, menu: QMenu):
-        self.act_ocr = self._crear_accion("Digitalizar cuaderno (OCR)…", self.digitalizar_ocr.emit, None, "mdi6.line-scan")
+        self.act_ocr = self._crear_accion("Digitalizar cuaderno (OCR)…", self.digitalizar_ocr.emit, None, "ph.camera")
         menu.addAction(self.act_ocr)
-
-        self.act_exportar = self._crear_accion("Exportar manuscrito…", self.exportar_manuscrito.emit, "Ctrl+Shift+E", "ph.file-text")
-        menu.addAction(self.act_exportar)
 
         menu.addSeparator()
 
-        self.act_preferencias = self._crear_accion("Preferencias…", self.preferencias_solicitadas.emit, None, "ph.sliders-horizontal")
+        self.act_preferencias = self._crear_accion("Preferencias…", self.preferencias_solicitadas.emit, "Ctrl+,", "ph.sliders-horizontal")
         menu.addAction(self.act_preferencias)
 
-        self.act_temas = self._crear_accion("Temas…", self.abrir_temas.emit, None, "ph.palette")
-        menu.addAction(self.act_temas)
+        self.act_herramientas_lit = self._crear_accion(
+            "Herramientas literarias…", self.herramientas_literarias.emit, None, "ri.quill-pen-line"
+        )
+        menu.addAction(self.act_herramientas_lit)
 
-        self.act_config_pagina = self._crear_accion("Configuración de página…", self.configuracion_pagina_solicitada.emit, None, "ph.file-dotted")
-        menu.addAction(self.act_config_pagina)
-
-        act_plugins = self._crear_accion("Herramientas literarias…", lambda: None, None, "ri.quill-pen-line", "muted")
-        act_plugins.setEnabled(False)
-        act_plugins.setToolTip("Próximamente")
-        menu.addAction(act_plugins)
-
-        act_nombres = self._crear_accion("Generador de nombres", lambda: None, None, "mdi6.card-account-details-outline", "muted")
+        act_nombres = self._crear_accion("Generador de nombres", lambda: None, None, "mdi6.card-account-details-outline", "dim")
         act_nombres.setEnabled(False)
         act_nombres.setToolTip("Próximamente")
         menu.addAction(act_nombres)
 
         # DECISIÓN: R2-42 — LanguageTool requiere Java y choca con el ejecutable sin dependencias;
         # se deja deshabilitada la entrada "Revisión gramatical (Próximamente)".
-        act_gramatica = self._crear_accion("Revisión gramatical (Próximamente)", lambda: None, None, "ph.check-circle", "muted")
+        act_gramatica = self._crear_accion("Revisión gramatical (Próximamente)", lambda: None, None, "ph.check-circle", "dim")
         act_gramatica.setEnabled(False)
         act_gramatica.setToolTip("Requiere Java / LanguageTool (Próximamente)")
         menu.addAction(act_gramatica)
 
     def _poblar_menu_ayuda(self, menu: QMenu):
-        self.act_atajos = self._crear_accion("Atajos de teclado…", self.atajos_solicitados.emit)
+        self.act_atajos = self._crear_accion("Atajos de teclado…", self.atajos_solicitados.emit, None, "ph.keyboard")
         menu.addAction(self.act_atajos)
 
-        self.act_acerca = self._crear_accion("Acerca de Tinta Studio…", self.acerca_de_solicitado.emit)
+        self.act_acerca = self._crear_accion("Acerca de Tinta Studio…", self.acerca_de_solicitado.emit, None, "ph.info")
         menu.addAction(self.act_acerca)
 
     def obtener_acciones_con_atajo(self) -> list[QAction]:
@@ -660,17 +791,24 @@ class TopBar(QFrame):
         if modo == "manuscrito":
             self.btn_modo_manuscrito.setChecked(True)
             self.btn_modo_personajes.setChecked(False)
+            if hasattr(self, "act_manuscrito"):
+                self.act_manuscrito.setChecked(True)
             self.btn_modo_manuscrito.setIcon(obtener_icono("ph.file-text", color=self.paleta["gold"], tamano=14))
             self.btn_modo_personajes.setIcon(obtener_icono("ri.git-branch-line", color=self.paleta["muted"], tamano=14))
         else:
             self.btn_modo_manuscrito.setChecked(False)
             self.btn_modo_personajes.setChecked(True)
+            if hasattr(self, "act_personajes"):
+                self.act_personajes.setChecked(True)
             self.btn_modo_manuscrito.setIcon(obtener_icono("ph.file-text", color=self.paleta["muted"], tamano=14))
             self.btn_modo_personajes.setIcon(obtener_icono("ri.git-branch-line", color=self.paleta["gold"], tamano=14))
         self.modo_cambiado.emit(modo)
 
     def set_modo_zen(self, activo: bool):
         self.btn_zen.setChecked(activo)
+        if hasattr(self, "act_zen"):
+            with QSignalBlocker(self.act_zen):
+                self.act_zen.setChecked(activo)
         color_icono = self.paleta["gold"] if activo else self.paleta["text"]
         self.btn_zen.setIcon(obtener_icono("ph.moon-stars", color=color_icono, tamano=14))
         self.fila_herramientas.setVisible(not activo)
@@ -732,9 +870,13 @@ class TopBar(QFrame):
             idx_t = self.combo_tamano.findText(f"{int(tamano or 13)} pt")
             if idx_t >= 0:
                 self.combo_tamano.setCurrentIndex(idx_t)
-            idx_l = self.combo_interlineado.findText(f"{float(interlineado or 1.5):.1f}")
+            lh_str = f"{float(interlineado or 1.5):.1f}"
+            idx_l = self.combo_interlineado.findText(lh_str)
             if idx_l >= 0:
                 self.combo_interlineado.setCurrentIndex(idx_l)
+            if hasattr(self, "_acciones_interlineado") and lh_str in self._acciones_interlineado:
+                with QSignalBlocker(self._acciones_interlineado[lh_str]):
+                    self._acciones_interlineado[lh_str].setChecked(True)
         finally:
             del bloqueos
 
@@ -756,26 +898,31 @@ class TopBar(QFrame):
         ]
         try:
             botones_fmt = (
-                (self.btn_bold, "negrita"),
-                (self.btn_italic, "cursiva"),
-                (self.btn_underline, "subrayado"),
-                (self.btn_strike, "tachado"),
+                (self.btn_bold, self.act_b, "negrita"),
+                (self.btn_italic, self.act_i, "cursiva"),
+                (self.btn_underline, self.act_u, "subrayado"),
+                (self.btn_strike, self.act_s, "tachado"),
             )
-            for btn, clave in botones_fmt:
-                btn.setChecked(datos.get(clave, False))
+            for btn, act, clave in botones_fmt:
+                activo = bool(datos.get(clave, False))
+                btn.setChecked(activo)
                 btn.setIcon(btn._icon_checked if btn.isChecked() else btn._icon_normal)
+                with QSignalBlocker(act):
+                    act.setChecked(activo)
 
             alineacion = datos.get("alineacion", "left")
             mapa_alineacion = {
-                "left": self.btn_align_left,
-                "center": self.btn_align_center,
-                "right": self.btn_align_right,
-                "justify": self.btn_align_justify,
+                "left": (self.btn_align_left, self.act_al_izq),
+                "center": (self.btn_align_center, self.act_al_cen),
+                "right": (self.btn_align_right, self.act_al_der),
+                "justify": (self.btn_align_justify, self.act_al_jus),
             }
-            btn_objetivo = mapa_alineacion.get(alineacion, self.btn_align_left)
+            btn_objetivo, act_objetivo = mapa_alineacion.get(alineacion, (self.btn_align_left, self.act_al_izq))
             btn_objetivo.setChecked(True)
-            for btn_al in mapa_alineacion.values():
+            for btn_al, act_al in mapa_alineacion.values():
                 btn_al.setIcon(btn_al._icon_checked if btn_al.isChecked() else btn_al._icon_normal)
+                with QSignalBlocker(act_al):
+                    act_al.setChecked(act_al is act_objetivo)
 
             fuente = datos.get("fuente", "Georgia")
             if not fuente:
@@ -806,10 +953,17 @@ class TopBar(QFrame):
                 idx_l = self.combo_interlineado.findText(lh_str)
                 if idx_l >= 0:
                     self.combo_interlineado.setCurrentIndex(idx_l)
+                if hasattr(self, "_acciones_interlineado") and lh_str in self._acciones_interlineado:
+                    with QSignalBlocker(self._acciones_interlineado[lh_str]):
+                        self._acciones_interlineado[lh_str].setChecked(True)
 
             if "estilo_parrafo" in datos:
-                idx_e = self.combo_estilo.findText(datos["estilo_parrafo"])
+                est = datos["estilo_parrafo"]
+                idx_e = self.combo_estilo.findText(est)
                 if idx_e >= 0:
                     self.combo_estilo.setCurrentIndex(idx_e)
+                if hasattr(self, "_acciones_estilo") and est in self._acciones_estilo:
+                    with QSignalBlocker(self._acciones_estilo[est]):
+                        self._acciones_estilo[est].setChecked(True)
         finally:
             del bloqueos

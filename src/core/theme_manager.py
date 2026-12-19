@@ -866,7 +866,7 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
     }}
 
     QMenu::item {{
-        padding: 6px 20px 6px 10px;
+        padding: 6px 28px 6px 12px;
         border-radius: 4px;
         color: {t['text']};
         font-size: 12.5px;
@@ -877,10 +877,14 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         color: {t['head']};
     }}
 
+    QMenu::item:disabled {{
+        color: {t['dim']};
+    }}
+
     QMenu::separator {{
         height: 1px;
         background-color: {t['line']};
-        margin: 4px 6px;
+        margin: 4px 8px;
     }}
 
     #frame_modos {{

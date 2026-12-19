@@ -18,7 +18,12 @@ from src.core.icon_manager import obtener_icono_app
 from src.core.literary_analysis import franja_horaria_actual
 from src.core.modelo import ProyectoService
 from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager
-from src.core.history_manager import obtener_info_archivo_tinta, registrar_proyecto
+from src.core.history_manager import (
+    cargar_historial,
+    guardar_lista_completa,
+    obtener_info_archivo_tinta,
+    registrar_proyecto,
+)
 from src.core.backup_service import ejecutar_respaldo_automatico_si_corresponde, restaurar_respaldo
 from src.core.texto import contar_palabras, formatear_encabezado_capitulo
 from src.database.connection import crear_nuevo_proyecto
@@ -28,6 +33,7 @@ from src.database.repository import (
     cargar_diario_bd,
     guardar_clave_config_bd,
     registrar_diario_bd,
+    validar_archivo_tinta,
 )
 from src.ui.dialogs import PageSetupDialog, BackupDialog, ExportDialog, ProjectPropertiesDialog
 from src.ui.dialogs.ocr_dialog import OCRDialog
@@ -151,6 +157,12 @@ class MainWindow(QMainWindow):
         self.top_bar.toggle_zen.connect(self._toggle_zen)
         self.top_bar.modo_cambiado.connect(self._on_modo_cambiado)
         self.vista_personajes.grafo_modificado.connect(self._marcar_sin_guardar)
+        self.top_bar.nuevo_manuscrito_solicitado.connect(self._nuevo_manuscrito)
+        self.top_bar.abrir_manuscrito_solicitado.connect(lambda: self._abrir_manuscrito(None))
+        self.top_bar.abrir_reciente_solicitado.connect(self._abrir_manuscrito)
+        self.top_bar.limpiar_recientes_solicitado.connect(self._limpiar_recientes)
+        self.top_bar.cerrar_manuscrito_solicitado.connect(self._cerrar_manuscrito)
+        self.top_bar.salir_solicitado.connect(self.close)
         self.top_bar.guardar_solicitado.connect(self.guardar_proyecto)
         self.top_bar.guardar_como_solicitado.connect(self.guardar_proyecto_como)
         self.top_bar.propiedades_solicitadas.connect(self._abrir_propiedades_proyecto)
@@ -159,6 +171,7 @@ class MainWindow(QMainWindow):
         self.top_bar.exportar_manuscrito.connect(self._abrir_exportar)
         self.top_bar.configuracion_pagina_solicitada.connect(self._abrir_configuracion_pagina)
         self.top_bar.preferencias_solicitadas.connect(self._abrir_preferencias)
+        self.top_bar.herramientas_literarias.connect(lambda: self._abrir_preferencias(tab_inicial=1))
         self.top_bar.abrir_temas.connect(self._abrir_preferencias)
         self.top_bar.atajos_solicitados.connect(lambda: self._abrir_preferencias(tab_inicial=3))
         self.top_bar.digitalizar_ocr.connect(self._abrir_ocr)
@@ -321,6 +334,7 @@ class MainWindow(QMainWindow):
             self._registros_diario = []
 
         self._cargar_listas_corrector()
+        self._actualizar_recientes_menu()
         cap = self.sidebar_izq.obtener_capitulo_actual()
         self._on_capitulo_seleccionado(cap)
         caps_todos = self.sidebar_izq.obtener_todos_los_capitulos()
@@ -686,6 +700,128 @@ class MainWindow(QMainWindow):
             self.barra_estado.actualizar_estado_guardado(False, error=str(e))
             QMessageBox.critical(self, "Error al guardar", f"No se pudo guardar el proyecto en la nueva ruta:\n{e}")
             return False
+
+    def _actualizar_recientes_menu(self):
+        self.top_bar.actualizar_recientes(cargar_historial())
+
+    def _limpiar_recientes(self):
+        guardar_lista_completa([])
+        self._actualizar_recientes_menu()
+
+    def _confirmar_cambios_antes_de_cambiar(self) -> bool:
+        if not getattr(self, "_cambios_pendientes", False):
+            return True
+        resp = QMessageBox.question(
+            self,
+            "Cambios sin guardar",
+            "El manuscrito actual tiene cambios sin guardar. ¿Deseas guardarlos antes de continuar?",
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+        if resp == QMessageBox.StandardButton.Cancel:
+            return False
+        if resp == QMessageBox.StandardButton.Save:
+            return bool(self.guardar_proyecto())
+        return True
+
+    def _cargar_otro_proyecto(self, ruta: str) -> bool:
+        ruta_norm = str(Path(ruta).resolve())
+        self._timer_autoguardado.stop()
+        self.editor_canvas.cerrar_busqueda()
+        self.editor_canvas.limpiar_cache_documentos()
+        self.sidebar_der.actualizar_sinonimos_palabra("")
+        self.top_bar.actualizar_deshacer(False)
+        self.top_bar.actualizar_rehacer(False)
+        self._cambios_pendientes = False
+        self.ruta_proyecto = ruta_norm
+        self._cargar_datos_proyecto()
+        if not self.carga_exitosa:
+            self._timer_autoguardado.start()
+            return False
+        self._configurar_titulo()
+        self._registrar_en_historial()
+        self._actualizar_recientes_menu()
+        self.barra_estado.actualizar_estado_guardado(True)
+        self._timer_autoguardado.start()
+        return True
+
+    def _abrir_manuscrito(self, ruta: str | None = None) -> bool:
+        if not self._confirmar_cambios_antes_de_cambiar():
+            return False
+        if not ruta:
+            ruta, _ = QFileDialog.getOpenFileName(
+                self,
+                "Abrir manuscrito",
+                "",
+                "Manuscritos Tinta (*.tinta)",
+            )
+        if not ruta:
+            return False
+        try:
+            validar_archivo_tinta(ruta)
+        except Exception as exc:
+            QMessageBox.critical(self, "Error al abrir proyecto", f"El archivo no es un proyecto válido:\n{exc}")
+            return False
+        return self._cargar_otro_proyecto(ruta)
+
+    def _nuevo_manuscrito(self) -> bool:
+        if not self._confirmar_cambios_antes_de_cambiar():
+            return False
+        dlg = ProjectPropertiesDialog(
+            datos={
+                "titulo": "",
+                "autor": self.autor_proyecto,
+                "genero": "Novela",
+                "meta": 60000,
+                "fuente": self._fuente_defecto,
+                "tamano": self._tamano_defecto,
+                "interlineado": self._interlineado_defecto,
+            },
+            parent=self,
+        )
+        dlg.setWindowTitle("Nuevo manuscrito")
+        if dlg.exec() != dlg.DialogCode.Accepted:
+            return False
+        datos = dlg.obtener_datos()
+        titulo = (datos.get("titulo") or "").strip() or "Nuevo manuscrito"
+        ruta, _ = QFileDialog.getSaveFileName(
+            self,
+            "Guardar nuevo manuscrito",
+            f"{titulo}.tinta",
+            "Manuscritos Tinta (*.tinta)",
+        )
+        if not ruta:
+            return False
+        if not ruta.lower().endswith(".tinta"):
+            ruta += ".tinta"
+        crear_nuevo_proyecto(
+            ruta,
+            titulo,
+            autor=datos.get("autor", ""),
+            genero=datos.get("genero", "Novela"),
+            meta=int(datos.get("meta", 60000)),
+        )
+        registrar_proyecto(
+            titulo,
+            ruta,
+            genero=datos.get("genero", "Novela"),
+            palabras=0,
+            meta=int(datos.get("meta", 60000)),
+        )
+        return self._cargar_otro_proyecto(ruta)
+
+    def _cerrar_manuscrito(self) -> None:
+        if not self._confirmar_cambios_antes_de_cambiar():
+            return
+        from src.ui.launcher_dialog import LauncherDialog
+        lanzador = LauncherDialog()
+        self._cambios_pendientes = False
+        self.close()
+        if lanzador.exec() == lanzador.DialogCode.Accepted and lanzador.proyecto_seleccionado:
+            win = MainWindow(ruta_proyecto=lanzador.proyecto_seleccionado)
+            win.show()
 
     def _actualizar_estadisticas(self):
         cap = self.sidebar_izq.obtener_capitulo_actual()

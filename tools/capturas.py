@@ -70,6 +70,25 @@ def capturar_todo(salida_base: Path | None = None) -> list[Path]:
             win.top_bar._cambiar_modo("manuscrito")
             app.processEvents()
 
+            menus = [
+                ("menu_01_archivo.png", win.top_bar.menu_archivo),
+                ("menu_02_editar.png", win.top_bar.menu_editar),
+                ("menu_03_ver.png", win.top_bar.menu_ver),
+                ("menu_04_insertar.png", win.top_bar.menu_insertar),
+                ("menu_05_formato.png", win.top_bar.menu_formato),
+                ("menu_06_herramientas.png", win.top_bar.menu_herramientas),
+                ("menu_07_ayuda.png", win.top_bar.menu_ayuda),
+            ]
+            for nombre_menu, m in menus:
+                m.ensurePolished()
+                m.adjustSize()
+                m.popup(win.mapToGlobal(win.top_bar.pos()))
+                app.processEvents()
+                p_menu = carpeta / nombre_menu
+                m.grab().save(str(p_menu))
+                generadas.append(p_menu)
+                m.close()
+
             dialogos = [
                 ("03_ocr.png", OCRDialog(parent=win)),
                 ("04_exportar.png", ExportDialog("Las Sombras de Neil", win.sidebar_izq.obtener_todos_los_capitulos(), tema=tema, parent=win)),

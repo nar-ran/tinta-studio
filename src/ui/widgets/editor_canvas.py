@@ -205,7 +205,15 @@ class PaginatedTextEdit(QTextEdit):
         fmt.setBottomMargin(inf)
         fmt.setLeftMargin(izq)
         fmt.setRightMargin(der)
-        root.setFrameFormat(fmt)
+        tenia_undo = doc.isUndoAvailable()
+        estaba_habilitado = doc.isUndoRedoEnabled()
+        if not tenia_undo and estaba_habilitado:
+            doc.setUndoRedoEnabled(False)
+        try:
+            root.setFrameFormat(fmt)
+        finally:
+            if not tenia_undo and estaba_habilitado:
+                doc.setUndoRedoEnabled(True)
 
     def setDocument(self, doc: QTextDocument):
         doc_anterior = self.document()
@@ -1322,13 +1330,18 @@ class EditorCanvas(QFrame):
     def _aplicar_contenido_a_doc(self, doc: QTextDocument, contenido: str):
         for rec_id, (_nombre, _mime, datos) in self._recursos_cache.items():
             self._registrar_recurso_en_doc(doc, rec_id, datos)
-        doc.setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
-        if contenido and Qt.mightBeRichText(contenido):
-            doc.setHtml(contenido)
-        else:
-            doc.setPlainText(contenido or "")
-        self._aplicar_interlineado_a_doc(doc, self.interlineado_defecto, solo_sin_propio=True)
-        self._aplicar_estilo_libro_a_doc(doc)
+        doc.setUndoRedoEnabled(False)
+        try:
+            doc.setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
+            if contenido and Qt.mightBeRichText(contenido):
+                doc.setHtml(contenido)
+            else:
+                doc.setPlainText(contenido or "")
+            self._aplicar_interlineado_a_doc(doc, self.interlineado_defecto, solo_sin_propio=True)
+            self._aplicar_estilo_libro_a_doc(doc)
+        finally:
+            doc.setUndoRedoEnabled(True)
+        doc.clearUndoRedoStacks()
 
     def limpiar_cache_documentos(self):
         self._documentos_cache.clear()
@@ -1351,9 +1364,11 @@ class EditorCanvas(QFrame):
         self._capitulo_actual_id = cap_id
 
         bloqueo = QSignalBlocker(self.editor_texto)
+        es_doc_nuevo = False
         try:
             doc = self._documentos_cache.get(cap_id)
             if doc is None:
+                es_doc_nuevo = True
                 doc = QTextDocument(self.editor_texto)
                 self._aplicar_contenido_a_doc(doc, contenido)
                 self._documentos_cache[cap_id] = doc
@@ -1362,6 +1377,8 @@ class EditorCanvas(QFrame):
                     self._registrar_recurso_en_doc(doc, rec_id, datos)
             self.editor_texto.setDocument(doc)
             self._highlighter.setDocument(doc)
+            if es_doc_nuevo:
+                doc.clearUndoRedoStacks()
         finally:
             del bloqueo
 
