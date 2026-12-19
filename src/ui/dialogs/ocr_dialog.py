@@ -503,6 +503,10 @@ class OCRDialog(QDialog):
 
         self._inicializar_ui()
         self.setStyleSheet(obtener_estilo_dialogos(ThemeManager.instancia().tema_actual()))
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def _al_cambiar_tema(self, paleta: dict):
+        self.setStyleSheet(obtener_estilo_dialogos(paleta.get("id", ThemeManager.instancia().tema_actual())))
 
     def _crear_segmentado(self, opciones: list[tuple[str, str]]) -> tuple[QFrame, QButtonGroup, dict[str, QPushButton]]:
         frame = QFrame()

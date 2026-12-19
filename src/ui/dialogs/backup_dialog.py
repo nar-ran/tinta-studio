@@ -44,6 +44,13 @@ class BackupDialog(QDialog):
         self._inicializar_ui()
         self._aplicar_estilo()
         self._actualizar_estado_respaldo()
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def _al_cambiar_tema(self, paleta: dict):
+        self.tema = paleta.get("id", ThemeManager.instancia().tema_actual())
+        self.paleta = dict(paleta)
+        if hasattr(self, "_aplicar_estilo"):
+            self._aplicar_estilo()
 
     def _inicializar_ui(self):
         layout = QVBoxLayout(self)

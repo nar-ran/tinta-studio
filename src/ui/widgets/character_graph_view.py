@@ -59,14 +59,18 @@ class _PersonajeDialog(QDialog):
         self,
         personaje: Optional[dict] = None,
         max_cap: int = 8,
-        tema: str = "pergamino",
+        tema: str | None = None,
         parent=None,
         capitulos_info: Optional[List[dict]] = None,
     ):
         super().__init__(parent)
+        self.tema = tema or ThemeManager.instancia().tema_actual()
         self.personaje = personaje
-        self.paleta = obtener_paleta(tema)
+        self.paleta = obtener_paleta(self.tema)
         self.eliminar_solicitado = False
+        ThemeManager.instancia().tema_cambiado.connect(
+            lambda pal: self.setStyleSheet(obtener_estilo_dialogos(pal.get("id", ThemeManager.instancia().tema_actual())))
+        )
 
         self.setWindowTitle("Editar personaje" if personaje else "Nuevo personaje")
         self.setFixedWidth(480)
@@ -263,7 +267,7 @@ class _PersonajeDialog(QDialog):
 
         layout.addLayout(fila_btns)
 
-        self.setStyleSheet(obtener_estilo_dialogos(tema))
+        self.setStyleSheet(obtener_estilo_dialogos(self.tema))
 
     def _actualizar_categoria_ui(self, categoria: str):
         mapa_idx = {"Personaje": 0, "Lugar": 1, "Facción": 2, "Objeto": 3, "Hito": 4}
@@ -375,14 +379,18 @@ class _RelacionDialog(QDialog):
         capitulo_actual: int = 1,
         max_cap: int = 8,
         relacion: Optional[dict] = None,
-        tema: str = "pergamino",
+        tema: str | None = None,
         parent=None,
         capitulos_info: Optional[List[dict]] = None,
     ):
         super().__init__(parent)
-        self.paleta = obtener_paleta(tema)
+        self.tema = tema or ThemeManager.instancia().tema_actual()
+        self.paleta = obtener_paleta(self.tema)
         self.relacion = relacion
         self.eliminar_solicitado = False
+        ThemeManager.instancia().tema_cambiado.connect(
+            lambda pal: self.setStyleSheet(obtener_estilo_dialogos(pal.get("id", ThemeManager.instancia().tema_actual())))
+        )
         self.setWindowTitle("Editar relación" if relacion else "Nueva relación")
         self.setFixedWidth(360)
         self.setModal(True)
@@ -456,7 +464,7 @@ class _RelacionDialog(QDialog):
         fila_btns.addWidget(btn_ok)
         layout.addLayout(fila_btns)
 
-        self.setStyleSheet(obtener_estilo_dialogos(tema))
+        self.setStyleSheet(obtener_estilo_dialogos(self.tema))
 
     def _actualizar_tipos_relacion(self):
         cat_o = self._cat_por_id.get(self.combo_origen.currentData(), "Personaje")
@@ -837,10 +845,10 @@ class CharacterGraphView(QFrame):
     cronologia_cambiada = Signal(dict)
     ir_a_capitulo = Signal(str)
 
-    def __init__(self, tema: str = "pergamino", parent=None):
+    def __init__(self, tema: str | None = None, parent=None):
         super().__init__(parent)
-        self.tema = tema
-        self.paleta = obtener_paleta(tema)
+        self.tema = tema or ThemeManager.instancia().tema_actual()
+        self.paleta = obtener_paleta(self.tema)
         self.grafo = NarrativeGraph()
 
         self.capitulo_activo = 1

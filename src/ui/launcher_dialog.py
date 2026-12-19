@@ -14,7 +14,7 @@ from src.database.repository import validar_archivo_tinta
 from src.core.modelo import CursorManoFilter
 from src.core.texto import nombre_archivo_seguro
 from src.core.theme_manager import (
-    obtener_estilo_lanzador, obtener_estilo_tarjeta, obtener_paleta, TEMAS
+    obtener_estilo_lanzador, obtener_estilo_tarjeta, obtener_paleta, TEMAS, ThemeManager
 )
 from src.core.history_manager import (
     cargar_historial, registrar_proyecto, quitar_de_historial,
@@ -159,9 +159,9 @@ class TarjetaProyectoReciente(QFrame):
 class LauncherDialog(QDialog):
     proyecto_seleccionado = Signal(str)
 
-    def __init__(self, tema: str = "pergamino", parent=None):
+    def __init__(self, tema: str | None = None, parent=None):
         super().__init__(parent)
-        self.tema = tema
+        self.tema = tema or ThemeManager.instancia().tema_actual()
         self.ultimo_quitado = None
         self.ruta_proyecto = None
 
@@ -214,6 +214,10 @@ class LauncherDialog(QDialog):
         self.ui.btn_examinar.clicked.connect(self.on_abrir_otro_proyecto)
 
         self.cargar_proyectos_recientes()
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def _al_cambiar_tema(self, paleta: dict):
+        self.aplicar_tema(paleta.get("id", ThemeManager.instancia().tema_actual()))
 
     def crear_banner_aviso(self):
         self.frame_aviso_quitado = QFrame(self.ui.frame_recientes)

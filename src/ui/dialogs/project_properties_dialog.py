@@ -122,6 +122,10 @@ class ProjectPropertiesDialog(QDialog):
         self._actualizar_hint_rango(gen_actual)
         self._actualizar_hint_estructura()
         self.setStyleSheet(obtener_estilo_dialogos(ThemeManager.instancia().tema_actual()))
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def _al_cambiar_tema(self, paleta: dict):
+        self.setStyleSheet(obtener_estilo_dialogos(paleta.get("id", ThemeManager.instancia().tema_actual())))
 
     def _on_genero_cambiado(self, genero: str):
         rango = RANGOS_GENERO.get(genero)

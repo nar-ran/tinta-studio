@@ -13,7 +13,7 @@ from src.core.export_docx import exportar_a_docx, html_a_parrafos
 from src.core.export_epub import exportar_a_epub
 from src.core.icon_manager import obtener_icono
 from src.core.tareas_async import TareaRunnable
-from src.core.theme_manager import PAPELES_COLORES, PAPELES_TINTAS, obtener_paleta, obtener_estilo_dialogos
+from src.core.theme_manager import PAPELES_COLORES, PAPELES_TINTAS, ThemeManager, obtener_paleta, obtener_estilo_dialogos
 
 
 class ExportDialog(QDialog):
@@ -26,7 +26,7 @@ class ExportDialog(QDialog):
         idioma: str = "es",
         recursos: list | None = None,
         config_pagina: dict | None = None,
-        tema: str = "pergamino",
+        tema: str | None = None,
         parent=None
     ):
         super().__init__(parent)
@@ -39,14 +39,20 @@ class ExportDialog(QDialog):
         self.recursos = list(recursos or [])
         self.config_pagina = dict(config_pagina or {})
         self.ruta_portada_img: str | None = None
-        self.tema = tema
-        self.paleta = obtener_paleta(tema)
+        self.tema = tema or ThemeManager.instancia().tema_actual()
+        self.paleta = obtener_paleta(self.tema)
 
         self.setWindowTitle("Exportar manuscrito")
         self.setFixedWidth(920)
         self.setModal(True)
 
         self._inicializar_ui()
+        self._aplicar_estilo()
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+
+    def _al_cambiar_tema(self, paleta: dict):
+        self.tema = paleta.get("id", ThemeManager.instancia().tema_actual())
+        self.paleta = dict(paleta)
         self._aplicar_estilo()
         self._aplicar_preset_exportacion("editorial")
         self._cargar_capitulos()

@@ -224,6 +224,10 @@ class PreferencesDialog(QDialog):
         if 0 <= tab_inicial < self.stack.count():
             self._seleccionar_seccion(tab_inicial)
         self.setStyleSheet(obtener_estilo_dialogos(self._tm.tema_actual()))
+        self._tm.tema_cambiado.connect(self._al_cambiar_tema)
+
+    def _al_cambiar_tema(self, paleta: dict):
+        self.setStyleSheet(obtener_estilo_dialogos(paleta.get("id", self._tm.tema_actual())))
 
     def _inicializar_ui(self):
         t = self._tm.paleta_actual()
