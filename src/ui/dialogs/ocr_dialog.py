@@ -784,6 +784,13 @@ class OCRDialog(QDialog):
         self._palabras_dudosas = list(bajas_detalle or [])
         doc = self.txt_resultado.document()
         selecciones = []
+        pal = ThemeManager.instancia().paleta_actual()
+        c_red = QColor(pal.get("red", "#E06C75"))
+        c_red_bg = QColor(c_red)
+        c_red_bg.setAlpha(int(255 * 0.22))
+        c_gold = QColor(pal.get("gold", "#C9A04F"))
+        c_gold_bg = QColor(c_gold)
+        c_gold_bg.setAlpha(int(255 * 0.35))
         for item in self._palabras_dudosas:
             palabra = str(item.get("palabra", "")).strip()
             conf = float(item.get("conf", 70))
@@ -795,13 +802,13 @@ class OCRDialog(QDialog):
                 extra.cursor = cur
                 fmt = QTextCharFormat()
                 if conf < 60:
-                    fmt.setBackground(QColor(224, 108, 117, int(255 * 0.22)))
+                    fmt.setBackground(c_red_bg)
                     fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SingleUnderline)
-                    fmt.setUnderlineColor(QColor("#E06C75"))
+                    fmt.setUnderlineColor(c_red)
                 else:
-                    fmt.setBackground(QColor(229, 192, 123, int(255 * 0.35)))
+                    fmt.setBackground(c_gold_bg)
                     fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SingleUnderline)
-                    fmt.setUnderlineColor(QColor("#C9A04F"))
+                    fmt.setUnderlineColor(c_gold)
                 extra.format = fmt
                 selecciones.append(extra)
                 cur = doc.find(palabra, cur, QTextDocument.FindFlag.FindWholeWords)

@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, ruta_proyecto: str = None, tema: str = "pergamino", parent=None):
+    def __init__(self, ruta_proyecto: str = None, tema: str | None = None, parent=None):
         super().__init__(parent)
         self.ruta_proyecto = ruta_proyecto
         self.tema = tema or ThemeManager.instancia().tema_actual()

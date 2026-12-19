@@ -24,7 +24,7 @@ from src.core.narrative_graph import (
     tipos_relacion_para,
 )
 from src.core.texto import a_romano, etiqueta_capitulo_en_lista, _normalizar_comparacion
-from src.core.theme_manager import ThemeManager, obtener_paleta, obtener_estilo_dialogos
+from src.core.theme_manager import ThemeManager, _rgba, obtener_paleta, obtener_estilo_dialogos
 
 
 def _poblar_combo_capitulos(
@@ -2109,19 +2109,19 @@ class CharacterGraphView(QFrame):
                 color: {t['muted']};
             }}
             #graph_btn_vital_vivo:checked {{
-                background-color: {"#D7E0C1" if t.get("id") == "pergamino" else t["hover"]};
+                background-color: {_rgba(t['green'], 0.20)};
                 border-color: {t['green']};
                 color: {t['green']};
                 font-weight: 600;
             }}
             #graph_btn_vital_fallecido:checked {{
-                background-color: {"#EED2D4" if t.get("id") == "pergamino" else t["hover"]};
+                background-color: {_rgba(t['red'], 0.20)};
                 border-color: {t['red']};
                 color: {t['red']};
                 font-weight: 600;
             }}
             #graph_btn_vital_desaparecido:checked {{
-                background-color: {"#EFE2CC" if t.get("id") == "pergamino" else t["hover"]};
+                background-color: {_rgba(t['gold'], 0.20)};
                 border-color: {t['gold']};
                 color: {t['gold']};
                 font-weight: 600;

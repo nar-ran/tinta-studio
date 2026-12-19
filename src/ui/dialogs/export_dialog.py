@@ -13,7 +13,7 @@ from src.core.export_docx import exportar_a_docx, html_a_parrafos
 from src.core.export_epub import exportar_a_epub
 from src.core.icon_manager import obtener_icono
 from src.core.tareas_async import TareaRunnable
-from src.core.theme_manager import obtener_paleta, obtener_estilo_dialogos
+from src.core.theme_manager import PAPELES_COLORES, PAPELES_TINTAS, obtener_paleta, obtener_estilo_dialogos
 
 
 class ExportDialog(QDialog):
@@ -470,16 +470,19 @@ class ExportDialog(QDialog):
             encabezado = "SIN CAPÍTULOS SELECCIONADOS"
             bloques_html = "<p>Marca al menos un capítulo para previsualizar el formato editorial.</p>"
 
+        tinta_imp = PAPELES_TINTAS["blanco"]
         self.lbl_prev_cap.setStyleSheet(
-            f"font-family: '{fuente}'; font-size: 10px; font-weight: bold; color: #222222; letter-spacing: 1px;"
+            f"font-family: '{fuente}'; font-size: 10px; font-weight: bold; color: {tinta_imp}; letter-spacing: 1px;"
         )
         self.lbl_prev_cap.setText(encabezado)
 
-        self.lbl_prev_cuerpo.setStyleSheet(f"font-family: '{fuente}'; font-size: 9px; color: #222222;")
+        self.lbl_prev_cuerpo.setStyleSheet(f"font-family: '{fuente}'; font-size: 9px; color: {tinta_imp};")
         self.lbl_prev_cuerpo.setText(bloques_html)
 
         if self.chk_numeracion.isChecked() and self.combo_formato.currentData() == "docx":
-            self.lbl_prev_pie.setStyleSheet(f"font-family: '{fuente}'; font-size: 8px; color: #666666;")
+            self.lbl_prev_pie.setStyleSheet(
+                f"font-family: '{fuente}'; font-size: 8px; color: {self.paleta['muted']};"
+            )
             self.lbl_prev_pie.setText(f"{self.titulo_obra} · 1")
         else:
             self.lbl_prev_pie.setText("")
@@ -635,7 +638,7 @@ class ExportDialog(QDialog):
                 background-color: {t['hover']};
             }}
             #export_preview_hoja {{
-                background-color: #FFFFFF;
+                background-color: {PAPELES_COLORES['blanco']};
                 border-radius: 2px;
             }}
             #btn_dialog_cancelar {{

@@ -5,7 +5,7 @@ from PySide6.QtCore import QRectF, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton, QButtonGroup, QComboBox, QDialog, QFileDialog,
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
     QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -18,8 +18,12 @@ from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import (
     PAPELES_COLORES,
     TEMAS,
+    TEMAS_USUARIO,
     ThemeManager,
+    eliminar_tema_usuario,
+    exportar_tema_json,
     fuente_interfaz,
+    instalar_tema_archivo,
     obtener_color_papel,
     obtener_estilo_dialogos,
     obtener_tinta_papel,
@@ -30,14 +34,46 @@ from src.ui.widgets.interruptor import Interruptor
 class _TarjetaTemaWidget(QAbstractButton):
     """Miniatura pintada con QPainter (110 px) + nombre completo del tema debajo."""
 
-    def __init__(self, clave_tema: str, datos_tema: dict, parent=None):
+    exportar_solicitado = Signal(str)
+    eliminar_solicitado = Signal(str)
+
+    def __init__(self, clave_tema: str, datos_tema: dict, es_usuario: bool = False, parent=None):
         super().__init__(parent)
         self.clave_tema = clave_tema
         self.datos_tema = dict(datos_tema)
+        self.es_usuario = es_usuario
         self.setCheckable(True)
         self.setFixedHeight(138)
         self.setMinimumWidth(145)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self._btn_menu: Optional[QPushButton] = None
+        if es_usuario:
+            self._btn_menu = QPushButton("⋯", self)
+            self._btn_menu.setObjectName("pref_tarjeta_menu_btn")
+            self._btn_menu.setFixedSize(22, 18)
+            self._btn_menu.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            self._btn_menu.setToolTip("Opciones del tema")
+            self._btn_menu.clicked.connect(self._mostrar_menu_tarjeta)
+            self._btn_menu.move(6, 6)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self._btn_menu is not None:
+            self._btn_menu.move(6, 6)
+
+    def _mostrar_menu_tarjeta(self) -> None:
+        menu = QMenu(self)
+        act_exp = menu.addAction("Exportar…")
+        act_elim = menu.addAction("Eliminar")
+        if self._btn_menu is not None:
+            pos = self._btn_menu.mapToGlobal(self._btn_menu.rect().bottomLeft())
+        else:
+            pos = self.mapToGlobal(self.rect().topLeft())
+        elegida = menu.exec(pos)
+        if elegida == act_exp:
+            self.exportar_solicitado.emit(self.clave_tema)
+        elif elegida == act_elim:
+            self.eliminar_solicitado.emit(self.clave_tema)
 
     def sizeHint(self) -> QSize:
         return QSize(170, 138)
@@ -139,13 +175,14 @@ class _TarjetaTemaWidget(QAbstractButton):
         )
 
 
-def _icono_cuadro_color(hex_color: str, borde_hex: str = "#CFC7B8") -> QIcon:
+def _icono_cuadro_color(hex_color: str, borde_hex: str = "") -> QIcon:
+    borde = borde_hex or ThemeManager.instancia().paleta_actual()["line"]
     pix = QPixmap(14, 14)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     p.setBrush(QColor(hex_color))
-    p.setPen(QPen(QColor(borde_hex), 1.0))
+    p.setPen(QPen(QColor(borde), 1.0))
     p.drawRoundedRect(QRectF(0.5, 0.5, 13, 13), 3, 3)
     p.end()
     return QIcon(pix)
@@ -322,42 +359,75 @@ class PreferencesDialog(QDialog):
         hdr_tema.addWidget(lbl_tema)
         hdr_tema.addStretch(1)
 
-        btn_qss = QPushButton("Importar tema (.qss)")
-        btn_qss.setObjectName("pref_btn_importar")
-        btn_qss.setFixedHeight(28)
-        btn_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        btn_qss.setIcon(obtener_icono("ph.upload-simple", color=t["blue"], tamano=14))
-        btn_qss.setIconSize(QSize(14, 14))
-        btn_qss.clicked.connect(self._importar_qss)
-        hdr_tema.addWidget(btn_qss)
+        self.btn_exportar_tema = QPushButton("Exportar tema actual…")
+        self.btn_exportar_tema.setFixedHeight(28)
+        self.btn_exportar_tema.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_exportar_tema.setIcon(obtener_icono("ph.download-simple", color=t["muted"], tamano=14))
+        self.btn_exportar_tema.setIconSize(QSize(14, 14))
+        self.btn_exportar_tema.clicked.connect(self._exportar_tema_actual)
+        hdr_tema.addWidget(self.btn_exportar_tema)
 
-        btn_limpiar_qss = QPushButton("Quitar")
-        btn_limpiar_qss.setFixedHeight(28)
-        btn_limpiar_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        btn_limpiar_qss.clicked.connect(self._limpiar_qss)
-        hdr_tema.addWidget(btn_limpiar_qss)
+        self.btn_importar_tema = QPushButton("Importar tema…")
+        self.btn_importar_tema.setObjectName("pref_btn_importar")
+        self.btn_importar_tema.setFixedHeight(28)
+        self.btn_importar_tema.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_importar_tema.setIcon(obtener_icono("ph.upload-simple", color=t["blue"], tamano=14))
+        self.btn_importar_tema.setIconSize(QSize(14, 14))
+        self.btn_importar_tema.clicked.connect(self._importar_tema_json)
+        hdr_tema.addWidget(self.btn_importar_tema)
         sec_tema.addLayout(hdr_tema)
 
-        self.lbl_qss = QLabel("QSS adicional: Ninguno")
-        self.lbl_qss.setObjectName("pref_subtitulo")
-        sec_tema.addWidget(self.lbl_qss)
-
         self.combo_tema = QComboBox()
-        for clave, datos in TEMAS.items():
-            self.combo_tema.addItem(datos["nombre"], clave)
         self.combo_tema.hide()
 
-        grid_temas = QGridLayout()
-        grid_temas.setHorizontalSpacing(12)
-        grid_temas.setVerticalSpacing(8)
+        self.grid_temas = QGridLayout()
+        self.grid_temas.setHorizontalSpacing(12)
+        self.grid_temas.setVerticalSpacing(10)
         self._tarjetas_tema: dict[str, _TarjetaTemaWidget] = {}
-        for col, (clave, datos) in enumerate(TEMAS.items()):
-            card = _TarjetaTemaWidget(clave, datos)
-            card.clicked.connect(lambda _=False, k=clave: self._seleccionar_tema_tarjeta(k))
-            self._tarjetas_tema[clave] = card
-            grid_temas.addWidget(card, 0, col)
         self.combo_tema.currentIndexChanged.connect(self._sincronizar_tarjetas_tema)
-        sec_tema.addLayout(grid_temas)
+        self._reconstruir_tarjetas_tema()
+        sec_tema.addLayout(self.grid_temas)
+
+        # Sección plegada Avanzado · QSS adicional
+        self.btn_toggle_qss = QPushButton("▸ Avanzado · QSS adicional")
+        self.btn_toggle_qss.setObjectName("pref_btn_plegable")
+        self.btn_toggle_qss.setCheckable(True)
+        self.btn_toggle_qss.setChecked(False)
+        self.btn_toggle_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_toggle_qss.setFlat(True)
+        self.btn_toggle_qss.setStyleSheet("text-align: left; padding: 4px 0;")
+        self.btn_toggle_qss.toggled.connect(self._toggle_avanzado_qss)
+        sec_tema.addWidget(self.btn_toggle_qss)
+
+        self.panel_avanzado_qss = QFrame()
+        self.panel_avanzado_qss.setVisible(False)
+        av_lay = QVBoxLayout(self.panel_avanzado_qss)
+        av_lay.setContentsMargins(12, 6, 0, 4)
+        av_lay.setSpacing(6)
+
+        lbl_qss_exp = QLabel("Se aplica encima de cualquier tema.")
+        lbl_qss_exp.setObjectName("pref_subtitulo")
+        av_lay.addWidget(lbl_qss_exp)
+
+        fila_qss = QHBoxLayout()
+        self.lbl_qss = QLabel("QSS adicional: Ninguno")
+        self.lbl_qss.setObjectName("pref_subtitulo")
+        fila_qss.addWidget(self.lbl_qss, 1)
+
+        btn_qss = QPushButton("Elegir .qss…")
+        btn_qss.setFixedHeight(26)
+        btn_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_qss.clicked.connect(self._importar_qss)
+        fila_qss.addWidget(btn_qss)
+
+        btn_limpiar_qss = QPushButton("Quitar")
+        btn_limpiar_qss.setFixedHeight(26)
+        btn_limpiar_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_limpiar_qss.clicked.connect(self._limpiar_qss)
+        fila_qss.addWidget(btn_limpiar_qss)
+        av_lay.addLayout(fila_qss)
+        sec_tema.addWidget(self.panel_avanzado_qss)
+
         layout.addLayout(sec_tema)
 
         # Sección Color del papel
@@ -392,7 +462,7 @@ class PreferencesDialog(QDialog):
             if k == "auto":
                 btn_p.setIcon(obtener_icono("ph.circle-half", color=t["gold"], tamano=14))
             else:
-                btn_p.setIcon(_icono_cuadro_color(color_hex))
+                btn_p.setIcon(_icono_cuadro_color(color_hex, t["line"]))
             btn_p.setIconSize(QSize(14, 14))
             btn_p.clicked.connect(lambda _=False, key=k: self._seleccionar_papel_muestra(key))
             self._botones_papel[k] = btn_p
@@ -412,10 +482,48 @@ class PreferencesDialog(QDialog):
         layout.addStretch(1)
         return w
 
+    def _reconstruir_tarjetas_tema(self):
+        actual = self.combo_tema.currentData() or self._tm.tema_actual()
+        self.combo_tema.blockSignals(True)
+        self.combo_tema.clear()
+        while self.grid_temas.count():
+            it = self.grid_temas.takeAt(0)
+            if it.widget():
+                w = it.widget()
+                w.setParent(None)
+                w.deleteLater()
+        self._tarjetas_tema.clear()
+        for idx, (clave, datos) in enumerate(TEMAS.items()):
+            self.combo_tema.addItem(datos["nombre"], clave)
+            es_usr = clave in TEMAS_USUARIO
+            card = _TarjetaTemaWidget(clave, datos, es_usuario=es_usr)
+            card.clicked.connect(lambda _=False, k=clave: self._seleccionar_tema_tarjeta(k))
+            if es_usr:
+                card.exportar_solicitado.connect(self._exportar_tema_por_id)
+                card.eliminar_solicitado.connect(self._eliminar_tema_por_id)
+            self._tarjetas_tema[clave] = card
+            self.grid_temas.addWidget(card, idx // 4, idx % 4)
+        idx_sel = self.combo_tema.findData(actual)
+        if idx_sel >= 0:
+            self.combo_tema.setCurrentIndex(idx_sel)
+        self.combo_tema.blockSignals(False)
+        self._sincronizar_tarjetas_tema()
+
+    def _toggle_avanzado_qss(self, abierto: bool):
+        self.panel_avanzado_qss.setVisible(abierto)
+        self.btn_toggle_qss.setText(
+            "▾ Avanzado · QSS adicional" if abierto else "▸ Avanzado · QSS adicional"
+        )
+
     def _seleccionar_tema_tarjeta(self, clave: str):
         idx = self.combo_tema.findData(clave)
         if idx >= 0:
             self.combo_tema.setCurrentIndex(idx)
+            papel_def = TEMAS.get(clave, {}).get("papel")
+            if papel_def and hasattr(self, "combo_papel"):
+                idx_p = self.combo_papel.findData(papel_def)
+                if idx_p >= 0:
+                    self.combo_papel.setCurrentIndex(idx_p)
 
     def _sincronizar_tarjetas_tema(self):
         clave = self.combo_tema.currentData()
@@ -720,6 +828,50 @@ class PreferencesDialog(QDialog):
         idx_c = self.combo_copias.findData(copias)
         if idx_c >= 0:
             self.combo_copias.setCurrentIndex(idx_c)
+
+    def _importar_tema_json(self):
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Importar tema (.json)", "", "Temas de Tinta Studio (*.json)"
+        )
+        if not ruta:
+            return
+        norm, errores, advertencias = instalar_tema_archivo(ruta)
+        if errores or not norm:
+            QMessageBox.warning(
+                self,
+                "Tema no válido",
+                "No se pudo importar el tema:\n\n• " + "\n• ".join(errores),
+            )
+            return
+        if advertencias:
+            QMessageBox.information(
+                self,
+                "Contraste bajo",
+                "El tema se importó, pero tiene avisos de contraste:\n\n• " + "\n• ".join(advertencias),
+            )
+        self._reconstruir_tarjetas_tema()
+        self._seleccionar_tema_tarjeta(norm["id"])
+
+    def _exportar_tema_actual(self):
+        clave = self.combo_tema.currentData() or self._tm.tema_actual()
+        self._exportar_tema_por_id(clave)
+
+    def _exportar_tema_por_id(self, clave: str):
+        sugerido = f"Tinta {TEMAS.get(clave, {}).get('nombre', clave)}.json"
+        ruta, _ = QFileDialog.getSaveFileName(
+            self, "Exportar tema (.json)", sugerido, "Temas de Tinta Studio (*.json)"
+        )
+        if not ruta:
+            return
+        exportar_tema_json(clave, ruta)
+        QMessageBox.information(self, "Exportar tema", f"Tema exportado a:\n{ruta}")
+
+    def _eliminar_tema_por_id(self, clave: str):
+        era_activo = (self._tm.tema_actual() == clave) or (self.combo_tema.currentData() == clave)
+        if eliminar_tema_usuario(clave):
+            self._reconstruir_tarjetas_tema()
+            if era_activo:
+                self._seleccionar_tema_tarjeta("pergamino")
 
     def _importar_qss(self):
         ruta, _ = QFileDialog.getOpenFileName(self, "Importar tema QSS", "", "Hojas de estilo (*.qss)")

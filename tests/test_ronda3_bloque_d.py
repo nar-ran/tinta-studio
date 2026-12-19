@@ -57,8 +57,10 @@ def test_r3_15_ocr_pantalla_03_segmentados_papel_y_resaltado_dudosas(qtbot):
     ])
     extras = ocr.txt_resultado.extraSelections()
     assert len(extras) == 2
-    assert extras[0].format.underlineColor().name().upper() == "#E06C75"
-    assert extras[1].format.underlineColor().name().upper() == "#C9A04F"
+    from src.core.theme_manager import ThemeManager
+    pal = ThemeManager.instancia().paleta_actual()
+    assert extras[0].format.underlineColor().name().upper() == pal["red"].upper()
+    assert extras[1].format.underlineColor().name().upper() == pal["gold"].upper()
     ocr.close()
 
 

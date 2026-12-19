@@ -3,6 +3,9 @@ Tinta Studio — Sistema de Temas y Estilos QSS (ThemeManager)
 Centraliza las paletas de color y estilos de la aplicación
 """
 
+import json
+import re
+import unicodedata
 from pathlib import Path
 from typing import Dict, Any, Optional
 from PySide6.QtCore import QObject, QSettings, Signal
@@ -11,6 +14,15 @@ from PySide6.QtWidgets import QApplication
 
 RUTA_CHEVRON = (Path(__file__).resolve().parent.parent.parent / "assets" / "icons" / "chevron-down.svg").as_posix()
 _DIR_SVG_CACHE = Path.home() / ".tinta_studio" / "cache_icons"
+DIR_TEMAS_USUARIO = Path.home() / ".tinta_studio" / "temas"
+
+CLAVES_COLOR_TEMA = (
+    "bg", "panel", "line", "hover", "text", "muted", "dim", "head",
+    "gold", "gold_hover", "gold_pressed", "green", "blue", "red", "ink", "on", "canvas",
+)
+TEMAS_INCLUIDOS = ("tinta", "pergamino", "bosque", "contraste")
+TEMAS_USUARIO: set[str] = set()
+_HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 def _rgba(hex_color: str, alpha: float) -> str:
@@ -495,6 +507,145 @@ def obtener_paleta(nombre_tema: str = "pergamino") -> Dict[str, Any]:
     return dict(base)
 
 
+def _slug_id_tema(nombre: str) -> str:
+    txt = unicodedata.normalize("NFKD", nombre or "").encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "-", txt.lower()).strip("-")
+    return slug or "tema"
+
+
+def _luminancia_relativa(hex_color: str) -> float:
+    c = QColor(hex_color)
+    canales = []
+    for v in (c.redF(), c.greenF(), c.blueF()):
+        canales.append(v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * canales[0] + 0.7152 * canales[1] + 0.0722 * canales[2]
+
+
+def contraste_wcag(hex1: str, hex2: str) -> float:
+    l1 = _luminancia_relativa(hex1)
+    l2 = _luminancia_relativa(hex2)
+    mayor, menor = max(l1, l2), min(l1, l2)
+    return (mayor + 0.05) / (menor + 0.05)
+
+
+def validar_tema_dict(datos: Any) -> tuple[Optional[Dict[str, Any]], list[str], list[str]]:
+    """Valida un diccionario de tema JSON y devuelve (tema_normalizado, errores, advertencias)."""
+    if not isinstance(datos, dict):
+        return None, ["El archivo no contiene un objeto JSON válido."], []
+
+    errores: list[str] = []
+    advertencias: list[str] = []
+
+    nombre = str(datos.get("nombre") or "").strip()
+    if not nombre:
+        errores.append("Falta la clave obligatoria «nombre».")
+
+    for clave in CLAVES_COLOR_TEMA:
+        val = datos.get(clave)
+        if val is None or str(val).strip() == "":
+            errores.append(f"Falta la clave de color «{clave}».")
+        elif not _HEX_RE.match(str(val).strip()):
+            errores.append(f"La clave «{clave}» debe tener formato hexadecimal #RRGGBB (recibido: {val!r}).")
+
+    papel_opc = datos.get("papel")
+    if papel_opc is not None and str(papel_opc).strip() != "":
+        p_norm = str(papel_opc).strip()
+        if p_norm not in ("marfil", "blanco", "sepia", "grafito", "noche_calida"):
+            errores.append(f"La clave opcional «papel» tiene un valor no válido: {p_norm!r}.")
+
+    if errores:
+        return None, errores, advertencias
+
+    raw_id = str(datos.get("id") or "").strip()
+    tid = _slug_id_tema(raw_id or nombre)
+    if tid in TEMAS_INCLUIDOS:
+        tid = f"{tid}-2"
+
+    norm: Dict[str, Any] = {"id": tid, "nombre": nombre}
+    for clave in CLAVES_COLOR_TEMA:
+        norm[clave] = str(datos[clave]).strip().upper()
+    if papel_opc is not None and str(papel_opc).strip() != "":
+        norm["papel"] = str(papel_opc).strip()
+
+    ratio_text = contraste_wcag(norm["text"], norm["bg"])
+    if ratio_text < 4.5:
+        advertencias.append(
+            f"Contraste bajo entre «text» y «bg» ({ratio_text:.2f}:1, recomendado ≥ 4.5:1)."
+        )
+    ratio_head = contraste_wcag(norm["head"], norm["panel"])
+    if ratio_head < 4.5:
+        advertencias.append(
+            f"Contraste bajo entre «head» y «panel» ({ratio_head:.2f}:1, recomendado ≥ 4.5:1)."
+        )
+
+    return norm, [], advertencias
+
+
+def cargar_temas_usuario() -> list[str]:
+    """Carga los temas .json desde ~/.tinta_studio/temas/ en TEMAS."""
+    cargados: list[str] = []
+    if not DIR_TEMAS_USUARIO.exists():
+        return cargados
+    for ruta in sorted(DIR_TEMAS_USUARIO.glob("*.json")):
+        try:
+            datos = json.loads(ruta.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        norm, errores, _ = validar_tema_dict(datos)
+        if errores or not norm:
+            continue
+        tid = norm["id"]
+        TEMAS[tid] = norm
+        TEMAS_USUARIO.add(tid)
+        cargados.append(tid)
+    return cargados
+
+
+def instalar_tema_archivo(ruta_json: str | Path) -> tuple[Optional[Dict[str, Any]], list[str], list[str]]:
+    """Valida e instala un tema .json en ~/.tinta_studio/temas/<id>.json."""
+    try:
+        datos = json.loads(Path(ruta_json).read_text(encoding="utf-8"))
+    except Exception as exc:
+        return None, [f"No se pudo leer el archivo JSON: {exc}"], []
+
+    norm, errores, advertencias = validar_tema_dict(datos)
+    if errores or not norm:
+        return None, errores, advertencias
+
+    tid = norm["id"]
+    DIR_TEMAS_USUARIO.mkdir(parents=True, exist_ok=True)
+    destino = DIR_TEMAS_USUARIO / f"{tid}.json"
+    destino.write_text(json.dumps(norm, indent=2, ensure_ascii=False), encoding="utf-8")
+    TEMAS[tid] = norm
+    TEMAS_USUARIO.add(tid)
+    return norm, [], advertencias
+
+
+def eliminar_tema_usuario(tema_id: str) -> bool:
+    """Elimina un tema instalado por el usuario y vuelve a Pergamino si estaba activo."""
+    if tema_id in TEMAS_INCLUIDOS or tema_id not in TEMAS_USUARIO:
+        return False
+    archivo = DIR_TEMAS_USUARIO / f"{tema_id}.json"
+    if archivo.exists():
+        archivo.unlink()
+    TEMAS.pop(tema_id, None)
+    TEMAS_USUARIO.discard(tema_id)
+    if ThemeManager._instancia is not None and ThemeManager._instancia.tema_actual() == tema_id:
+        ThemeManager._instancia.establecer_tema("pergamino")
+    return True
+
+
+def exportar_tema_json(tema_id: str, ruta_destino: str | Path) -> None:
+    """Exporta un tema (incluido o propio) a un archivo .json reutilizable como plantilla."""
+    t = obtener_paleta(tema_id)
+    salida: Dict[str, Any] = {"id": t["id"], "nombre": t["nombre"]}
+    for clave in CLAVES_COLOR_TEMA:
+        salida[clave] = t[clave]
+    if t.get("papel"):
+        salida["papel"] = t["papel"]
+    Path(ruta_destino).write_text(json.dumps(salida, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 class ThemeManager(QObject):
     """Gestor global de temas y papel con persistencia en QSettings y notificación en caliente."""
 
@@ -503,6 +654,7 @@ class ThemeManager(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        cargar_temas_usuario()
         self._settings = QSettings("Tinta Studio", "TintaStudio")
         # DECISIÓN: R2-45 — Se mantiene "pergamino" como tema por defecto al arrancar en lugar de oscuro (#181A1F).
         guardado = str(self._settings.value("tema", "pergamino"))

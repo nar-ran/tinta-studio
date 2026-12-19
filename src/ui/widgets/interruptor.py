@@ -64,5 +64,5 @@ class Interruptor(QAbstractButton):
         painter.drawRoundedRect(QRectF(0, 0, 36, 20), 10, 10)
 
         x_perilla = 2.0 + self._progreso * 16.0
-        painter.setBrush(QColor("#FFFFFF"))
+        painter.setBrush(QColor(t["on"]))
         painter.drawEllipse(QRectF(x_perilla, 2.0, 16.0, 16.0))
