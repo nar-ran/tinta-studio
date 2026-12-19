@@ -6,9 +6,351 @@ Centraliza las paletas de color y estilos de la aplicación
 from pathlib import Path
 from typing import Dict, Any, Optional
 from PySide6.QtCore import QObject, QSettings, Signal
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QColor, QFontDatabase, QPalette
+from PySide6.QtWidgets import QApplication
 
 RUTA_CHEVRON = (Path(__file__).resolve().parent.parent.parent / "assets" / "icons" / "chevron-down.svg").as_posix()
+_DIR_SVG_CACHE = Path.home() / ".tinta_studio" / "cache_icons"
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    c = QColor(hex_color)
+    return f"rgba({c.red()}, {c.green()}, {c.blue()}, {alpha:.2f})"
+
+
+def _rutas_svg_tema(nombre_tema: str) -> Dict[str, str]:
+    """Genera SVGs de check, radio y chevron con los colores del tema en tiempo de ejecución."""
+    t = obtener_paleta(nombre_tema)
+    _DIR_SVG_CACHE.mkdir(parents=True, exist_ok=True)
+
+    check_p = _DIR_SVG_CACHE / f"check_{t['id']}.svg"
+    check_p.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">'
+        f'<path d="M3 7.2 L5.8 10 L11 4" fill="none" stroke="{t["on"]}" '
+        f'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        encoding="utf-8",
+    )
+
+    radio_p = _DIR_SVG_CACHE / f"radio_{t['id']}.svg"
+    radio_p.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">'
+        f'<circle cx="7" cy="7" r="3.2" fill="{t["on"]}"/></svg>',
+        encoding="utf-8",
+    )
+
+    chev_p = _DIR_SVG_CACHE / f"chevron_{t['id']}.svg"
+    chev_p.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12">'
+        f'<path d="M2.5 4.2 L6 7.8 L9.5 4.2" fill="none" stroke="{t["muted"]}" '
+        f'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        encoding="utf-8",
+    )
+    return {
+        "check": check_p.as_posix(),
+        "radio": radio_p.as_posix(),
+        "chevron": chev_p.as_posix(),
+    }
+
+
+def construir_qpalette(nombre_tema: str = "pergamino") -> QPalette:
+    """Construye una QPalette completa desde los tokens del tema."""
+    t = obtener_paleta(nombre_tema)
+    pal = QPalette()
+
+    mapeo = [
+        (QPalette.ColorRole.Window, t["bg"]),
+        (QPalette.ColorRole.WindowText, t["text"]),
+        (QPalette.ColorRole.Base, t["panel"]),
+        (QPalette.ColorRole.AlternateBase, t["hover"]),
+        (QPalette.ColorRole.Text, t["head"]),
+        (QPalette.ColorRole.PlaceholderText, t["dim"]),
+        (QPalette.ColorRole.Button, t["panel"]),
+        (QPalette.ColorRole.ButtonText, t["text"]),
+        (QPalette.ColorRole.BrightText, t["head"]),
+        (QPalette.ColorRole.Highlight, t["gold"]),
+        (QPalette.ColorRole.HighlightedText, t["on"]),
+        (QPalette.ColorRole.Link, t["blue"]),
+        (QPalette.ColorRole.ToolTipBase, t["panel"]),
+        (QPalette.ColorRole.ToolTipText, t["head"]),
+        (QPalette.ColorRole.Light, t["hover"]),
+        (QPalette.ColorRole.Midlight, t["hover"]),
+        (QPalette.ColorRole.Mid, t["line"]),
+        (QPalette.ColorRole.Dark, t["line"]),
+        (QPalette.ColorRole.Shadow, t["bg"]),
+    ]
+    for rol, color_hex in mapeo:
+        pal.setColor(rol, QColor(color_hex))
+
+    col_dim = QColor(t["dim"])
+    for rol_dis in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
+        pal.setColor(QPalette.ColorGroup.Disabled, rol_dis, col_dim)
+
+    return pal
+
+
+def _qss_controles_comunes(nombre_tema: str = "pergamino") -> str:
+    """Reglas QSS globales compartidas por ventana principal, lanzador y diálogos."""
+    t = obtener_paleta(nombre_tema)
+    svgs = _rutas_svg_tema(nombre_tema)
+    blue_hover = _rgba(t["blue"], 0.90)
+    green_hover = _rgba(t["green"], 0.90)
+    red_hover = _rgba(t["red"], 0.14)
+    return f"""
+    QLabel, QCheckBox, QRadioButton {{
+        color: {t['text']};
+        background: transparent;
+    }}
+
+    QCheckBox::indicator, QListWidget::indicator {{
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        border: 1px solid {t['dim']};
+        background: transparent;
+    }}
+    QCheckBox::indicator:hover, QListWidget::indicator:hover {{
+        border-color: {t['gold']};
+    }}
+    QCheckBox::indicator:checked, QListWidget::indicator:checked {{
+        background: {t['gold']};
+        border-color: {t['gold']};
+        image: url("{svgs['check']}");
+    }}
+    QCheckBox::indicator:disabled, QListWidget::indicator:disabled {{
+        border-color: {t['line']};
+    }}
+    QCheckBox::indicator:checked:disabled, QListWidget::indicator:checked:disabled {{
+        background: {t['line']};
+        border-color: {t['line']};
+    }}
+
+    QRadioButton::indicator {{
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        border: 1px solid {t['dim']};
+        background: transparent;
+    }}
+    QRadioButton::indicator:hover {{
+        border-color: {t['gold']};
+    }}
+    QRadioButton::indicator:checked {{
+        background: {t['gold']};
+        border-color: {t['gold']};
+        image: url("{svgs['radio']}");
+    }}
+    QRadioButton::indicator:disabled {{
+        border-color: {t['line']};
+    }}
+    QRadioButton::indicator:checked:disabled {{
+        background: {t['line']};
+        border-color: {t['line']};
+    }}
+
+    QPushButton {{
+        background: transparent;
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        color: {t['text']};
+        font-size: 13px;
+        padding: 0 16px;
+    }}
+    QPushButton:hover {{
+        background-color: {t['hover']};
+    }}
+    QPushButton:pressed {{
+        background-color: {t['line']};
+    }}
+    QPushButton:focus {{
+        border: 1px solid {t['gold']};
+    }}
+    QPushButton:disabled {{
+        background-color: {t['line']};
+        color: {t['dim']};
+        border: none;
+    }}
+
+    QPushButton[variante="primario"], QPushButton#btn_primario {{
+        background-color: {t['gold']};
+        border: none;
+        border-radius: 4px;
+        color: {t['on']};
+        font-size: 13px;
+        font-weight: 600;
+        padding: 0 18px;
+    }}
+    QPushButton[variante="primario"]:hover, QPushButton#btn_primario:hover {{
+        background-color: {t['gold_hover']};
+    }}
+    QPushButton[variante="primario"]:pressed, QPushButton#btn_primario:pressed {{
+        background-color: {t['gold_pressed']};
+    }}
+    QPushButton[variante="primario"]:disabled, QPushButton#btn_primario:disabled {{
+        background-color: {t['line']};
+        color: {t['dim']};
+        border: none;
+    }}
+
+    QPushButton[variante="accion"] {{
+        background-color: {t['blue']};
+        border: none;
+        border-radius: 4px;
+        color: {t['on']};
+        font-size: 13px;
+        font-weight: 600;
+        padding: 0 16px;
+    }}
+    QPushButton[variante="accion"]:hover {{
+        background-color: {blue_hover};
+    }}
+    QPushButton[variante="accion"]:disabled {{
+        background-color: {t['line']};
+        color: {t['dim']};
+        border: none;
+    }}
+
+    QPushButton[variante="exito"] {{
+        background-color: {t['green']};
+        border: none;
+        border-radius: 4px;
+        color: {t['on']};
+        font-size: 13.5px;
+        font-weight: 600;
+        padding: 0 16px;
+    }}
+    QPushButton[variante="exito"]:hover {{
+        background-color: {green_hover};
+    }}
+    QPushButton[variante="exito"]:disabled {{
+        background-color: {t['line']};
+        color: {t['dim']};
+        border: none;
+    }}
+
+    QPushButton[variante="peligro"], QPushButton#btn_peligro {{
+        background: transparent;
+        border: 1px solid {t['red']};
+        border-radius: 4px;
+        color: {t['red']};
+        font-size: 13px;
+        padding: 0 16px;
+    }}
+    QPushButton[variante="peligro"]:hover, QPushButton#btn_peligro:hover {{
+        background-color: {red_hover};
+    }}
+
+    QFrame[segmentado="true"] {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 6px;
+        padding: 2px;
+    }}
+    QPushButton[segmento="true"] {{
+        min-height: 24px;
+        max-height: 24px;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        color: {t['muted']};
+        font-size: 12px;
+        padding: 0 10px;
+    }}
+    QPushButton[segmento="true"]:hover {{
+        background-color: {t['hover']};
+        color: {t['text']};
+    }}
+    QPushButton[segmento="true"]:checked {{
+        background-color: {t['hover']};
+        color: {t['gold']};
+        font-weight: 600;
+    }}
+
+    QComboBox, QLineEdit, QSpinBox {{
+        min-height: 30px;
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        padding: 0 8px;
+        color: {t['head']};
+        font-size: 13px;
+    }}
+    QComboBox:focus, QLineEdit:focus, QSpinBox:focus {{
+        border: 1px solid {t['gold']};
+    }}
+    QComboBox::drop-down {{
+        subcontrol-origin: padding;
+        subcontrol-position: top right;
+        width: 24px;
+        border-left: 1px solid {t['line']};
+    }}
+    QComboBox::down-arrow {{
+        image: url("{svgs['chevron']}");
+        width: 12px;
+        height: 12px;
+    }}
+    QComboBox QAbstractItemView {{
+        background-color: {t['panel']};
+        border: 1px solid {t['line']};
+        selection-background-color: {t['hover']};
+        selection-color: {t['head']};
+        color: {t['text']};
+    }}
+
+    QSlider::groove:horizontal {{
+        height: 4px;
+        background: {t['line']};
+        border-radius: 2px;
+    }}
+    QSlider::sub-page:horizontal {{
+        background: {t['gold']};
+        border-radius: 2px;
+    }}
+    QSlider::handle:horizontal {{
+        background: {t['gold']};
+        border: 2px solid {t['panel']};
+        width: 14px;
+        height: 14px;
+        margin: -5px 0;
+        border-radius: 7px;
+    }}
+
+    QScrollBar:vertical {{
+        background: transparent;
+        width: 7px;
+        margin: 0px;
+    }}
+    QScrollBar::handle:vertical {{
+        background: {t['line']};
+        min-height: 20px;
+        border-radius: 3px;
+    }}
+    QScrollBar::handle:vertical:hover {{
+        background: {t['dim']};
+    }}
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+        height: 0px;
+        background: none;
+    }}
+    QScrollBar:horizontal {{
+        background: transparent;
+        height: 7px;
+        margin: 0px;
+    }}
+    QScrollBar::handle:horizontal {{
+        background: {t['line']};
+        min-width: 20px;
+        border-radius: 3px;
+    }}
+    QScrollBar::handle:horizontal:hover {{
+        background: {t['dim']};
+    }}
+    QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
+    QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
+        width: 0px;
+        background: none;
+    }}
+    """
 
 
 def fuente_interfaz() -> str:
@@ -139,6 +481,14 @@ class ThemeManager(QObject):
         self._papel = papel_guardado if papel_guardado in PAPELES_COLORES else "marfil"
         self._qss_extra_path = str(self._settings.value("qss_personalizado", ""))
         self._idioma = str(self._settings.value("idioma_ui", "es"))
+        self.aplicar_a_aplicacion()
+
+    def aplicar_a_aplicacion(self) -> None:
+        app = QApplication.instance()
+        if app is not None:
+            if app.style().objectName().lower() != "fusion":
+                app.setStyle("Fusion")
+            app.setPalette(construir_qpalette(self._tema))
 
     @classmethod
     def instancia(cls) -> "ThemeManager":
@@ -162,6 +512,7 @@ class ThemeManager(QObject):
         return obtener_paleta(self._tema)
 
     def _emitir_cambio(self) -> None:
+        self.aplicar_a_aplicacion()
         paleta = obtener_paleta(self._tema)
         paleta["paper"] = obtener_color_papel(self._papel)
         self.tema_cambiado.emit(paleta)
@@ -195,7 +546,7 @@ def obtener_estilo_lanzador(nombre_tema: str = "pergamino") -> str:
     t = obtener_paleta(nombre_tema)
     ui_font = fuente_interfaz()
 
-    return f"""
+    return _qss_controles_comunes(nombre_tema) + f"""
     QDialog {{
         background-color: {t['bg']};
         color: {t['text']};
@@ -439,7 +790,8 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
     ink = t.get("ink", "#2C2825")
     ui_font = fuente_interfaz()
     tab_active_bg = t["hover"]
-    qss = f"""
+    gold_checked_bg = _rgba(t["gold"], 0.16)
+    qss = _qss_controles_comunes(nombre_tema) + f"""
     QMainWindow {{
         background-color: {t['bg']};
         color: {t['text']};
@@ -600,7 +952,7 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
     #top_bar_fila_herramientas QPushButton:checked,
     #top_bar_fila_herramientas QPushButton#btn_fmt:checked,
     #top_bar_fila_herramientas QPushButton#btn_align:checked {{
-        background-color: {t['hover']};
+        background-color: {gold_checked_bg};
         border: none;
         color: {t['gold']};
     }}
@@ -847,7 +1199,7 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         border-top: 1px solid {t['line']};
     }}
 
-    #status_bar_zoom_btn {{
+    #status_bar_zoom_btn, #status_bar_sprint {{
         background: transparent;
         border: none;
         color: {t['muted']};
@@ -856,7 +1208,7 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         border-radius: 3px;
     }}
 
-    #status_bar_zoom_btn:hover {{
+    #status_bar_zoom_btn:hover, #status_bar_sprint:hover {{
         background-color: {t['hover']};
         color: {t['text']};
     }}
@@ -907,54 +1259,13 @@ def obtener_estilo_dialogos(nombre_tema: str = "pergamino") -> str:
     """Hoja de estilos centralizada para los diálogos modales de la aplicación."""
     t = obtener_paleta(nombre_tema)
     ui_font = fuente_interfaz()
-    return f"""
+    return _qss_controles_comunes(nombre_tema) + f"""
     QDialog {{
         background-color: {t['bg']};
         color: {t['text']};
         font-family: '{ui_font}', sans-serif;
     }}
-    QLineEdit, QComboBox, QSpinBox, QTextEdit {{
-        background-color: {t['panel']};
-        border: 1px solid {t['line']};
-        border-radius: 4px;
-        padding: 4px 8px;
-        color: {t['head']};
-    }}
-    QComboBox::drop-down {{
-        subcontrol-origin: padding;
-        subcontrol-position: top right;
-        width: 22px;
-        border-left: 1px solid {t['line']};
-    }}
-    QComboBox::down-arrow {{
-        image: url("{RUTA_CHEVRON}");
-        width: 10px;
-        height: 10px;
-    }}
-    QPushButton {{
-        background: transparent;
-        border: 1px solid {t['line']};
-        border-radius: 4px;
-        padding: 6px 14px;
-        color: {t['text']};
-    }}
-    QPushButton:hover {{
-        background-color: {t['hover']};
-    }}
-    #btn_primario {{
-        background-color: {t['gold']};
-        border: none;
-        color: {t['on']};
-        font-weight: 600;
-    }}
-    #btn_primario:hover {{
-        background-color: {t['gold_hover']};
-    }}
-    #btn_primario:disabled {{
-        background-color: {t['line']};
-        color: {t['muted']};
-    }}
-    QListWidget, QTableWidget {{
+    QTextEdit, QListWidget, QTableWidget {{
         background-color: {t['panel']};
         border: 1px solid {t['line']};
         border-radius: 4px;
@@ -989,26 +1300,5 @@ def obtener_estilo_dialogos(nombre_tema: str = "pergamino") -> str:
         background-color: {t['bg']};
         color: {t['gold']};
         font-weight: 600;
-    }}
-    QSlider::groove:horizontal {{
-        height: 4px;
-        background: {t['line']};
-        border-radius: 2px;
-    }}
-    QSlider::sub-page:horizontal {{
-        background: {t['gold']};
-        border-radius: 2px;
-    }}
-    QSlider::handle:horizontal {{
-        background: {t['gold']};
-        border: 2px solid {t['panel']};
-        width: 14px;
-        height: 14px;
-        margin: -5px 0;
-        border-radius: 7px;
-    }}
-    #btn_peligro {{
-        border-color: {t['red']};
-        color: {t['red']};
     }}
     """

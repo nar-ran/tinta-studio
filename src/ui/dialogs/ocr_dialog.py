@@ -219,6 +219,8 @@ class OCRDialog(QDialog):
 
         self.btn_reconocer = QPushButton("Reconocer texto")
         self.btn_reconocer.setObjectName("btn_primario")
+        self.btn_reconocer.setProperty("variante", "accion")
+        self.btn_reconocer.setFixedHeight(34)
         self.btn_reconocer.setEnabled(False)
         self.btn_reconocer.clicked.connect(self._procesar_ocr)
         col_izq.addWidget(self.btn_reconocer)
@@ -260,6 +262,8 @@ class OCRDialog(QDialog):
 
         self.btn_insertar = QPushButton("Insertar en manuscrito")
         self.btn_insertar.setObjectName("btn_primario")
+        self.btn_insertar.setProperty("variante", "exito")
+        self.btn_insertar.setFixedHeight(34)
         self.btn_insertar.clicked.connect(self._insertar)
         fila_btns.addWidget(self.btn_insertar)
         raiz.addLayout(fila_btns)

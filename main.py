@@ -50,10 +50,13 @@ def main():
         pass
 
     app = QApplication(sys.argv)
+    app.setStyle("Fusion")
     app.setWindowIcon(obtener_icono_app())
     filtro_cursor = CursorManoFilter(app)
     app.installEventFilter(filtro_cursor)
-    tema_inicial = ThemeManager.instancia().tema_actual()
+    tm = ThemeManager.instancia()
+    tm.aplicar_a_aplicacion()
+    tema_inicial = tm.tema_actual()
 
     while True:
         lanzador = LauncherDialog(tema=tema_inicial)

@@ -76,6 +76,8 @@ class PreferencesDialog(QDialog):
 
         btn_aplicar = QPushButton("Aplicar")
         btn_aplicar.setObjectName("btn_primario")
+        btn_aplicar.setProperty("variante", "primario")
+        btn_aplicar.setFixedHeight(34)
         btn_aplicar.clicked.connect(self._aplicar)
         fila_btns.addWidget(btn_aplicar)
         raiz.addLayout(fila_btns)
@@ -256,6 +258,8 @@ class PreferencesDialog(QDialog):
         form.addRow("Estado:", self.lbl_ultimo_respaldo)
 
         self.btn_respaldar_ahora = QPushButton("Crear respaldo .zip ahora")
+        self.btn_respaldar_ahora.setProperty("variante", "accion")
+        self.btn_respaldar_ahora.setFixedHeight(34)
         self.btn_respaldar_ahora.setEnabled(bool(self.ruta_proyecto and Path(self.ruta_proyecto).exists()))
         self.btn_respaldar_ahora.clicked.connect(self._crear_respaldo_ahora)
         form.addRow("", self.btn_respaldar_ahora)
