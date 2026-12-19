@@ -12,15 +12,20 @@ from PySide6.QtGui import (
 )
 
 from src.core.icon_manager import obtener_icono
+from src.core.ocr_postprocess import postprocesar_ocr_espanol
 from src.core.tareas_async import TareaRunnable
 from src.core.theme_manager import obtener_estilo_dialogos, ThemeManager
 
-# DECISIÓN: R2-35 — Se mantiene RapidOCR como motor por defecto sin dependencias externas,
-# cargando el modelo latino de PP-OCRv3 para español (áéíóúñü¿¡) y seleccionando modelo según idioma,
-# con soporte opcional de Tesseract si está instalado en el sistema.
+# DECISIÓN: R3-20 — Soporta Tesseract 5 empaquetado en assets/ocr/tesseract/ (pytesseract) como motor
+# preferido cuando está presente, y PP-OCRv5 latino en ONNX (medido al 100 % en R3-22) como motor
+# local sin dependencias externas, con PP-OCRv3 latino como respaldo.
 _DIR_OCR = Path(__file__).resolve().parent.parent.parent.parent / "assets" / "ocr"
+_MODELO_LATIN_V5 = _DIR_OCR / "latin_PP-OCRv5_rec_infer.onnx"
+_DICT_LATIN_V5 = _DIR_OCR / "latin_PP-OCRv5_dict.txt"
 _MODELO_LATIN = _DIR_OCR / "latin_PP-OCRv3_rec_infer.onnx"
 _DICT_LATIN = _DIR_OCR / "latin_dict.txt"
+_TESSERACT_BUNDLED = _DIR_OCR / "tesseract" / "tesseract.exe"
+_TESSDATA_BUNDLED = _DIR_OCR / "tesseract" / "tessdata"
 _MOTORES_RAPIDOCR: dict[str, object] = {}
 
 
@@ -28,11 +33,13 @@ def _obtener_motor_ocr(idioma: str = "spa"):
     clave = idioma or "spa"
     if clave not in _MOTORES_RAPIDOCR:
         from rapidocr_onnxruntime import RapidOCR
-        if clave == "spa" and _MODELO_LATIN.exists() and _DICT_LATIN.exists():
-            _MOTORES_RAPIDOCR[clave] = RapidOCR(
-                rec_model_path=str(_MODELO_LATIN),
-                rec_keys_path=str(_DICT_LATIN),
-            )
+        if _MODELO_LATIN_V5.exists() and _DICT_LATIN_V5.exists():
+            import onnxruntime as ort
+            from rapidocr_onnxruntime.ch_ppocr_v3_rec.utils import CTCLabelDecode
+            motor = RapidOCR()
+            motor.text_recognizer.session.session = ort.InferenceSession(str(_MODELO_LATIN_V5))
+            motor.text_recognizer.postprocess_op = CTCLabelDecode(str(_DICT_LATIN_V5))
+            _MOTORES_RAPIDOCR[clave] = motor
         elif _MODELO_LATIN.exists() and _DICT_LATIN.exists():
             _MOTORES_RAPIDOCR[clave] = RapidOCR(
                 rec_model_path=str(_MODELO_LATIN),
@@ -57,23 +64,29 @@ def _unir_lineas_en_parrafos(resultado: list) -> str:
         ys = [pt[1] for pt in box]
         xs = [pt[0] for pt in box]
         top, bottom = min(ys), max(ys)
-        ancho = max(1.0, max(xs) - min(xs))
+        left = min(xs)
+        ancho = max(1.0, max(xs) - left)
         alto = max(8.0, bottom - top)
-        items.append((top, bottom, alto, ancho, texto_linea))
+        items.append((top, bottom, alto, ancho, texto_linea, left))
 
     if not items:
         return ""
 
     altos = sorted(it[2] for it in items)
     alto_medio = altos[len(altos) // 2]
+    items.sort(key=lambda it: (round(it[0] / max(1.0, alto_medio * 0.65)), it[5]))
     anchos = sorted(it[3] for it in items)
     ancho_ref = anchos[int(len(anchos) * 0.75)] if anchos else 100.0
 
     parrafos: list[str] = [items[0][4]]
     for prev, curr in zip(items, items[1:]):
-        _p_top, p_bot, _p_alto, p_ancho, p_txt = prev
-        c_top, _c_bot, _c_alto, _c_ancho, c_txt = curr
+        p_top, p_bot, _p_alto, p_ancho, p_txt, _p_left = prev
+        c_top, _c_bot, _c_alto, _c_ancho, c_txt, _c_left = curr
         salto_vertical = c_top - p_bot
+        misma_linea = abs(c_top - p_top) <= alto_medio * 0.5
+        if misma_linea:
+            parrafos[-1] = f"{parrafos[-1]} {c_txt}"
+            continue
         fin_oracion = p_txt.endswith((".", "!", "?", "…"))
         linea_corta = p_ancho < ancho_ref * 0.72
         if salto_vertical > alto_medio * 1.3 or (fin_oracion and linea_corta):
@@ -86,8 +99,14 @@ def _unir_lineas_en_parrafos(resultado: list) -> str:
     return "\n\n".join(parrafos)
 
 
+def _resolver_ruta_tesseract() -> str | None:
+    if _TESSERACT_BUNDLED.exists():
+        return str(_TESSERACT_BUNDLED)
+    return shutil.which("tesseract")
+
+
 def _tesseract_disponible() -> bool:
-    if shutil.which("tesseract") is None:
+    if _resolver_ruta_tesseract() is None:
         return False
     try:
         import pytesseract  # noqa: F401
@@ -96,7 +115,8 @@ def _tesseract_disponible() -> bool:
         return False
 
 
-def _ejecutar_ocr_local(ruta_imagen: str, idioma: str, umbral: int, usar_tesseract: bool = False) -> dict:
+def _ejecutar_ocr_local(ruta_imagen: str, idioma: str, umbral: int, usar_tesseract: bool = True) -> dict:
+    import os
     import numpy as np
     from PIL import Image, ImageOps
 
@@ -108,34 +128,51 @@ def _ejecutar_ocr_local(ruta_imagen: str, idioma: str, umbral: int, usar_tessera
     else:
         img_proc = img
 
+    lang = idioma or "spa"
     if usar_tesseract and _tesseract_disponible():
-        import pytesseract
-        datos = pytesseract.image_to_data(img_proc, lang=idioma or "spa", output_type=pytesseract.Output.DICT)
-        palabras = []
-        confs = []
-        bajas = []
-        for txt, conf in zip(datos.get("text", []), datos.get("conf", [])):
-            t = str(txt or "").strip()
-            if not t:
-                continue
-            palabras.append(t)
-            try:
-                c = max(0.0, float(conf))
-            except (TypeError, ValueError):
-                c = 0.0
-            confs.append(c)
-            if c < 65.0:
-                bajas.append(f"{t} ({int(c)}%)")
-        texto_final = " ".join(palabras)
-        conf_media = round(sum(confs) / len(confs), 1) if confs else 0.0
-        return {"texto": texto_final, "confianza": conf_media, "bajas": bajas[:20]}
+        try:
+            import pytesseract
+            ruta_tess = _resolver_ruta_tesseract()
+            if ruta_tess:
+                pytesseract.pytesseract.tesseract_cmd = ruta_tess
+            if _TESSDATA_BUNDLED.exists():
+                os.environ.setdefault("TESSDATA_PREFIX", str(_TESSDATA_BUNDLED))
+            datos = pytesseract.image_to_data(img_proc, lang=lang, output_type=pytesseract.Output.DICT)
+            palabras = []
+            confs = []
+            palabras_conf = []
+            for txt, conf in zip(datos.get("text", []), datos.get("conf", [])):
+                t = str(txt or "").strip()
+                if not t:
+                    continue
+                palabras.append(t)
+                try:
+                    c = max(0.0, float(conf))
+                except (TypeError, ValueError):
+                    c = 0.0
+                confs.append(c)
+                palabras_conf.append((t, c))
+            texto_bruto = " ".join(palabras)
+            conf_media = round(sum(confs) / len(confs), 1) if confs else 0.0
+            if lang == "spa":
+                post = postprocesar_ocr_espanol(texto_bruto, palabras_conf)
+                return {
+                    "texto": post["texto"],
+                    "confianza": conf_media,
+                    "bajas": post["bajas"],
+                    "bajas_detalle": post["bajas_detalle"],
+                }
+            bajas = [f"{t} ({int(c)}%)" for t, c in palabras_conf if c < 75.0]
+            return {"texto": texto_bruto, "confianza": conf_media, "bajas": bajas[:25], "bajas_detalle": []}
+        except Exception:
+            pass
 
     img_arr = np.array(img_proc)
-    motor = _obtener_motor_ocr(idioma or "spa")
+    motor = _obtener_motor_ocr(lang)
     resultado, _ = motor(img_arr)
 
     confs = []
-    bajas = []
+    palabras_conf = []
     if resultado:
         for item in resultado:
             texto_linea = str(item[1] or "").strip()
@@ -146,12 +183,21 @@ def _ejecutar_ocr_local(ruta_imagen: str, idioma: str, umbral: int, usar_tessera
             except (TypeError, ValueError):
                 c_pct = 0.0
             confs.append(c_pct)
-            if c_pct < 65.0:
-                bajas.append(f"{texto_linea} ({int(c_pct)}%)")
+            for tok in texto_linea.split():
+                palabras_conf.append((tok, c_pct))
 
     texto_final = _unir_lineas_en_parrafos(resultado or [])
     conf_media = round(sum(confs) / len(confs), 1) if confs else 0.0
-    return {"texto": texto_final, "confianza": conf_media, "bajas": bajas[:20]}
+    if lang == "spa":
+        post = postprocesar_ocr_espanol(texto_final, palabras_conf)
+        return {
+            "texto": post["texto"],
+            "confianza": conf_media,
+            "bajas": post["bajas"],
+            "bajas_detalle": post["bajas_detalle"],
+        }
+    bajas = [f"{t} ({int(c)}%)" for t, c in palabras_conf if c < 75.0]
+    return {"texto": texto_final, "confianza": conf_media, "bajas": bajas[:25], "bajas_detalle": []}
 
 
 class OCRDialog(QDialog):
@@ -302,6 +348,13 @@ class OCRDialog(QDialog):
         fila_acciones_izq.addWidget(lbl_async)
         fila_acciones_izq.addStretch(1)
         col_izq.addLayout(fila_acciones_izq)
+
+        self.lbl_expectativa = QLabel(
+            "Funciona mejor con letra de imprenta clara y buena luz. Revisa siempre las palabras marcadas."
+        )
+        self.lbl_expectativa.setObjectName("ocr_sec_meta")
+        self.lbl_expectativa.setWordWrap(True)
+        col_izq.addWidget(self.lbl_expectativa)
         cuerpo.addLayout(col_izq, 1)
 
         # Separador vertical
