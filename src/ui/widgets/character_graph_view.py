@@ -25,6 +25,7 @@ from src.core.narrative_graph import (
 )
 from src.core.texto import a_romano, etiqueta_capitulo_en_lista, _normalizar_comparacion
 from src.core.theme_manager import ThemeManager, _rgba, obtener_paleta, obtener_estilo_dialogos
+from src.ui.widgets.timeline_view import TimelineView
 
 
 def _poblar_combo_capitulos(
@@ -127,8 +128,20 @@ class _PersonajeDialog(QDialog):
         f_pj.addRow("Motivación:", self.input_motivacion)
 
         self.input_miedo = QTextEdit(personaje.get("miedo", "") if personaje else "")
-        self.input_miedo.setFixedHeight(46)
+        self.input_miedo.setFixedHeight(44)
         f_pj.addRow("Miedo:", self.input_miedo)
+
+        self.input_deseo = QLineEdit(atr.get("deseo", ""))
+        self.input_deseo.setPlaceholderText("Meta consciente o anhelo principal…")
+        f_pj.addRow("Deseo:", self.input_deseo)
+
+        self.input_defecto = QLineEdit(atr.get("defecto", ""))
+        self.input_defecto.setPlaceholderText("Falla trágica o debilidad…")
+        f_pj.addRow("Defecto:", self.input_defecto)
+
+        self.input_rasgos = QLineEdit(atr.get("rasgos", ""))
+        self.input_rasgos.setPlaceholderText("Ej. Valiente, impulsivo, leal (separados por comas)")
+        f_pj.addRow("Rasgos:", self.input_rasgos)
 
         self.chk_recurrente = QCheckBox("Personaje recurrente (genera alertas si desaparece)")
         rec_def = personaje.get("recurrente") if personaje and "recurrente" in personaje else (
@@ -198,11 +211,20 @@ class _PersonajeDialog(QDialog):
 
         # Página 4: Hito
         w_hito = QWidget()
-        f_hito = QVBoxLayout(w_hito)
-        f_hito.setContentsMargins(0, 4, 0, 4)
-        lbl_h = QLabel("Los hitos se registran en la línea de tiempo del manuscrito.")
-        lbl_h.setWordWrap(True)
-        f_hito.addWidget(lbl_h)
+        f_hito = QFormLayout(w_hito)
+        f_hito.setContentsMargins(0, 0, 0, 0)
+        f_hito.setSpacing(8)
+        f_hito.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        f_hito.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        self.input_hito_fecha = QLineEdit(atr.get("fecha", ""))
+        self.input_hito_fecha.setPlaceholderText("Ej. Año 680, Siglo XIX, 1879…")
+        f_hito.addRow("Fecha / época:", self.input_hito_fecha)
+        self.input_hito_participantes = QLineEdit(atr.get("participantes", ""))
+        self.input_hito_participantes.setPlaceholderText("Ej. Mara, Neil…")
+        f_hito.addRow("Participantes:", self.input_hito_participantes)
+        self.input_hito_desc = QTextEdit(atr.get("descripcion", ""))
+        self.input_hito_desc.setFixedHeight(54)
+        f_hito.addRow("Descripción:", self.input_hito_desc)
         self.stack_categoria.addWidget(w_hito)
 
         layout.addWidget(self.stack_categoria)
@@ -291,6 +313,11 @@ class _PersonajeDialog(QDialog):
             mie = self.input_miedo.toPlainText().strip()
             rec = self.chk_recurrente.isChecked()
             estado_def = (self.personaje or {}).get("estado_vital") or "Vivo"
+            atr.update({
+                "deseo": self.input_deseo.text().strip(),
+                "defecto": self.input_defecto.text().strip(),
+                "rasgos": self.input_rasgos.text().strip(),
+            })
         else:
             rol = cat
             color = {"Lugar": "blue", "Facción": "red", "Objeto": "gold"}.get(cat, "gold")
@@ -316,6 +343,12 @@ class _PersonajeDialog(QDialog):
                     "descripcion": self.input_obj_desc.toPlainText().strip(),
                     "origen": self.input_obj_origen.text().strip(),
                     "poder_uso": self.input_obj_poder.text().strip(),
+                })
+            elif cat == "Hito":
+                atr.update({
+                    "fecha": self.input_hito_fecha.text().strip(),
+                    "participantes": self.input_hito_participantes.text().strip(),
+                    "descripcion": self.input_hito_desc.toPlainText().strip(),
                 })
 
         return {
@@ -801,6 +834,8 @@ class GraphCanvasView(QGraphicsView):
 class CharacterGraphView(QFrame):
     grafo_modificado = Signal()
     ir_a_mencion_capitulo = Signal(str, int)  # (cap_id, primera_pos)
+    cronologia_cambiada = Signal(dict)
+    ir_a_capitulo = Signal(str)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -819,6 +854,7 @@ class CharacterGraphView(QFrame):
         self._umbral_olvido: int = 3
         self._estructura_libro: str = "continua"
         self._modo_vista: str = "acumulado"
+        self._cronologia_capitulos: dict = {}
 
         self.setObjectName("character_graph_view")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -893,6 +929,28 @@ class CharacterGraphView(QFrame):
         lbl_tit = QLabel("Vínculos de personajes")
         lbl_tit.setObjectName("graph_titulo")
         b_layout.addWidget(lbl_tit)
+
+        seg_sub = QFrame()
+        seg_sub.setObjectName("seg_grupo")
+        ls = QHBoxLayout(seg_sub)
+        ls.setContentsMargins(2, 2, 2, 2)
+        ls.setSpacing(2)
+        self.btn_subvista_mapa = QPushButton("Mapa")
+        self.btn_subvista_mapa.setObjectName("graph_btn_vista")
+        self.btn_subvista_mapa.setCheckable(True)
+        self.btn_subvista_mapa.setChecked(True)
+        self.btn_subvista_mapa.setFixedHeight(24)
+        self.btn_subvista_mapa.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_subvista_timeline = QPushButton("Línea de tiempo")
+        self.btn_subvista_timeline.setObjectName("graph_btn_vista")
+        self.btn_subvista_timeline.setCheckable(True)
+        self.btn_subvista_timeline.setFixedHeight(24)
+        self.btn_subvista_timeline.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_subvista_mapa.clicked.connect(lambda: self._cambiar_subvista(0))
+        self.btn_subvista_timeline.clicked.connect(lambda: self._cambiar_subvista(1))
+        ls.addWidget(self.btn_subvista_mapa)
+        ls.addWidget(self.btn_subvista_timeline)
+        b_layout.addWidget(seg_sub)
 
         self.btn_nuevo_pj = QPushButton("Personaje")
         self.btn_nuevo_pj.setObjectName("graph_btn_accion")
@@ -1195,6 +1253,16 @@ class CharacterGraphView(QFrame):
         self.lbl_ficha_arquetipo = self._agregar_campo_ficha(cont_layout, "Arquetipo", clave="arquetipo")
         self.lbl_ficha_motivacion = self._agregar_campo_ficha(cont_layout, "Motivación", serif=True, clave="motivacion")
         self.lbl_ficha_miedo = self._agregar_campo_ficha(cont_layout, "Miedo", serif=True, clave="miedo")
+        self.lbl_ficha_deseo = self._agregar_campo_ficha(cont_layout, "Deseo", serif=True, clave="deseo")
+        self.lbl_ficha_defecto = self._agregar_campo_ficha(cont_layout, "Defecto", serif=True, clave="defecto")
+
+        self.lbl_ficha_rasgos_titulo = QLabel("Rasgos")
+        self.lbl_ficha_rasgos_titulo.setObjectName("graph_ficha_campo")
+        cont_layout.addWidget(self.lbl_ficha_rasgos_titulo)
+        self.layout_rasgos = QHBoxLayout()
+        self.layout_rasgos.setSpacing(6)
+        self.layout_rasgos.setContentsMargins(0, 0, 0, 4)
+        cont_layout.addLayout(self.layout_rasgos)
 
         lbl_rels = QLabel("Relaciones hasta Cap. I")
         lbl_rels.setObjectName("graph_ficha_campo")
@@ -1236,7 +1304,86 @@ class CharacterGraphView(QFrame):
         self.splitter_grafo.splitterMoved.connect(
             lambda: QSettings("Tinta Studio", "TintaStudio").setValue("ui/splitter_grafo", self.splitter_grafo.sizes())
         )
-        raiz.addWidget(self.splitter_grafo, 1)
+        self.stack_grafo_tl = QStackedWidget()
+        self.stack_grafo_tl.addWidget(self.splitter_grafo)
+
+        self.timeline_view = TimelineView(tema=self.tema)
+        self.timeline_view.cronologia_cambiada.connect(self._on_cronologia_cambiada)
+        self.timeline_view.crear_hito_solicitado.connect(self._crear_hito_en_capitulo)
+        self.timeline_view.editar_hito_solicitado.connect(self._editar_hito_por_id)
+        self.timeline_view.ir_a_capitulo_solicitado.connect(self.ir_a_capitulo.emit)
+        self.stack_grafo_tl.addWidget(self.timeline_view)
+
+        raiz.addWidget(self.stack_grafo_tl, 1)
+
+    def _cambiar_subvista(self, idx: int):
+        self.stack_grafo_tl.setCurrentIndex(idx)
+        self.btn_subvista_mapa.setChecked(idx == 0)
+        self.btn_subvista_timeline.setChecked(idx == 1)
+        if idx == 1:
+            self._refrescar_timeline()
+
+    def establecer_cronologia(self, cronologia: dict) -> None:
+        self._cronologia_capitulos = dict(cronologia or {})
+        self._refrescar_timeline()
+
+    def _refrescar_timeline(self):
+        if hasattr(self, "timeline_view"):
+            self.timeline_view.cargar_datos(
+                self.capitulos_info,
+                self.grafo.obtener_todos_los_personajes(),
+                self._cronologia_capitulos,
+            )
+
+    def _on_cronologia_cambiada(self, datos: dict):
+        self._cronologia_capitulos = dict(datos or {})
+        self.cronologia_cambiada.emit(self._cronologia_capitulos)
+
+    def _crear_hito_en_capitulo(self, cap_id: str):
+        dlg = _PersonajeDialog(
+            max_cap=self.slider_capitulo.maximum(),
+            tema=self.tema,
+            parent=self,
+            capitulos_info=self.capitulos_info,
+        )
+        dlg.combo_categoria.setCurrentText("Hito")
+        if cap_id:
+            pos = self.grafo.pos_capitulo(cap_id)
+            idx_c = dlg.combo_aparicion.findData(pos)
+            if idx_c >= 0:
+                dlg.combo_aparicion.setCurrentIndex(idx_c)
+        if dlg.exec():
+            datos = dlg.obtener_datos()
+            pos_ap = int(datos["primera_aparicion"])
+            datos["primera_aparicion"] = self.grafo.id_capitulo_en_pos(pos_ap)
+            nuevo_id = f"hito_{uuid.uuid4().hex[:8]}"
+            self.grafo.agregar_personaje(id=nuevo_id, **datos)
+            self._refrescar_timeline()
+            self.grafo_modificado.emit()
+
+    def _editar_hito_por_id(self, hito_id: str):
+        h = self.grafo.obtener_personaje(hito_id)
+        if not h:
+            return
+        h_dlg = dict(h)
+        h_dlg["primera_aparicion"] = self.grafo.pos_capitulo(h.get("primera_aparicion", 1))
+        dlg = _PersonajeDialog(
+            personaje=h_dlg,
+            max_cap=self.slider_capitulo.maximum(),
+            tema=self.tema,
+            parent=self,
+            capitulos_info=self.capitulos_info,
+        )
+        if dlg.exec():
+            if dlg.eliminar_solicitado:
+                self.grafo.eliminar_personaje(hito_id)
+            else:
+                datos = dlg.obtener_datos()
+                pos_ap = int(datos["primera_aparicion"])
+                datos["primera_aparicion"] = self.grafo.id_capitulo_en_pos(pos_ap)
+                self.grafo.actualizar_personaje(hito_id, **datos)
+            self._refrescar_timeline()
+            self.grafo_modificado.emit()
 
     def _agregar_campo_ficha(
         self,
@@ -1496,6 +1643,7 @@ class CharacterGraphView(QFrame):
         self._recalcular_scene_rect()
         self._actualizar_ficha()
         self._posicionar_zoom_box()
+        self._refrescar_timeline()
 
     def _reconstruir_aristas_activas(self):
         for arista in self._items_aristas:
@@ -1719,11 +1867,39 @@ class CharacterGraphView(QFrame):
             lbl_t.setVisible(es_personaje)
             lbl_v.setVisible(es_personaje)
 
+        while self.layout_rasgos.count():
+            child = self.layout_rasgos.takeAt(0)
+            if child.widget():
+                w = child.widget()
+                w.setParent(None)
+                w.deleteLater()
+
+        self.lbl_ficha_rasgos_titulo.setVisible(es_personaje)
+
         if es_personaje:
+            atr_pj = pj.get("atributos") or {}
             self.lbl_ficha_alias.setText(alias_por_defecto(pj.get("nombre", ""), pj.get("alias", "")) or "—")
             self.lbl_ficha_arquetipo.setText(pj.get("arquetipo") or "—")
             self.lbl_ficha_motivacion.setText(pj.get("motivacion") or "—")
             self.lbl_ficha_miedo.setText(pj.get("miedo") or "—")
+            self.lbl_ficha_deseo.setText((atr_pj.get("deseo") or "").strip() or "—")
+            self.lbl_ficha_defecto.setText((atr_pj.get("defecto") or "").strip() or "—")
+            rasgos_lista = [r.strip() for r in (atr_pj.get("rasgos") or "").split(",") if r.strip()]
+            if not rasgos_lista:
+                lbl_r_vacio = QLabel("—")
+                lbl_r_vacio.setObjectName("graph_ficha_valor")
+                self.layout_rasgos.addWidget(lbl_r_vacio)
+            else:
+                for r in rasgos_lista[:8]:
+                    chip = QLabel(r)
+                    chip.setObjectName("graph_ficha_chip")
+                    chip.setStyleSheet(
+                        f"background: {self.paleta['hover']}; color: {self.paleta['text']}; "
+                        f"border: 1px solid {self.paleta['line']}; border-radius: 10px; "
+                        f"padding: 2px 8px; font-size: 11px;"
+                    )
+                    self.layout_rasgos.addWidget(chip)
+            self.layout_rasgos.addStretch(1)
         else:
             atr = pj.get("atributos") or {}
             if cat == "Lugar":

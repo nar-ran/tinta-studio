@@ -222,6 +222,82 @@ def detectar_repeticiones(
     ]
 
 
+MULETILLAS_DEFECTO: List[str] = [
+    "entonces",
+    "bueno",
+    "de repente",
+    "así que",
+    "la verdad",
+    "de alguna forma",
+    "sin embargo",
+    "en ese momento",
+    "un poco",
+    "pues",
+    "o sea",
+    "es decir",
+    "al final",
+    "de hecho",
+]
+
+
+def calcular_tiempo_lectura_minutos(total_palabras: int, ppm: int = 200) -> int:
+    """Estima el tiempo de lectura en minutos a 200 palabras por minuto."""
+    if total_palabras <= 0 or ppm <= 0:
+        return 0
+    return max(1, round(total_palabras / ppm))
+
+
+def detectar_muletillas(
+    texto: str,
+    lista_muletillas: List[str] | None = None,
+    top_n: int = 5,
+) -> List[dict]:
+    """Detecta muletillas (n-gramas de 1 a 3 palabras) que superan 1 cada 300 palabras."""
+    if not texto or not texto.strip():
+        return []
+
+    objetivos: List[tuple[tuple[str, ...], str]] = []
+    for raw in (lista_muletillas if lista_muletillas is not None else MULETILLAS_DEFECTO):
+        limpia = " ".join(_RE_PALABRA.findall((raw or "").lower()))
+        if not limpia:
+            continue
+        tokens_m = tuple(limpia.split())
+        if 1 <= len(tokens_m) <= 3:
+            objetivos.append((tokens_m, limpia))
+    if not objetivos:
+        return []
+
+    tokens_doc: List[tuple[str, int]] = []
+    for idx_par, linea in enumerate(texto.splitlines(), start=1):
+        for pal in _RE_PALABRA.findall(linea):
+            tokens_doc.append((pal.lower(), idx_par))
+
+    total_palabras = len(tokens_doc)
+    if total_palabras == 0:
+        return []
+
+    umbral = max(1.0, total_palabras / 300.0)
+    solo_palabras = [t[0] for t in tokens_doc]
+    resultados: List[dict] = []
+
+    for ngram, etiqueta in objetivos:
+        k = len(ngram)
+        if k > total_palabras:
+            continue
+        conteo = 0
+        primer_par = 1
+        for i in range(total_palabras - k + 1):
+            if tuple(solo_palabras[i : i + k]) == ngram:
+                if conteo == 0:
+                    primer_par = tokens_doc[i][1]
+                conteo += 1
+        if conteo > umbral:
+            resultados.append({"palabra": etiqueta, "cantidad": conteo, "parrafo": primer_par})
+
+    resultados.sort(key=lambda d: (-d["cantidad"], d["parrafo"], d["palabra"]))
+    return resultados[:top_n]
+
+
 _FORMAS_IRREGULARES = {
     "dijo": "decir", "decía": "decir", "dicho": "decir", "digo": "decir", "dicen": "decir",
     "vio": "ver", "veía": "ver", "visto": "ver", "ven": "ver",

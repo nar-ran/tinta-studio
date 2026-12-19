@@ -65,6 +65,9 @@ class MainWindow(QMainWindow):
         self._interlineado_defecto = 1.5
         self._recursos_proyecto: list[dict] = []
         self._registros_diario: list[dict] = []
+        self._estructura_libro: str = "continua"
+        self._cronologia_capitulos: dict = {}
+        self._arcos_narrativos: dict = {}
         self._atajos_info: list[tuple[str, str]] = []
         self.servicio_proyecto = ProyectoService(self)
 
@@ -163,6 +166,9 @@ class MainWindow(QMainWindow):
         self.vista_personajes.grafo_modificado.connect(self._marcar_sin_guardar)
         self.vista_personajes.grafo_modificado.connect(self._recalcular_menciones_async)
         self.vista_personajes.ir_a_mencion_capitulo.connect(self._ir_a_mencion_en_manuscrito)
+        self.vista_personajes.cronologia_cambiada.connect(self._on_cronologia_cambiada)
+        self.vista_personajes.ir_a_capitulo.connect(self._ir_a_capitulo_desde_timeline)
+        self.sidebar_der.arcos_cambiados.connect(self._on_arcos_cambiados)
         self.top_bar.nuevo_manuscrito_solicitado.connect(self._nuevo_manuscrito)
         self.top_bar.abrir_manuscrito_solicitado.connect(lambda: self._abrir_manuscrito(None))
         self.top_bar.abrir_reciente_solicitado.connect(self._abrir_manuscrito)
@@ -303,6 +309,17 @@ class MainWindow(QMainWindow):
             self._interlineado_defecto = proyecto.interlineado
             self._estructura_libro = getattr(proyecto, "estructura_libro", "continua") or "continua"
             self.vista_personajes.establecer_estructura_libro(self._estructura_libro)
+            try:
+                raw_crono = cargar_clave_config_bd(self.ruta_proyecto, "cronologia_capitulos_json", "{}")
+                self._cronologia_capitulos = json.loads(raw_crono or "{}")
+            except Exception:
+                self._cronologia_capitulos = {}
+            self.vista_personajes.establecer_cronologia(self._cronologia_capitulos)
+            try:
+                raw_arcos = cargar_clave_config_bd(self.ruta_proyecto, "arcos_narrativos_json", "{}")
+                self._arcos_narrativos = json.loads(raw_arcos or "{}")
+            except Exception:
+                self._arcos_narrativos = {}
             self._aplicar_tipografia_proyecto(self._fuente_defecto, self._tamano_defecto, self._interlineado_defecto)
             self.editor_canvas.configurar_pagina(proyecto.pagina.a_dict())
 
@@ -516,6 +533,22 @@ class MainWindow(QMainWindow):
             self.editor_canvas.editor_texto.insertPlainText(texto)
         self.editor_canvas.editor_texto.setFocus()
 
+    def _on_cronologia_cambiada(self, datos: dict):
+        self._cronologia_capitulos = dict(datos or {})
+        self._marcar_sin_guardar()
+
+    def _on_arcos_cambiados(self, datos: dict):
+        self._arcos_narrativos = dict(datos or {})
+        self._marcar_sin_guardar()
+
+    def _ir_a_capitulo_desde_timeline(self, cap_id: str):
+        if cap_id:
+            for idx, c in enumerate(self.sidebar_izq.obtener_todos_los_capitulos()):
+                if c.get("id") == cap_id:
+                    self.sidebar_izq.seleccionar_fila(idx)
+                    break
+        self.top_bar.act_manuscrito.trigger()
+
     def _actualizar_analisis_inspector(self):
         texto = self.editor_canvas.editor_texto.toPlainText()
         nombres_pjs = {
@@ -523,7 +556,24 @@ class MainWindow(QMainWindow):
             for p in self.vista_personajes.grafo.obtener_todos_los_personajes()
             if p.get("nombre")
         }
-        self.sidebar_der.actualizar_analisis(texto, self._registros_diario, nombres_personajes=nombres_pjs)
+        caps = self.sidebar_izq.obtener_todos_los_capitulos()
+        total_pal = sum(int(c.get("palabras", 0) or 0) for c in caps)
+        self.sidebar_der.actualizar_analisis(
+            texto,
+            self._registros_diario,
+            nombres_personajes=nombres_pjs,
+            palabras_manuscrito=total_pal,
+        )
+        meta = max(1, int(getattr(self.sidebar_der, "_meta_novela", 60000) or 60000))
+        fila_act = self.sidebar_izq.fila_actual()
+        cap_id = caps[fila_act]["id"] if 0 <= fila_act < len(caps) else ""
+        self.sidebar_der.actualizar_arcos(
+            caps,
+            estructura_libro=getattr(self, "_estructura_libro", "continua"),
+            cap_activo_id=cap_id,
+            arcos_data=self._arcos_narrativos,
+            pct_avance=min(1.0, total_pal / meta),
+        )
 
     def _ir_a_repeticion_en_editor(self, palabra: str, parrafo: int):
         editor = self.editor_canvas.editor_texto
@@ -967,6 +1017,8 @@ class MainWindow(QMainWindow):
                 "pagina_margen_izq_mm": str(cfg_p["margen_izq_mm"]),
                 "pagina_margen_der_mm": str(cfg_p["margen_der_mm"]),
                 "estructura_libro": getattr(self, "_estructura_libro", "continua"),
+                "cronologia_capitulos_json": json.dumps(self._cronologia_capitulos or {}, ensure_ascii=False),
+                "arcos_narrativos_json": json.dumps(self._arcos_narrativos or {}, ensure_ascii=False),
                 **({"carpeta_respaldos": self.carpeta_respaldos} if self.carpeta_respaldos else {}),
             },
             diario_hoy=(date.today().isoformat(), total_palabras, franja_horaria_actual()),

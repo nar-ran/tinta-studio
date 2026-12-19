@@ -15,6 +15,7 @@ from src.core.backup_service import (
     obtener_ultimo_respaldo,
 )
 from src.core.icon_manager import obtener_icono
+from src.core.literary_analysis import MULETILLAS_DEFECTO
 from src.core.theme_manager import (
     PAPELES_COLORES,
     TEMAS,
@@ -573,6 +574,7 @@ class PreferencesDialog(QDialog):
         self.chk_ritmo = Interruptor(True)
         self.chk_repeticiones = Interruptor(True)
         self.chk_sinonimos = Interruptor(True)
+        self.chk_arcos = Interruptor(False)
         self.chk_diario = Interruptor(True)
         self.chk_notas = Interruptor(True)
         self.chk_corrector = Interruptor(False)
@@ -592,6 +594,8 @@ class PreferencesDialog(QDialog):
              "Avisa si un personaje no aparece en N capítulos.", "Ficha, Grafo, Alertas"),
             (self.chk_sinonimos, "ph.book-open", "Sinónimos locales",
              "Sugiere alternativas del tesauro español al seleccionar una palabra.", "Inspector derecho · Sinónimos"),
+            (self.chk_arcos, "ph.git-branch", "Checklist de arcos narrativos",
+             "Seguimiento de puntos clave de estructura (por libro o por capítulo).", "Inspector derecho · Arcos"),
             (self.chk_diario, "ph.calendar-check", "Diario y racha de escritura",
              "Registra palabras diarias, racha consecutiva y mejor franja horaria.", "Inspector derecho · Diario"),
             (self.chk_notas, "ph.note-pencil", "Notas de escena",
@@ -639,6 +643,14 @@ class PreferencesDialog(QDialog):
             lista_lay.addWidget(fila)
 
         layout.addWidget(lista_frame)
+
+        lbl_mul = QLabel("MULETILLAS DETECTADAS (SEPARADAS POR COMAS, 1–3 PALABRAS)")
+        lbl_mul.setObjectName("pref_sec_titulo")
+        layout.addWidget(lbl_mul)
+
+        self.input_muletillas = QLineEdit()
+        self.input_muletillas.setPlaceholderText(", ".join(MULETILLAS_DEFECTO))
+        layout.addWidget(self.input_muletillas)
 
         pie = QHBoxLayout()
         pie.setSpacing(6)
@@ -807,11 +819,14 @@ class PreferencesDialog(QDialog):
         self.chk_ritmo.setChecked(self._settings.value("inspector/ritmo", True, type=bool))
         self.chk_repeticiones.setChecked(self._settings.value("inspector/repeticiones", True, type=bool))
         self.chk_sinonimos.setChecked(self._settings.value("inspector/sinonimos", True, type=bool))
+        self.chk_arcos.setChecked(self._settings.value("inspector/arcos", False, type=bool))
         self.chk_diario.setChecked(self._settings.value("inspector/diario", True, type=bool))
         self.chk_notas.setChecked(self._settings.value("inspector/notas", True, type=bool))
         self.chk_corrector.setChecked(self._settings.value("editor/corrector_ortografico", False, type=bool))
         self.chk_olvidados.setChecked(self._settings.value("herramientas/olvidados_activo", True, type=bool))
         self.spin_olvidados.setValue(max(2, min(10, int(self._settings.value("herramientas/olvidados_umbral", 3, type=int) or 3))))
+        raw_mul = str(self._settings.value("herramientas/muletillas", "") or "").strip()
+        self.input_muletillas.setText(raw_mul if raw_mul else ", ".join(MULETILLAS_DEFECTO))
         self._actualizar_estado_herramientas()
 
         auto_ms = int(self._settings.value("seguridad/autoguardado_ms", 3000))
@@ -920,11 +935,13 @@ class PreferencesDialog(QDialog):
         self._settings.setValue("inspector/ritmo", self.chk_ritmo.isChecked())
         self._settings.setValue("inspector/repeticiones", self.chk_repeticiones.isChecked())
         self._settings.setValue("inspector/sinonimos", self.chk_sinonimos.isChecked())
+        self._settings.setValue("inspector/arcos", self.chk_arcos.isChecked())
         self._settings.setValue("inspector/diario", self.chk_diario.isChecked())
         self._settings.setValue("inspector/notas", self.chk_notas.isChecked())
         self._settings.setValue("editor/corrector_ortografico", self.chk_corrector.isChecked())
         self._settings.setValue("herramientas/olvidados_activo", self.chk_olvidados.isChecked())
         self._settings.setValue("herramientas/olvidados_umbral", self.spin_olvidados.value())
+        self._settings.setValue("herramientas/muletillas", self.input_muletillas.text().strip())
         self._settings.setValue("seguridad/autoguardado_ms", self.combo_autoguardado.currentData())
         self._settings.setValue("seguridad/respaldo_auto", self.combo_respaldo_auto.currentData())
         self._settings.setValue("seguridad/copias_conservar", self.combo_copias.currentData())
@@ -946,6 +963,7 @@ class PreferencesDialog(QDialog):
                 "ritmo": self.chk_ritmo.isChecked(),
                 "repeticiones": self.chk_repeticiones.isChecked(),
                 "sinonimos": self.chk_sinonimos.isChecked(),
+                "arcos": self.chk_arcos.isChecked(),
                 "diario": self.chk_diario.isChecked(),
                 "notas": self.chk_notas.isChecked(),
                 "corrector": self.chk_corrector.isChecked(),

@@ -5,6 +5,8 @@ from datetime import date
 from PySide6.QtCore import QPoint, QRect, QSettings, QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QPainter, QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -20,12 +22,16 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.literary_analysis import (
+    MULETILLAS_DEFECTO,
     analizar_ritmo_detallado,
     buscar_sinonimos,
     calcular_fernandez_huerta,
     calcular_racha_y_franja,
+    calcular_tiempo_lectura_minutos,
+    detectar_muletillas,
     detectar_repeticiones_cercanas,
 )
+from src.core.texto import etiqueta_capitulo_en_lista
 from src.core.theme_manager import obtener_paleta
 
 
@@ -128,6 +134,16 @@ class _MiniRitmoBarChart(QWidget):
             painter.fillRect(int(i * paso), h - bh, int(bar_w), bh, col)
 
 
+HITOS_ARCO = (
+    ("incidente", "Incidente incitador"),
+    ("giro_1", "Primer punto de giro"),
+    ("punto_medio", "Punto medio"),
+    ("crisis", "Crisis"),
+    ("climax", "Clímax"),
+    ("resolucion", "Resolución"),
+)
+
+
 class SidebarInspector(QFrame):
     notas_cambiadas = Signal(str)
     buscar_palabra = Signal(str)
@@ -135,11 +151,17 @@ class SidebarInspector(QFrame):
     ir_a_parrafo = Signal(int)
     reemplazar_sinonimo = Signal(str)
     personaje_olvidado_clicado = Signal(str)
+    arcos_cambiados = Signal(dict)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
         self.tema = tema
         self._genero_actual = "Novela"
+        self._arcos_data: dict = {}
+        self._arcos_estructura: str = "continua"
+        self._arcos_cap_id: str = ""
+        self._arcos_combos: dict[str, QComboBox] = {}
+        self._arcos_checks: dict[str, QCheckBox] = {}
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("sidebar_inspector")
         self.setFixedWidth(250)
@@ -165,6 +187,7 @@ class SidebarInspector(QFrame):
         self.bloque_ritmo = self._crear_bloque_ritmo()
         self.bloque_repeticiones = self._crear_bloque_repeticiones()
         self.bloque_sinonimos = self._crear_bloque_sinonimos()
+        self.bloque_arcos = self._crear_bloque_arcos()
         self.bloque_diario = self._crear_bloque_diario()
         self.bloque_notas = self._crear_bloque_notas()
 
@@ -173,6 +196,7 @@ class SidebarInspector(QFrame):
             self.bloque_ritmo,
             self.bloque_repeticiones,
             self.bloque_sinonimos,
+            self.bloque_arcos,
             self.bloque_diario,
             self.bloque_notas,
         ):
@@ -260,6 +284,10 @@ class SidebarInspector(QFrame):
         self.barra_ritmo.setValue(0)
         layout.addWidget(self.barra_ritmo)
 
+        self.lbl_tiempo_lectura = QLabel("Lectura: —")
+        self.lbl_tiempo_lectura.setObjectName("inspector_texto_secundario")
+        layout.addWidget(self.lbl_tiempo_lectura)
+
         self.btn_ritmo_detalle = QPushButton("Ver detalle ▸")
         self.btn_ritmo_detalle.setObjectName("inspector_btn_detalle")
         self.btn_ritmo_detalle.setCheckable(True)
@@ -341,6 +369,130 @@ class SidebarInspector(QFrame):
         frame.hide()
         return frame
 
+    def _crear_bloque_arcos(self) -> QFrame:
+        frame = QFrame()
+        frame.setObjectName("inspector_bloque")
+        layout = QVBoxLayout(frame)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(8)
+
+        self.btn_arcos_toggle = QPushButton("ARCOS NARRATIVOS ▾")
+        self.btn_arcos_toggle.setObjectName("inspector_subtitulo")
+        self.btn_arcos_toggle.setCheckable(True)
+        self.btn_arcos_toggle.setChecked(True)
+        self.btn_arcos_toggle.setFlat(True)
+        self.btn_arcos_toggle.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_arcos_toggle.setStyleSheet("text-align: left; padding: 0; border: none;")
+        self.btn_arcos_toggle.toggled.connect(self._toggle_arcos)
+        layout.addWidget(self.btn_arcos_toggle)
+
+        self.panel_arcos_contenido = QWidget()
+        ac_lay = QVBoxLayout(self.panel_arcos_contenido)
+        ac_lay.setContentsMargins(0, 2, 0, 0)
+        ac_lay.setSpacing(6)
+
+        for clave, titulo in HITOS_ARCO:
+            lbl = QLabel(titulo)
+            lbl.setObjectName("inspector_texto_secundario")
+            ac_lay.addWidget(lbl)
+
+            combo = QComboBox()
+            combo.setFixedHeight(26)
+            combo.currentIndexChanged.connect(lambda _idx, c=clave: self._on_arco_combo_cambiado(c))
+            ac_lay.addWidget(combo)
+            self._arcos_combos[clave] = combo
+
+            chk = QCheckBox("Completado en este capítulo")
+            chk.toggled.connect(lambda checked, c=clave: self._on_arco_check_cambiado(c, checked))
+            chk.hide()
+            ac_lay.addWidget(chk)
+            self._arcos_checks[clave] = chk
+
+        self.lbl_arcos_sugerencia = QLabel("")
+        self.lbl_arcos_sugerencia.setObjectName("inspector_texto_secundario")
+        self.lbl_arcos_sugerencia.setWordWrap(True)
+        self.lbl_arcos_sugerencia.hide()
+        ac_lay.addWidget(self.lbl_arcos_sugerencia)
+
+        layout.addWidget(self.panel_arcos_contenido)
+        return frame
+
+    def _toggle_arcos(self, abierto: bool):
+        self.panel_arcos_contenido.setVisible(abierto)
+        self.btn_arcos_toggle.setText("ARCOS NARRATIVOS ▾" if abierto else "ARCOS NARRATIVOS ▸")
+
+    def _on_arco_combo_cambiado(self, clave: str):
+        combo = self._arcos_combos.get(clave)
+        if not combo:
+            return
+        cap_id = combo.currentData() or ""
+        libro_map = dict(self._arcos_data.get("libro") or {})
+        if cap_id:
+            libro_map[clave] = cap_id
+        else:
+            libro_map.pop(clave, None)
+        self._arcos_data["libro"] = libro_map
+        self.arcos_cambiados.emit(dict(self._arcos_data))
+
+    def _on_arco_check_cambiado(self, clave: str, checked: bool):
+        if not self._arcos_cap_id:
+            return
+        por_cap = dict(self._arcos_data.get("por_capitulo") or {})
+        cap_map = dict(por_cap.get(self._arcos_cap_id) or {})
+        cap_map[clave] = bool(checked)
+        por_cap[self._arcos_cap_id] = cap_map
+        self._arcos_data["por_capitulo"] = por_cap
+        self.arcos_cambiados.emit(dict(self._arcos_data))
+
+    def actualizar_arcos(
+        self,
+        capitulos: list[dict],
+        estructura_libro: str = "continua",
+        cap_activo_id: str = "",
+        arcos_data: dict | None = None,
+        pct_avance: float = 0.0,
+    ):
+        self._arcos_estructura = "episodica" if str(estructura_libro).lower() == "episodica" else "continua"
+        self._arcos_cap_id = cap_activo_id or ""
+        if arcos_data is not None:
+            self._arcos_data = dict(arcos_data)
+
+        es_ep = (self._arcos_estructura == "episodica")
+        libro_map = dict(self._arcos_data.get("libro") or {})
+        cap_map = dict((self._arcos_data.get("por_capitulo") or {}).get(self._arcos_cap_id) or {})
+
+        for clave, _ in HITOS_ARCO:
+            combo = self._arcos_combos[clave]
+            chk = self._arcos_checks[clave]
+            combo.setVisible(not es_ep)
+            chk.setVisible(es_ep)
+            if not es_ep:
+                with QSignalBlocker(combo):
+                    combo.clear()
+                    combo.addItem("— Sin asignar —", "")
+                    for idx, cap in enumerate(capitulos):
+                        etiq = etiqueta_capitulo_en_lista(capitulos, idx)
+                        tit = (cap.get("titulo") or "").strip()
+                        combo.addItem(f"{etiq}: {tit}" if tit else etiq, cap.get("id", ""))
+                    sel_id = libro_map.get(clave, "")
+                    idx_sel = combo.findData(sel_id)
+                    combo.setCurrentIndex(idx_sel if idx_sel >= 0 else 0)
+            else:
+                with QSignalBlocker(chk):
+                    chk.setChecked(bool(cap_map.get(clave, False)))
+
+        # Sugerencia discreta (sin ventanas emergentes)
+        sugerencia = ""
+        if not es_ep:
+            if pct_avance >= 0.25 and not libro_map.get("incidente"):
+                sugerencia = f"Llevas el {int(round(pct_avance * 100))} % del manuscrito y no has marcado el incidente incitador."
+            elif pct_avance >= 0.55 and not libro_map.get("punto_medio"):
+                sugerencia = f"Llevas el {int(round(pct_avance * 100))} % del manuscrito y falta el punto medio."
+            elif pct_avance >= 0.85 and not libro_map.get("climax"):
+                sugerencia = f"Llevas el {int(round(pct_avance * 100))} % del manuscrito y falta el clímax."
+        self.lbl_arcos_sugerencia.setText(sugerencia)
+        self.lbl_arcos_sugerencia.setVisible(bool(sugerencia))
+
     def _crear_bloque_diario(self) -> QFrame:
         frame = QFrame()
         frame.setObjectName("inspector_bloque")
@@ -400,6 +552,7 @@ class SidebarInspector(QFrame):
             "ritmo": settings.value("inspector/ritmo", True, type=bool),
             "repeticiones": settings.value("inspector/repeticiones", True, type=bool),
             "sinonimos": self._sinonimos_habilitados,
+            "arcos": settings.value("inspector/arcos", False, type=bool),
             "diario": settings.value("inspector/diario", True, type=bool),
             "notas": settings.value("inspector/notas", True, type=bool),
         })
@@ -412,6 +565,7 @@ class SidebarInspector(QFrame):
             self.bloque_sinonimos.hide()
         else:
             self.bloque_sinonimos.setVisible(bool(self._ultima_palabra_sinonimos))
+        self.bloque_arcos.setVisible(bool(vis.get("arcos", False)))
         self.bloque_diario.setVisible(bool(vis.get("diario", True)))
         self.bloque_notas.setVisible(bool(vis.get("notas", True)))
 
@@ -528,9 +682,20 @@ class SidebarInspector(QFrame):
         texto: str,
         registros_diario: list | None = None,
         nombres_personajes: set[str] | None = None,
+        palabras_manuscrito: int = 0,
     ):
         pal_tema = obtener_paleta(self.tema)
         if not self.bloque_ritmo.isHidden():
+            pal_cap = len([p for p in (texto or "").split() if p.strip()])
+            min_cap = calcular_tiempo_lectura_minutos(pal_cap)
+            if palabras_manuscrito > 0:
+                min_lib = calcular_tiempo_lectura_minutos(palabras_manuscrito)
+                self.lbl_tiempo_lectura.setText(f"Lectura: {min_cap} min · Libro: {min_lib} min")
+            elif pal_cap > 0:
+                self.lbl_tiempo_lectura.setText(f"Lectura: {min_cap} min")
+            else:
+                self.lbl_tiempo_lectura.setText("Lectura: —")
+
             idx, etiq = calcular_fernandez_huerta(texto)
             if idx > 0:
                 self.lbl_ritmo_valor.setText(f"{int(round(idx))}/100 · {etiq}")
@@ -581,8 +746,13 @@ class SidebarInspector(QFrame):
                     w.deleteLater()
 
             reps = detectar_repeticiones_cercanas(texto, top_n=12, nombres_personajes=nombres_personajes)
-            if not reps:
-                lbl = QLabel("Sin repeticiones cercanas.")
+            settings = QSettings("Tinta Studio", "TintaStudio")
+            raw_mul = str(settings.value("herramientas/muletillas", "") or "").strip()
+            lista_mul = [m.strip() for m in raw_mul.split(",") if m.strip()] if raw_mul else MULETILLAS_DEFECTO
+            muls = detectar_muletillas(texto, lista_muletillas=lista_mul, top_n=6)
+
+            if not reps and not muls:
+                lbl = QLabel("Sin repeticiones ni muletillas.")
                 lbl.setObjectName("inspector_texto_secundario")
                 lbl.setWordWrap(True)
                 self.layout_repeticiones.addWidget(lbl)
@@ -604,6 +774,18 @@ class SidebarInspector(QFrame):
                     lbl_mas = QLabel(f"y {len(reps) - 6} más…")
                     lbl_mas.setObjectName("inspector_texto_secundario")
                     self.layout_repeticiones.addWidget(lbl_mas)
+                for mul in muls:
+                    m_txt = mul["palabra"]
+                    cnt = mul["cantidad"]
+                    par = mul["parrafo"]
+                    fila_m = self._crear_fila_alerta(
+                        pal_tema["gold"],
+                        f"“{m_txt}”",
+                        f"×{cnt}",
+                        f"Muletilla (> 1/300 pal.) · párrafo {par}",
+                        lambda _=False, p=m_txt, n=par: self._emitir_repeticion(p, n),
+                    )
+                    self.layout_repeticiones.addWidget(fila_m)
 
         if not self.bloque_diario.isHidden():
             racha, franja = calcular_racha_y_franja(registros_diario or [])
