@@ -11,7 +11,9 @@ from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat, QTextDocument
 
 _RUTA_TESAURO = Path(__file__).resolve().parent.parent.parent / "assets" / "sinonimos_es.json"
-_RUTA_DICC_ES = Path(__file__).resolve().parent.parent.parent / "assets" / "dictionaries" / "es_ES"
+_DIR_DICTS = Path(__file__).resolve().parent.parent.parent / "assets" / "dictionaries"
+_RUTA_DICC_ES = _DIR_DICTS / "es_ES"
+_RUTA_DICC_EN = _DIR_DICTS / "en_US"
 
 _PALABRAS_BASE_ES: frozenset[str] = frozenset({
     "el", "la", "los", "las", "un", "una", "unos", "unas", "lo", "al", "del",
@@ -29,21 +31,26 @@ _PALABRAS_BASE_ES: frozenset[str] = frozenset({
 
 _RE_ROMANO = re.compile(r"^[IVXLCDM]+$")
 _RE_URL = re.compile(r"(https?://\S+|www\.\S+)", re.IGNORECASE)
-_HUNSPELL_ES_CACHE = None
-_HUNSPELL_INTENTADO = False
+_HUNSPELL_CACHE: dict[str, object | None] = {}
+
+
+def obtener_diccionario_hunspell(idioma: str = "es"):
+    clave = "en" if str(idioma or "").lower().startswith("en") else "es"
+    if clave not in _HUNSPELL_CACHE:
+        ruta = _RUTA_DICC_EN if clave == "en" else _RUTA_DICC_ES
+        dicc = None
+        if ruta.with_suffix(".dic").exists() and ruta.with_suffix(".aff").exists():
+            try:
+                from spylls.hunspell import Dictionary
+                dicc = Dictionary.from_files(str(ruta))
+            except Exception:
+                dicc = None
+        _HUNSPELL_CACHE[clave] = dicc
+    return _HUNSPELL_CACHE[clave]
 
 
 def _obtener_diccionario_hunspell():
-    global _HUNSPELL_ES_CACHE, _HUNSPELL_INTENTADO
-    if not _HUNSPELL_INTENTADO:
-        _HUNSPELL_INTENTADO = True
-        if _RUTA_DICC_ES.with_suffix(".dic").exists() and _RUTA_DICC_ES.with_suffix(".aff").exists():
-            try:
-                from spylls.hunspell import Dictionary
-                _HUNSPELL_ES_CACHE = Dictionary.from_files(str(_RUTA_DICC_ES))
-            except Exception:
-                _HUNSPELL_ES_CACHE = None
-    return _HUNSPELL_ES_CACHE
+    return obtener_diccionario_hunspell("es")
 
 
 def _cargar_vocabulario_es() -> frozenset[str]:
