@@ -166,14 +166,17 @@ def calcular_menciones_proyecto(
     aliases_por_pj = {
         str(p["id"]): lista_alias_personaje(p) for p in personajes if p.get("id")
     }
+    hashes_alias = {
+        pid: hashlib.sha1("|".join(sorted(als)).encode("utf-8", errors="ignore")).hexdigest()[:16]
+        for pid, als in aliases_por_pj.items()
+    }
 
     for cap in capitulos:
         cid = str(cap.get("id", "") or "")
         if not cid:
             continue
-        texto_plano = cap.get("_texto_plano")
-        if texto_plano is None:
-            texto_plano = html_a_texto_plano(cap.get("contenido", ""))
+        contenido_raw = str(cap.get("contenido", "") or "")
+        h_cap = hashlib.sha1(contenido_raw.encode("utf-8", errors="ignore")).hexdigest()[:16]
 
         pendientes_pj: list[dict] = []
         hashes_pj: dict[str, str] = {}
@@ -181,7 +184,7 @@ def calcular_menciones_proyecto(
             pid = str(pj.get("id", "") or "")
             if not pid:
                 continue
-            h = hash_capitulo_alias(texto_plano, aliases_por_pj.get(pid, []))
+            h = hashlib.sha1(f"{h_cap}:{hashes_alias.get(pid, '')}".encode("ascii")).hexdigest()[:16]
             hashes_pj[pid] = h
             cached = cache_map.get((pid, cid))
             if cached and cached.get("hash_texto") == h:
@@ -193,6 +196,9 @@ def calcular_menciones_proyecto(
                 pendientes_pj.append(pj)
 
         if pendientes_pj:
+            texto_plano = cap.get("_texto_plano")
+            if texto_plano is None:
+                texto_plano = html_a_texto_plano(contenido_raw)
             contados = contar_menciones_texto(texto_plano, pendientes_pj)
             for pj in pendientes_pj:
                 pid = str(pj["id"])

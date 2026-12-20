@@ -785,6 +785,37 @@ class ThemeManager(QObject):
         self._idioma = idioma if idioma in ("es", "en") else "es"
         self._settings.setValue("idioma_ui", self._idioma)
 
+    def aplicar_configuracion(
+        self,
+        tema: str | None = None,
+        papel: str | None = None,
+        qss_extra: str | None = None,
+        idioma: str | None = None,
+    ) -> bool:
+        """Aplica tema, papel y QSS personalizado en una sola emisión y solo si algo cambió."""
+        if idioma is not None:
+            self.establecer_idioma(idioma)
+
+        cambio = False
+        if tema is not None and tema in TEMAS and tema != self._tema:
+            self._tema = tema
+            self._settings.setValue("tema", tema)
+            cambio = True
+        if papel is not None and papel in PAPELES_COLORES and papel != self._papel:
+            self._papel = papel
+            self._settings.setValue("papel", papel)
+            cambio = True
+        if qss_extra is not None:
+            ruta_norm = qss_extra or ""
+            if ruta_norm != self._qss_extra_path:
+                self._qss_extra_path = ruta_norm
+                self._settings.setValue("qss_personalizado", ruta_norm)
+                cambio = True
+
+        if cambio:
+            self._emitir_cambio()
+        return cambio
+
 
 def obtener_estilo_lanzador(nombre_tema: str = "pergamino") -> str:
     """Genera la hoja de estilos QSS para el LauncherDialog según el tema."""

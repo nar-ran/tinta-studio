@@ -402,6 +402,11 @@ class MainWindow(QMainWindow):
         self._cargar_capitulo_inmediato(cap)
         caps_todos = self.sidebar_izq.obtener_todos_los_capitulos()
         self.vista_personajes.cargar_datos(pjs, rels, caps_todos)
+        settings_m = obtener_settings()
+        self._firma_menciones_prefs = (
+            bool(settings_m.value("herramientas/olvidados_activo", True, type=bool)),
+            int(settings_m.value("herramientas/olvidados_umbral", 3, type=int) or 3),
+        )
         self._recalcular_menciones_async()
 
         self._cambios_pendientes = False
@@ -446,7 +451,15 @@ class MainWindow(QMainWindow):
                 if activo_corr:
                     self._verificar_diccionario_corrector()
             self._actualizar_analisis_inspector()
-        self._recalcular_menciones_async()
+
+        settings = obtener_settings()
+        firma_menciones = (
+            bool(settings.value("herramientas/olvidados_activo", True, type=bool)),
+            int(settings.value("herramientas/olvidados_umbral", 3, type=int) or 3),
+        )
+        if firma_menciones != getattr(self, "_firma_menciones_prefs", None):
+            self._firma_menciones_prefs = firma_menciones
+            self._recalcular_menciones_async()
 
     def _recalcular_menciones_async(self, sincrono: bool = False) -> None:
         if self._tarea_menciones is not None:
@@ -464,11 +477,6 @@ class MainWindow(QMainWindow):
         self._menciones_en_curso = True
 
         def _tarea():
-            from src.core.menciones_service import html_a_texto_plano
-
-            for c in caps:
-                if "_texto_plano" not in c:
-                    c["_texto_plano"] = html_a_texto_plano(c.get("contenido", ""))
             cache = []
             if ruta and Path(ruta).exists():
                 try:
@@ -789,6 +797,7 @@ class MainWindow(QMainWindow):
             self._bloqueo_edicion_capitulo = False
 
             self.sidebar_der.establecer_notas(cap.get("notas", ""))
+            self.sidebar_der.marcar_analizando()
             self._actualizar_estadisticas()
             self._timer_analisis.start()
             self._on_paginacion_cambiada(

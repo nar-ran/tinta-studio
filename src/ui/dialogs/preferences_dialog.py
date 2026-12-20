@@ -1021,10 +1021,12 @@ class PreferencesDialog(QDialog):
         self._settings.setValue("seguridad/respaldo_auto", self.combo_respaldo_auto.currentData())
         self._settings.setValue("seguridad/copias_conservar", self.combo_copias.currentData())
 
-        self._tm.establecer_idioma(idioma)
-        self._tm.establecer_qss_personalizado(self._qss_custom)
-        self._tm.establecer_papel(papel)
-        self._tm.establecer_tema(tema)
+        self._tm.aplicar_configuracion(
+            tema=tema,
+            papel=papel,
+            qss_extra=self._qss_custom,
+            idioma=idioma,
+        )
 
         datos = {
             "idioma": idioma,

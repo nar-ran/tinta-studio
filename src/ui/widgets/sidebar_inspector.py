@@ -690,6 +690,34 @@ class SidebarInspector(QFrame):
         btn.clicked.connect(on_click)
         return btn
 
+    def marcar_analizando(self):
+        """Limpia datos de análisis previos y muestra 'Analizando…' mientras se recalcula."""
+        if not self.bloque_ritmo.isHidden():
+            self.lbl_tiempo_lectura.setText("Analizando…")
+            self.lbl_ritmo_valor.setText("Analizando…")
+            self.lbl_ritmo_valor.setObjectName("inspector_texto_secundario")
+            self.lbl_ritmo_valor.style().unpolish(self.lbl_ritmo_valor)
+            self.lbl_ritmo_valor.style().polish(self.lbl_ritmo_valor)
+            self.barra_ritmo.setValue(0)
+            self.grafico_ritmo.actualizar([], tema=self.tema)
+            while self.layout_parrafos_sobrecargados.count():
+                item = self.layout_parrafos_sobrecargados.takeAt(0)
+                if item.widget():
+                    w = item.widget()
+                    w.hide()
+                    w.deleteLater()
+
+        if not self.bloque_repeticiones.isHidden():
+            while self.layout_repeticiones.count():
+                item = self.layout_repeticiones.takeAt(0)
+                if item.widget():
+                    w = item.widget()
+                    w.hide()
+                    w.deleteLater()
+            lbl = QLabel("Analizando…")
+            lbl.setObjectName("inspector_texto_secundario")
+            self.layout_repeticiones.addWidget(lbl)
+
     def actualizar_analisis(
         self,
         texto: str,
