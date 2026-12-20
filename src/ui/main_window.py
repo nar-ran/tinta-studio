@@ -275,6 +275,7 @@ class MainWindow(QMainWindow):
         globales = [
             ("Nuevo capítulo", QKeySequence("Ctrl+N"), self.sidebar_izq.agregar_nuevo_capitulo),
             ("Renombrar capítulo", QKeySequence("F2"), self.sidebar_izq.renombrar_capitulo_seleccionado),
+            ("Ir a capítulo", QKeySequence("Ctrl+G"), self._ir_a_capitulo_atajo),
         ]
         for desc, secuencia, receptor in globales:
             accion = QAction(desc, self)
@@ -1430,6 +1431,11 @@ class MainWindow(QMainWindow):
                 self._izq_auto_oculto = False
                 self.sidebar_izq.show()
                 self.top_bar.act_panel_izq.setChecked(True)
+
+    def _ir_a_capitulo_atajo(self):
+        if not self.sidebar_izq.isVisible():
+            self.sidebar_izq.show()
+        self.sidebar_izq.enfocar_buscador_capitulos()
 
     def _toggle_sidebar_izq(self):
         if self.width() < 1000:

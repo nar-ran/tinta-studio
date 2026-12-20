@@ -7,7 +7,6 @@ from typing import Dict, List
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
-    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -23,6 +22,7 @@ from PySide6.QtWidgets import (
 from src.core.icon_manager import obtener_icono
 from src.core.texto import etiqueta_capitulo_en_lista
 from src.core.theme_manager import ThemeManager, obtener_paleta
+from src.ui.widgets.combo_capitulo import ComboCapitulo
 
 
 class _HitoCardFrame(QFrame):
@@ -217,7 +217,7 @@ class TimelineView(QWidget):
             lbl_ord_hist = QLabel("Orden en la historia:")
             lbl_ord_hist.setObjectName("tl_subtitulo")
             lbl_ord_hist.setToolTip("Posición cronológica en la historia (1 = primero en ocurrir).")
-            combo_ord = QComboBox()
+            combo_ord = ComboCapitulo()
             combo_ord.setToolTip("Orden en la historia")
             for num_o in range(1, max(1, total_caps) + 1):
                 combo_ord.addItem(str(num_o), num_o)

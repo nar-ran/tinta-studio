@@ -7,9 +7,9 @@ from PySide6.QtWidgets import (
     QScrollArea, QWidget, QDialog, QFormLayout, QLineEdit,
     QComboBox, QTextEdit, QMessageBox, QSplitter,
     QStackedWidget, QCheckBox, QButtonGroup, QSizePolicy, QStyle, QStyleOptionSlider,
-    QCompleter, QToolTip
+    QToolTip
 )
-from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QEvent, QStringListModel
+from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QEvent
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
     QCursor, QPolygonF, QPainterPath, QIcon, QPixmap
@@ -33,6 +33,7 @@ from src.core.narrative_graph import (
 )
 from src.core.texto import etiqueta_capitulo_en_lista, _normalizar_comparacion
 from src.core.theme_manager import ThemeManager, _rgba, obtener_paleta, obtener_estilo_dialogos
+from src.ui.widgets.combo_capitulo import ComboCapitulo
 from src.ui.widgets.flow_layout import FlowLayout
 from src.ui.widgets.overflow_bar import BarraConOverflow
 from src.ui.widgets.timeline_view import TimelineView
@@ -175,7 +176,7 @@ class _PersonajeDialog(QDialog):
             self.combo_categoria.setCurrentText(cat_inicial)
         form_comun.addRow("Categoría:", self.combo_categoria)
 
-        self.combo_aparicion = QComboBox()
+        self.combo_aparicion = ComboCapitulo()
         val_ap = int(personaje.get("primera_aparicion", 1)) if personaje else 1
         _poblar_combo_capitulos(
             self.combo_aparicion,
@@ -595,7 +596,7 @@ class _RelacionDialog(QDialog):
         form.addRow("", self.lbl_desc_tipo)
 
         limite_cap = max(1, max_cap)
-        self.combo_capitulo = QComboBox()
+        self.combo_capitulo = ComboCapitulo()
         val_cap = int(relacion.get("capitulo", capitulo_actual)) if relacion else int(capitulo_actual)
         _poblar_combo_capitulos(
             self.combo_capitulo,
@@ -1634,19 +1635,15 @@ class CharacterGraphView(QFrame):
         self.lbl_cap_activo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         tl_top.addWidget(self.lbl_cap_activo, 1)
 
-        self.input_ir_a_capitulo = QLineEdit()
-        self.input_ir_a_capitulo.setObjectName("graph_ir_a_cap")
+        self.combo_ir_a_capitulo = ComboCapitulo()
+        self.combo_ir_a_capitulo.setObjectName("graph_ir_a_cap")
+        self.combo_ir_a_capitulo.setFixedWidth(210)
+        self.combo_ir_a_capitulo.capitulo_elegido.connect(self._ir_a_capitulo_desde_combo)
+        self.input_ir_a_capitulo = self.combo_ir_a_capitulo.lineEdit()
         self.input_ir_a_capitulo.setPlaceholderText("Ir a… (nº o título)")
-        self.input_ir_a_capitulo.setFixedWidth(185)
         self.input_ir_a_capitulo.setClearButtonEnabled(True)
-        self._modelo_ir_a = QStringListModel([], self)
-        self._completer_ir_a = QCompleter(self._modelo_ir_a, self)
-        self._completer_ir_a.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        self._completer_ir_a.setFilterMode(Qt.MatchFlag.MatchContains)
-        self._completer_ir_a.activated.connect(self._ir_a_capitulo_por_texto)
-        self.input_ir_a_capitulo.setCompleter(self._completer_ir_a)
         self.input_ir_a_capitulo.returnPressed.connect(self._ir_a_capitulo_enter)
-        tl_top.addWidget(self.input_ir_a_capitulo)
+        tl_top.addWidget(self.combo_ir_a_capitulo)
         tl_root.addLayout(tl_top)
 
         t_layout = QHBoxLayout()
@@ -2099,8 +2096,22 @@ class CharacterGraphView(QFrame):
 
         if hasattr(self, "slider_capitulo"):
             self.slider_capitulo.establecer_marcas_bloque(marcas, self.paleta.get("gold", "#8F6B3E"))
-        if hasattr(self, "_modelo_ir_a"):
-            self._modelo_ir_a.setStringList(items_busq)
+        if hasattr(self, "combo_ir_a_capitulo"):
+            self.combo_ir_a_capitulo.blockSignals(True)
+            self.combo_ir_a_capitulo.clear()
+            for i, txt in enumerate(items_busq):
+                self.combo_ir_a_capitulo.addItem(txt, i + 1)
+            self.combo_ir_a_capitulo.setCurrentIndex(-1)
+            if self.input_ir_a_capitulo is not None:
+                self.input_ir_a_capitulo.clear()
+            self.combo_ir_a_capitulo.blockSignals(False)
+
+    def _ir_a_capitulo_desde_combo(self, row: int) -> None:
+        if 0 <= row < self.combo_ir_a_capitulo.count():
+            pos = int(self.combo_ir_a_capitulo.itemData(row) or (row + 1))
+            self.slider_capitulo.setValue(pos)
+            if self.input_ir_a_capitulo is not None:
+                self.input_ir_a_capitulo.clear()
 
     def _ir_a_capitulo_por_texto(self, texto: str) -> None:
         pos = getattr(self, "_mapa_ir_a", {}).get(str(texto or "").strip().lower())

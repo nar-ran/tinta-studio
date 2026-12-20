@@ -18,6 +18,7 @@ from src.core.modelo import Capitulo
 from src.core.texto import etiqueta_capitulo_en_lista
 from src.core.theme_manager import obtener_paleta, fuente_interfaz, ThemeManager
 from src.core.icon_manager import obtener_icono
+from src.ui.widgets.combo_capitulo import normalizar_busqueda_capitulo
 
 
 class CapituloListModel(QAbstractListModel):
@@ -302,6 +303,33 @@ class SidebarManuscript(QFrame):
 
         layout.addWidget(header)
 
+        busq_wrap = QFrame()
+        busq_lay = QVBoxLayout(busq_wrap)
+        busq_lay.setContentsMargins(10, 4, 10, 4)
+        busq_lay.setSpacing(2)
+
+        self.input_buscar_capitulo = QLineEdit()
+        self.input_buscar_capitulo.setObjectName("sidebar_buscar_capitulo")
+        self.input_buscar_capitulo.setPlaceholderText("Buscar capítulo… (Ctrl+G)")
+        self.input_buscar_capitulo.setClearButtonEnabled(True)
+        self.input_buscar_capitulo.textChanged.connect(self._aplicar_filtro_capitulos)
+        busq_lay.addWidget(self.input_buscar_capitulo)
+
+        self.lbl_filtro_nota = QLabel("Quita el filtro para reordenar")
+        self.lbl_filtro_nota.setObjectName("sidebar_filtro_nota")
+        self.lbl_filtro_nota.setStyleSheet(f"color: {self.paleta['dim']}; font-size: 10px;")
+        self.lbl_filtro_nota.hide()
+        busq_lay.addWidget(self.lbl_filtro_nota)
+
+        QShortcut(
+            QKeySequence(Qt.Key.Key_Escape),
+            self.input_buscar_capitulo,
+            activated=self.limpiar_filtro_capitulos,
+            context=Qt.ShortcutContext.WidgetWithChildrenShortcut,
+        )
+
+        layout.addWidget(busq_wrap)
+
         self.modelo = CapituloListModel(parent=self)
         self.lista_capitulos = _CapituloListView()
         self.lista_capitulos.setObjectName("lista_capitulos")
@@ -343,8 +371,35 @@ class SidebarManuscript(QFrame):
         self.tema = paleta.get("id", self.tema)
         self.paleta = dict(paleta)
         self.btn_nuevo.setIcon(obtener_icono("ph.plus", color=self.paleta["blue"], tamano=12))
+        if hasattr(self, "lbl_filtro_nota"):
+            self.lbl_filtro_nota.setStyleSheet(f"color: {self.paleta['dim']}; font-size: 10px;")
         self.delegate.actualizar_tema(self.tema)
         self.lista_capitulos.viewport().update()
+
+    def enfocar_buscador_capitulos(self) -> None:
+        self.input_buscar_capitulo.setFocus()
+        self.input_buscar_capitulo.selectAll()
+
+    def limpiar_filtro_capitulos(self) -> None:
+        self.input_buscar_capitulo.clear()
+
+    def _aplicar_filtro_capitulos(self, texto: str) -> None:
+        filtro = normalizar_busqueda_capitulo(texto)
+        hay_filtro = bool(filtro)
+        self.lista_capitulos.setDragEnabled(not hay_filtro)
+        self.lista_capitulos.setAcceptDrops(not hay_filtro)
+        self.lbl_filtro_nota.setVisible(hay_filtro)
+
+        for row in range(self.modelo.rowCount()):
+            if not hay_filtro:
+                self.lista_capitulos.setRowHidden(row, False)
+                continue
+            idx = self.modelo.index(row, 0)
+            cap = idx.data(Qt.ItemDataRole.UserRole) or {}
+            tit = cap.titulo if hasattr(cap, "titulo") else str(cap.get("titulo", "") if isinstance(cap, dict) else "")
+            etiq = self.delegate._etiqueta_para_index(idx)
+            texto_fila = normalizar_busqueda_capitulo(f"{etiq} {tit}")
+            self.lista_capitulos.setRowHidden(row, filtro not in texto_fila)
 
     def fila_actual(self) -> int:
         return self._fila_actual()

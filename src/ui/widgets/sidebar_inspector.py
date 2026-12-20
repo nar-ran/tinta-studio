@@ -6,7 +6,6 @@ from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QPainter, QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -22,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.config import obtener_settings
+from src.ui.widgets.combo_capitulo import ComboCapitulo
 from src.core.literary_analysis import (
     MULETILLAS_DEFECTO,
     analizar_ritmo_detallado,
@@ -162,7 +162,7 @@ class SidebarInspector(QFrame):
         self._arcos_data: dict = {}
         self._arcos_estructura: str = "continua"
         self._arcos_cap_id: str = ""
-        self._arcos_combos: dict[str, QComboBox] = {}
+        self._arcos_combos: dict[str, ComboCapitulo] = {}
         self._arcos_checks: dict[str, QCheckBox] = {}
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("sidebar_inspector")
@@ -398,7 +398,7 @@ class SidebarInspector(QFrame):
             lbl.setObjectName("inspector_texto_secundario")
             ac_lay.addWidget(lbl)
 
-            combo = QComboBox()
+            combo = ComboCapitulo()
             combo.setFixedHeight(26)
             combo.currentIndexChanged.connect(lambda _idx, c=clave: self._on_arco_combo_cambiado(c))
             ac_lay.addWidget(combo)
