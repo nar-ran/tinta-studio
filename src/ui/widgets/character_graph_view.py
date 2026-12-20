@@ -54,7 +54,7 @@ def _poblar_combo_capitulos(
             etiq = etiqueta_capitulo_en_lista(caps, idx, catalogos_seccion)
             tit = (caps[idx].get("titulo") or "").strip()
             texto = (
-                f"{etiq}: {tit}"
+                f"{etiq} · {tit}"
                 if tit and _normalizar_comparacion(tit) != _normalizar_comparacion(etiq)
                 else etiq
             )
@@ -64,6 +64,9 @@ def _poblar_combo_capitulos(
     idx_sel = combo.findData(max(1, int(valor_actual)))
     if idx_sel >= 0:
         combo.setCurrentIndex(idx_sel)
+    le = combo.lineEdit()
+    if le is not None:
+        le.setCursorPosition(0)
 
 
 PARES_VINCULO: tuple[tuple[str, str, str], ...] = (
@@ -3069,7 +3072,7 @@ class CharacterGraphView(QFrame):
             return
         dlg = _RelacionDialog(
             todos,
-            capitulo_actual=self.capitulo_activo,
+            capitulo_actual=self.slider_capitulo.value() or self.capitulo_activo,
             max_cap=self.slider_capitulo.maximum(),
             tema=self.tema,
             parent=self,
@@ -3093,7 +3096,7 @@ class CharacterGraphView(QFrame):
             return
         dlg = _RelacionDialog(
             todos,
-            capitulo_actual=self.capitulo_activo,
+            capitulo_actual=self.slider_capitulo.value() or self.capitulo_activo,
             max_cap=self.slider_capitulo.maximum(),
             relacion=relacion,
             tema=self.tema,

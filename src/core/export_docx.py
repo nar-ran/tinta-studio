@@ -361,7 +361,7 @@ def exportar_a_docx(
         for _ in range(6):
             doc.add_paragraph()
 
-        p_tit = doc.add_paragraph()
+        p_tit = doc.add_paragraph(style="Title")
         p_tit.alignment = WD_ALIGN_PARAGRAPH.CENTER
         r_tit = p_tit.add_run(titulo_obra.upper())
         r_tit.bold = True
@@ -377,6 +377,12 @@ def exportar_a_docx(
 
         doc.add_page_break()
 
+    if "Heading 1" in doc.styles:
+        st_h1 = doc.styles["Heading 1"]
+        st_h1.font.name = fuente_base
+        st_h1.font.size = Pt(14)
+        st_h1.font.bold = True
+
     for idx, cap in enumerate(capitulos):
         if idx > 0:
             doc.add_page_break()
@@ -385,7 +391,7 @@ def exportar_a_docx(
         titulo = cap.get("titulo", "")
         encabezado = cap.get("encabezado_export") or (f"{num}: {titulo}".upper() if num else titulo.upper())
 
-        p_cap = doc.add_paragraph()
+        p_cap = doc.add_paragraph(style="Heading 1")
         p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p_cap.paragraph_format.space_before = Pt(24)
         p_cap.paragraph_format.space_after = Pt(18)

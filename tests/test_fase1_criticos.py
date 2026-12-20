@@ -3,6 +3,7 @@ import sqlite3
 import stat
 import zipfile
 from pathlib import Path
+import pytest
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QMessageBox
 
@@ -47,6 +48,18 @@ def test_1_2_archivo_corrupto_no_carga_ejemplos(qtbot, tmp_path, monkeypatch):
 
 
 def test_1_3_error_guardado_solo_lectura_y_barra_estado(qtbot, tmp_path, monkeypatch):
+    es_root = getattr(os, "geteuid", lambda: -1)() == 0
+    es_admin_win = False
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            es_admin_win = bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            es_admin_win = False
+    if es_root or es_admin_win:
+        pytest.skip("Los permisos de solo lectura no aplican como administrador/root")
+
     ruta = tmp_path / "solo_lectura.tinta"
     crear_nuevo_proyecto(ruta, "Obra Protegida")
 

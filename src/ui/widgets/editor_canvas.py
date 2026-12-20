@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QEvent, QRect, QRectF, QPointF
 from PySide6.QtGui import (
-    QFont, QFontMetrics, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
+    QFont, QFontInfo, QFontMetrics, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
     QPainter, QPainterPath, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor,
     QTextImageFormat, QPalette, QTransform
 )
@@ -764,7 +764,7 @@ class EditorCanvas(QFrame):
         layout_principal.setContentsMargins(0, 0, 0, 0)
         layout_principal.setSpacing(0)
 
-        self._contenedor_scroll = _ContenedorLienzo()
+        self._contenedor_scroll = _ContenedorLienzo(self)
         self._contenedor_scroll.setObjectName("editor_contenedor_scroll")
         self._contenedor_scroll.actualizar_tema(QColor(obtener_paleta(self.tema)["bg"]).lightnessF() < 0.4)
         scroll_layout = QVBoxLayout(self._contenedor_scroll)
@@ -1751,7 +1751,9 @@ class EditorCanvas(QFrame):
 
         doc_exp = doc_scr.clone()
         doc_exp.setDocumentMargin(0)
-        doc_exp.setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
+        fuente_scr = doc_scr.defaultFont()
+        tam_scr = fuente_scr.pointSize() if fuente_scr.pointSize() > 0 else self.tamano_defecto
+        doc_exp.setDefaultFont(QFont(QFontInfo(fuente_scr).family(), tam_scr))
         fmt_root = doc_exp.rootFrame().frameFormat()
         fmt_root.setTopMargin(h_titulo + 34)
         fmt_root.setBottomMargin(0)
