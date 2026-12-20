@@ -25,6 +25,7 @@ from src.core.narrative_graph import (
 )
 from src.core.texto import a_romano, etiqueta_capitulo_en_lista, _normalizar_comparacion
 from src.core.theme_manager import ThemeManager, _rgba, obtener_paleta, obtener_estilo_dialogos
+from src.ui.widgets.overflow_bar import BarraConOverflow
 from src.ui.widgets.timeline_view import TimelineView
 
 
@@ -940,13 +941,12 @@ class CharacterGraphView(QFrame):
         barra_v.setContentsMargins(16, 6, 16, 6)
         barra_v.setSpacing(6)
 
-        fila_1 = QHBoxLayout()
-        fila_1.setContentsMargins(0, 0, 0, 0)
-        fila_1.setSpacing(10)
+        self.barra_principal_grafo = BarraConOverflow(spacing=10)
+        fila_1 = self.barra_principal_grafo
 
         lbl_tit = QLabel("Vínculos de personajes")
         lbl_tit.setObjectName("graph_titulo")
-        fila_1.addWidget(lbl_tit)
+        fila_1.agregar_widget(lbl_tit, prioridad_ocultar=0)
 
         seg_sub = QFrame()
         seg_sub.setObjectName("seg_grupo")
@@ -968,7 +968,7 @@ class CharacterGraphView(QFrame):
         self.btn_subvista_timeline.clicked.connect(lambda: self._cambiar_subvista(1))
         ls.addWidget(self.btn_subvista_mapa)
         ls.addWidget(self.btn_subvista_timeline)
-        fila_1.addWidget(seg_sub)
+        fila_1.agregar_widget(seg_sub, prioridad_ocultar=0)
 
         self.btn_nuevo_pj = QPushButton("Personaje")
         self.btn_nuevo_pj.setObjectName("graph_btn_accion")
@@ -977,7 +977,7 @@ class CharacterGraphView(QFrame):
         self.btn_nuevo_pj.setIcon(obtener_icono("ph.user-plus", color=self.paleta["blue"], tamano=14))
         self.btn_nuevo_pj.setIconSize(QSize(14, 14))
         self.btn_nuevo_pj.clicked.connect(self._agregar_personaje_dialogo)
-        fila_1.addWidget(self.btn_nuevo_pj)
+        fila_1.agregar_widget(self.btn_nuevo_pj, prioridad_ocultar=0)
 
         self.btn_nueva_rel = QPushButton("Relación")
         self.btn_nueva_rel.setObjectName("graph_btn_accion")
@@ -986,10 +986,14 @@ class CharacterGraphView(QFrame):
         self.btn_nueva_rel.setIcon(obtener_icono("ph.arrow-right", color=self.paleta["blue"], tamano=14))
         self.btn_nueva_rel.setIconSize(QSize(14, 14))
         self.btn_nueva_rel.clicked.connect(self._agregar_relacion_dialogo)
-        fila_1.addWidget(self.btn_nueva_rel)
+        fila_1.agregar_widget(self.btn_nueva_rel, prioridad_ocultar=0)
 
-        fila_1.addStretch(1)
+        fila_1.agregar_stretch(1)
 
+        leyenda_wrap = QWidget()
+        ley_l = QHBoxLayout(leyenda_wrap)
+        ley_l.setContentsMargins(0, 0, 0, 0)
+        ley_l.setSpacing(6)
         for texto_leg, color_key in [
             ("Protagonista", "gold"),
             ("Aliado", "green"),
@@ -1004,19 +1008,31 @@ class CharacterGraphView(QFrame):
             self._aros_leyenda.append((aro, color_key))
             lbl = QLabel(texto_leg)
             lbl.setObjectName("graph_leyenda")
-            fila_1.addWidget(aro)
-            fila_1.addWidget(lbl)
-            fila_1.addSpacing(8)
+            ley_l.addWidget(aro)
+            ley_l.addWidget(lbl)
+            ley_l.addSpacing(4)
 
         lbl_fut = QLabel("--- Aún no ocurre")
         lbl_fut.setObjectName("graph_leyenda")
-        fila_1.addWidget(lbl_fut)
-        barra_v.addLayout(fila_1)
+        ley_l.addWidget(lbl_fut)
 
-        self.barra_filtros_grafo = QWidget()
-        fila_2 = QHBoxLayout(self.barra_filtros_grafo)
-        fila_2.setContentsMargins(0, 0, 0, 0)
-        fila_2.setSpacing(10)
+        def _poblar_leyenda(menu):
+            sub = menu.addMenu("Leyenda de roles")
+            for txt_l, _ck in [
+                ("○ Protagonista", "gold"),
+                ("○ Aliado", "green"),
+                ("○ Antagonista", "red"),
+                ("○ Secundario", "blue"),
+                ("--- Aún no ocurre", "muted"),
+            ]:
+                a = sub.addAction(txt_l)
+                a.setEnabled(False)
+
+        fila_1.agregar_widget(leyenda_wrap, prioridad_ocultar=1, poblar_menu=_poblar_leyenda, al_final=True)
+        barra_v.addWidget(self.barra_principal_grafo)
+
+        self.barra_filtros_grafo = BarraConOverflow(spacing=10)
+        fila_2 = self.barra_filtros_grafo
 
         self.combo_filtro_categoria = QComboBox()
         self.combo_filtro_categoria.setFixedHeight(28)
@@ -1025,12 +1041,12 @@ class CharacterGraphView(QFrame):
         for cat in CATEGORIAS_NODO:
             self.combo_filtro_categoria.addItem(cat, cat)
         self.combo_filtro_categoria.currentIndexChanged.connect(lambda _: self.refrescar_grafo())
-        fila_2.addWidget(self.combo_filtro_categoria)
+        fila_2.agregar_widget(self.combo_filtro_categoria, prioridad_ocultar=2, etiqueta_menu="Categoría")
 
         self.chk_mostrar_mundo = QCheckBox("Mostrar mundo")
         self.chk_mostrar_mundo.setChecked(True)
         self.chk_mostrar_mundo.toggled.connect(lambda _: self.refrescar_grafo())
-        fila_2.addWidget(self.chk_mostrar_mundo)
+        fila_2.agregar_widget(self.chk_mostrar_mundo, prioridad_ocultar=3, etiqueta_menu="Mostrar mundo")
 
         # Modo de vista (Acumulado | Este capítulo | Reparto completo)
         seg_vista = QFrame()
@@ -1052,14 +1068,14 @@ class CharacterGraphView(QFrame):
             grp_vista.addButton(bv)
             lv.addWidget(bv)
             self._btns_vista[key_v] = bv
-        fila_2.addWidget(seg_vista)
+        fila_2.agregar_widget(seg_vista, prioridad_ocultar=0)
 
         self.btn_reordenar = QPushButton("Reordenar")
         self.btn_reordenar.setObjectName("graph_btn_accion")
         self.btn_reordenar.setFixedHeight(28)
         self.btn_reordenar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_reordenar.clicked.connect(self._reordenar_visibles)
-        fila_2.addWidget(self.btn_reordenar)
+        fila_2.agregar_widget(self.btn_reordenar, prioridad_ocultar=4, etiqueta_menu="Reordenar")
 
         self.btn_filtro_olvidados = QPushButton("Olvidados (0)")
         self.btn_filtro_olvidados.setObjectName("graph_btn_accion")
@@ -1069,8 +1085,8 @@ class CharacterGraphView(QFrame):
         self.btn_filtro_olvidados.setIcon(obtener_icono("ph.clock", color=self.paleta["gold"], tamano=14))
         self.btn_filtro_olvidados.setIconSize(QSize(14, 14))
         self.btn_filtro_olvidados.toggled.connect(lambda _: self._actualizar_por_capitulo())
-        fila_2.addWidget(self.btn_filtro_olvidados)
-        fila_2.addStretch(1)
+        fila_2.agregar_widget(self.btn_filtro_olvidados, prioridad_ocultar=1, etiqueta_menu="Olvidados")
+        fila_2.agregar_stretch(1)
 
         barra_v.addWidget(self.barra_filtros_grafo)
         raiz.addWidget(barra)

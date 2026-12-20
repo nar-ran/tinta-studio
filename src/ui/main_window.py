@@ -87,8 +87,12 @@ class MainWindow(QMainWindow):
         self._timer_analisis.timeout.connect(self._actualizar_analisis_inspector)
 
         self.resize(1280, 800)
-        self.setMinimumSize(960, 600)
+        self.setMinimumSize(860, 560)
         self.setWindowIcon(obtener_icono_app())
+        self._izq_auto_oculto = False
+        self._der_auto_oculto = False
+        self._izq_flotante = False
+        self._der_flotante = False
 
         self._configurar_titulo()
         self._inicializar_ui()
@@ -1232,12 +1236,107 @@ class MainWindow(QMainWindow):
         tamano = datos.get("tamano")
         self.barra_estado.actualizar_tipografia(fuente=fuente, tamano=tamano)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._actualizar_paneles_responsivos()
+
+    def _posicionar_panel_flotante(self, panel: QWidget, es_derecho: bool):
+        if not hasattr(self, "cuerpo"):
+            return
+        w_c = self.cuerpo.width()
+        h_c = self.cuerpo.height()
+        w_p = max(210, min(280, panel.width() or 240))
+        x = max(0, w_c - w_p) if es_derecho else 0
+        panel.setGeometry(x, 0, w_p, h_c)
+        panel.raise_()
+
+    def _actualizar_paneles_responsivos(self):
+        if self.es_modo_zen or not hasattr(self, "splitter_cuerpo"):
+            return
+        w = self.width()
+
+        # Inspector derecho (< 1200 px)
+        if w < 1200:
+            if self._der_flotante and self.sidebar_der.isVisible():
+                self._posicionar_panel_flotante(self.sidebar_der, True)
+            elif not self._der_flotante and self.sidebar_der.isVisible():
+                self._der_auto_oculto = True
+                self.sidebar_der.hide()
+                self.top_bar.act_panel_der.setChecked(False)
+        else:
+            if self._der_flotante:
+                self._der_flotante = False
+                self.splitter_cuerpo.insertWidget(2, self.sidebar_der)
+                self.sidebar_der.show()
+                self.top_bar.act_panel_der.setChecked(True)
+            elif self._der_auto_oculto:
+                self._der_auto_oculto = False
+                self.sidebar_der.show()
+                self.top_bar.act_panel_der.setChecked(True)
+
+        # Lista de capítulos (< 1000 px)
+        if w < 1000:
+            if self._izq_flotante and self.sidebar_izq.isVisible():
+                self._posicionar_panel_flotante(self.sidebar_izq, False)
+            elif not self._izq_flotante and self.sidebar_izq.isVisible():
+                self._izq_auto_oculto = True
+                self.sidebar_izq.hide()
+                self.top_bar.act_panel_izq.setChecked(False)
+        else:
+            if self._izq_flotante:
+                self._izq_flotante = False
+                self.splitter_cuerpo.insertWidget(0, self.sidebar_izq)
+                self.sidebar_izq.show()
+                self.top_bar.act_panel_izq.setChecked(True)
+            elif self._izq_auto_oculto:
+                self._izq_auto_oculto = False
+                self.sidebar_izq.show()
+                self.top_bar.act_panel_izq.setChecked(True)
+
     def _toggle_sidebar_izq(self):
+        if self.width() < 1000:
+            if self._izq_flotante and self.sidebar_izq.isVisible():
+                self.sidebar_izq.hide()
+                self._izq_flotante = False
+                self.splitter_cuerpo.insertWidget(0, self.sidebar_izq)
+                self.top_bar.act_panel_izq.setChecked(False)
+            else:
+                self._izq_flotante = True
+                self._izq_auto_oculto = False
+                self.sidebar_izq.setParent(self.cuerpo)
+                self._posicionar_panel_flotante(self.sidebar_izq, False)
+                self.sidebar_izq.show()
+                self.sidebar_izq.raise_()
+                self.top_bar.act_panel_izq.setChecked(True)
+            return
+        if self._izq_flotante:
+            self._izq_flotante = False
+            self.splitter_cuerpo.insertWidget(0, self.sidebar_izq)
+        self._izq_auto_oculto = False
         visible = not self.sidebar_izq.isVisible()
         self.sidebar_izq.setVisible(visible)
         self.top_bar.act_panel_izq.setChecked(visible)
 
     def _toggle_sidebar_der(self):
+        if self.width() < 1200:
+            if self._der_flotante and self.sidebar_der.isVisible():
+                self.sidebar_der.hide()
+                self._der_flotante = False
+                self.splitter_cuerpo.insertWidget(2, self.sidebar_der)
+                self.top_bar.act_panel_der.setChecked(False)
+            else:
+                self._der_flotante = True
+                self._der_auto_oculto = False
+                self.sidebar_der.setParent(self.cuerpo)
+                self._posicionar_panel_flotante(self.sidebar_der, True)
+                self.sidebar_der.show()
+                self.sidebar_der.raise_()
+                self.top_bar.act_panel_der.setChecked(True)
+            return
+        if self._der_flotante:
+            self._der_flotante = False
+            self.splitter_cuerpo.insertWidget(2, self.sidebar_der)
+        self._der_auto_oculto = False
         visible = not self.sidebar_der.isVisible()
         self.sidebar_der.setVisible(visible)
         self.top_bar.act_panel_der.setChecked(visible)

@@ -625,6 +625,8 @@ class EditorCanvas(QFrame):
         settings = QSettings("Tinta Studio", "TintaStudio")
         self._zoom_auto = settings.value("editor/zoom_auto", False, type=bool)
         zoom_guardado = max(50, min(200, settings.value("editor/zoom_pct", 100, type=int)))
+        self._zoom_elegido_pct = zoom_guardado
+        self._zoom_auto_por_estrechez = False
         self._zoom_factor = zoom_guardado / 100.0
         self._documentos_cache: dict[str, QTextDocument] = {}
         self._recursos_cache: dict[str, tuple[str, str, bytes]] = {}
@@ -757,8 +759,10 @@ class EditorCanvas(QFrame):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._posicionar_busqueda()
-        if self._zoom_auto:
+        if self._zoom_auto and not self._zoom_auto_por_estrechez:
             self.ajustar_al_ancho(guardar=False)
+        else:
+            self._ajustar_zoom_si_estrecho()
 
     def _posicionar_busqueda(self):
         if hasattr(self, "search_overlay"):
@@ -958,6 +962,9 @@ class EditorCanvas(QFrame):
     def establecer_zoom(self, zoom_pct: int, auto: bool = False, guardar: bool = True) -> None:
         zoom_pct = max(50, min(200, int(zoom_pct)))
         self._zoom_auto = auto
+        if not auto:
+            self._zoom_elegido_pct = zoom_pct
+            self._zoom_auto_por_estrechez = False
         self._zoom_factor = zoom_pct / 100.0
         if guardar:
             settings = QSettings("Tinta Studio", "TintaStudio")
@@ -966,6 +973,23 @@ class EditorCanvas(QFrame):
         self.scroll_area.setTransform(QTransform.fromScale(self._zoom_factor, self._zoom_factor))
         self._sincronizar_tamano_escena()
         self.zoom_cambiado.emit(zoom_pct)
+
+    def _ajustar_zoom_si_estrecho(self) -> None:
+        vp_w = self.width()
+        if vp_w <= 0:
+            return
+        umbral = ANCHO_HOJA_CONTINUA + 48
+        if vp_w < umbral:
+            pct_fit = max(50, min(150, int(((vp_w - 48) / ANCHO_HOJA_CONTINUA) * 100)))
+            if pct_fit < self._zoom_elegido_pct:
+                self._zoom_auto_por_estrechez = True
+                if self.zoom_porcentaje() != pct_fit:
+                    self.establecer_zoom(pct_fit, auto=True, guardar=False)
+                return
+        if self._zoom_auto_por_estrechez and vp_w >= umbral:
+            self._zoom_auto_por_estrechez = False
+            if self.zoom_porcentaje() != self._zoom_elegido_pct:
+                self.establecer_zoom(self._zoom_elegido_pct, auto=False, guardar=False)
 
     def ajustar_al_ancho(self, guardar: bool = True) -> None:
         # 48 px de aire a cada lado (96 px en total)

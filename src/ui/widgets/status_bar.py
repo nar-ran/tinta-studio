@@ -33,25 +33,29 @@ class StatusBar(QFrame):
         self.lbl_capitulo.setObjectName("status_bar_texto")
         layout.addWidget(self.lbl_capitulo)
 
-        layout.addWidget(self._crear_separador())
+        self._sep_total = self._crear_separador()
+        layout.addWidget(self._sep_total)
 
         self.lbl_total = QLabel("Total: 0 palabras")
         self.lbl_total.setObjectName("status_bar_texto")
         layout.addWidget(self.lbl_total)
 
-        layout.addWidget(self._crear_separador())
+        self._sep_fuente = self._crear_separador()
+        layout.addWidget(self._sep_fuente)
 
         self.lbl_fuente = QLabel("Fuente: Georgia 13 pt")
         self.lbl_fuente.setObjectName("status_bar_texto")
         layout.addWidget(self.lbl_fuente)
 
-        layout.addWidget(self._crear_separador())
+        self._sep_interlineado = self._crear_separador()
+        layout.addWidget(self._sep_interlineado)
 
         self.lbl_interlineado = QLabel("Interlineado: 2")
         self.lbl_interlineado.setObjectName("status_bar_texto")
         layout.addWidget(self.lbl_interlineado)
 
-        layout.addWidget(self._crear_separador())
+        self._sep_paginas = self._crear_separador()
+        layout.addWidget(self._sep_paginas)
 
         self.lbl_paginas = QLabel("Pág. ≈ 1 de 1")
         self.lbl_paginas.setObjectName("status_bar_texto")
@@ -200,3 +204,45 @@ class StatusBar(QFrame):
             self.lbl_guardado_texto.setStyleSheet(f"color: {self.paleta['muted']};")
             self.lbl_guardado_texto.setText("Sin guardar")
             self.frame_guardado.setToolTip("")
+        self._ajustar_elementos_visibles()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._ajustar_elementos_visibles()
+
+    def _ajustar_elementos_visibles(self):
+        ancho_disp = self.width()
+        if ancho_disp <= 0:
+            return
+        lay = self.layout()
+        m = lay.contentsMargins()
+        util = ancho_disp - m.left() - m.right()
+
+        grupos = [
+            (self.lbl_interlineado, self._sep_interlineado),
+            (self.lbl_fuente, self._sep_fuente),
+            (self.lbl_total, self._sep_total),
+            (self.lbl_capitulo, self._sep_paginas),
+        ]
+        for w, sep in grupos:
+            w.setVisible(True)
+            sep.setVisible(True)
+        for z in (self.btn_zoom_ajustar, self.btn_zoom_menos, self.lbl_zoom, self.btn_zoom_mas):
+            z.setVisible(True)
+
+        def _ancho_total() -> int:
+            total = 0
+            for i in range(lay.count()):
+                w = lay.itemAt(i).widget()
+                if w is not None and w.isVisibleTo(self):
+                    total += max(w.minimumWidth(), w.sizeHint().width())
+            return total
+
+        for w, sep in grupos:
+            if _ancho_total() <= util:
+                break
+            w.setVisible(False)
+            sep.setVisible(False)
+
+        if _ancho_total() > util:
+            self.btn_zoom_ajustar.setVisible(False)

@@ -1202,6 +1202,22 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         padding: 0 6px;
     }}
 
+    QToolButton#btn_overflow_mas {{
+        background: transparent;
+        border: 1px solid {t['line']};
+        border-radius: 4px;
+        color: {t['text']};
+        font-size: 14px;
+        padding: 0 4px;
+    }}
+    QToolButton#btn_overflow_mas:hover {{
+        background-color: {t['hover']};
+    }}
+    QToolButton#btn_overflow_mas::menu-indicator {{
+        image: none;
+        width: 0px;
+    }}
+
     #top_bar_fila_herramientas QComboBox {{
         background-color: {t['bg']};
         border: 1px solid {t['line']};

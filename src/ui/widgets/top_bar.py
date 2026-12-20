@@ -8,6 +8,7 @@ from PySide6.QtCore import Signal, Qt, QSettings, QSize, QSignalBlocker, QTimer
 from PySide6.QtGui import QCursor, QAction, QActionGroup, QFont, QKeySequence
 from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import obtener_paleta, ThemeManager
+from src.ui.widgets.overflow_bar import BarraConOverflow
 
 
 class TopBar(QFrame):
@@ -223,6 +224,18 @@ class TopBar(QFrame):
     def _reposicionar_selector_modo(self) -> None:
         if not hasattr(self, "fila_superior") or not hasattr(self, "frame_modos"):
             return
+        if hasattr(self, "btn_zen"):
+            compacto = self.width() < 1000
+            texto_esperado = "" if compacto else "Modo Zen  F11"
+            if self.btn_zen.text() != texto_esperado:
+                self.btn_zen.setText(texto_esperado)
+                self.btn_zen.setToolTip("Modo Zen (F11)")
+                if compacto:
+                    self.btn_zen.setFixedWidth(30)
+                else:
+                    self.btn_zen.setMinimumWidth(0)
+                    self.btn_zen.setMaximumWidth(16777215)
+                    self.btn_zen.adjustSize()
         self.frame_modos.adjustSize()
         w = self.fila_superior.width()
         wm = self.frame_modos.width()
@@ -658,34 +671,36 @@ class TopBar(QFrame):
         col = self.paleta["muted"] if disponible else self.paleta["dim"]
         self.btn_redo.setIcon(obtener_icono("ph.arrow-clockwise", color=col, tamano=16))
 
-    def _crear_fila_herramientas(self) -> QFrame:
-        frame = QFrame()
+    def _crear_separador_frame(self) -> QFrame:
+        sep = QFrame()
+        sep.setObjectName("separador_herramientas")
+        sep.setFixedSize(1, 22)
+        return sep
+
+    def _crear_fila_herramientas(self) -> BarraConOverflow:
+        frame = BarraConOverflow(spacing=8, margins=(16, 4, 16, 10))
         frame.setObjectName("top_bar_fila_herramientas")
         frame.setFixedHeight(52)
-
-        layout = QHBoxLayout(frame)
-        layout.setContentsMargins(16, 4, 16, 10)
-        layout.setSpacing(8)
 
         self.btn_toggle_izq = self._crear_boton_icono(
             "ri.side-bar-line", "Panel de capítulos", 30, 30
         )
         self.btn_toggle_izq.clicked.connect(self.toggle_sidebar_izq.emit)
-        layout.addWidget(self.btn_toggle_izq)
+        frame.agregar_widget(self.btn_toggle_izq, prioridad_ocultar=0)
 
-        self._agregar_separador(layout)
+        frame.agregar_separador(self._crear_separador_frame())
 
         self.btn_undo = self._crear_boton_icono("ph.arrow-counter-clockwise", "Deshacer (Ctrl+Z)", 30, 30, color=self.paleta["dim"])
         self.btn_undo.setEnabled(False)
         self.btn_undo.clicked.connect(self.deshacer.emit)
-        layout.addWidget(self.btn_undo)
+        frame.agregar_widget(self.btn_undo, prioridad_ocultar=0)
 
         self.btn_redo = self._crear_boton_icono("ph.arrow-clockwise", "Rehacer (Ctrl+Y)", 30, 30, color=self.paleta["dim"])
         self.btn_redo.setEnabled(False)
         self.btn_redo.clicked.connect(self.rehacer.emit)
-        layout.addWidget(self.btn_redo)
+        frame.agregar_widget(self.btn_redo, prioridad_ocultar=0)
 
-        self._agregar_separador(layout)
+        frame.agregar_separador(self._crear_separador_frame())
 
         self.combo_fuente = QFontComboBox()
         self.combo_fuente.setObjectName("combo_fuente")
@@ -693,7 +708,7 @@ class TopBar(QFrame):
         self.combo_fuente.setCurrentFont(QFont("Georgia"))
         self.combo_fuente.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.combo_fuente.currentTextChanged.connect(self._al_cambiar_fuente)
-        layout.addWidget(self.combo_fuente)
+        frame.agregar_widget(self.combo_fuente, prioridad_ocultar=0)
 
         self.combo_tamano = QComboBox()
         self.combo_tamano.setObjectName("combo_tamano")
@@ -703,21 +718,19 @@ class TopBar(QFrame):
         self.combo_tamano.setCurrentText("13 pt")
         self.combo_tamano.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.combo_tamano.currentTextChanged.connect(self._al_cambiar_tamano)
-        layout.addWidget(self.combo_tamano)
+        frame.agregar_widget(self.combo_tamano, prioridad_ocultar=1, etiqueta_menu="Tamaño")
 
-        self._agregar_separador(layout)
+        frame.agregar_separador(self._crear_separador_frame())
 
         self.btn_bold = self._crear_boton_formato("ph.text-bolder", "Negrita (Ctrl+B)", "negrita")
         self.btn_italic = self._crear_boton_formato("ph.text-italic", "Cursiva (Ctrl+I)", "cursiva")
         self.btn_underline = self._crear_boton_formato("ph.text-underline", "Subrayado (Ctrl+U)", "subrayado")
         self.btn_strike = self._crear_boton_formato("ph.text-strikethrough", "Tachado", "tachado")
 
-        layout.addWidget(self.btn_bold)
-        layout.addWidget(self.btn_italic)
-        layout.addWidget(self.btn_underline)
-        layout.addWidget(self.btn_strike)
-
-        self._agregar_separador(layout)
+        frame.agregar_widget(self.btn_bold, prioridad_ocultar=0)
+        frame.agregar_widget(self.btn_italic, prioridad_ocultar=0)
+        frame.agregar_widget(self.btn_underline, prioridad_ocultar=0)
+        frame.agregar_widget(self.btn_strike, prioridad_ocultar=1, etiqueta_menu="Tachado")
 
         self.grupo_alineacion = QButtonGroup(self)
         self.grupo_alineacion.setExclusive(True)
@@ -730,19 +743,16 @@ class TopBar(QFrame):
         self.btn_align_justify.setChecked(True)
         self.btn_align_justify.setIcon(self.btn_align_justify._icon_checked)
 
-        layout.addWidget(self.btn_align_left)
-        layout.addWidget(self.btn_align_center)
-        layout.addWidget(self.btn_align_right)
-        layout.addWidget(self.btn_align_justify)
-
-        self._agregar_separador(layout)
+        frame.agregar_separador(self._crear_separador_frame(), dep_der=self.btn_align_left)
+        frame.agregar_widget(self.btn_align_left, prioridad_ocultar=3, grupo="alineacion", etiqueta_menu="Alinear a la izquierda")
+        frame.agregar_widget(self.btn_align_center, prioridad_ocultar=3, grupo="alineacion", etiqueta_menu="Centrar")
+        frame.agregar_widget(self.btn_align_right, prioridad_ocultar=3, grupo="alineacion", etiqueta_menu="Alinear a la derecha")
+        frame.agregar_widget(self.btn_align_justify, prioridad_ocultar=3, grupo="alineacion", etiqueta_menu="Justificado")
 
         lbl_lh = QLabel()
         lbl_lh.setPixmap(obtener_icono("ph.arrows-down-up", color=self.paleta["muted"], tamano=16).pixmap(16, 16))
         lbl_lh.setToolTip("Interlineado")
         self._lbl_lh = lbl_lh
-        layout.addWidget(lbl_lh)
-
         self.combo_interlineado = QComboBox()
         self.combo_interlineado.setObjectName("combo_interlineado")
         self.combo_interlineado.setFixedSize(76, 28)
@@ -750,7 +760,10 @@ class TopBar(QFrame):
         self.combo_interlineado.setCurrentText("1.5")
         self.combo_interlineado.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.combo_interlineado.currentTextChanged.connect(self._al_cambiar_interlineado)
-        layout.addWidget(self.combo_interlineado)
+
+        frame.agregar_separador(self._crear_separador_frame(), dep_der=self.combo_interlineado)
+        frame.agregar_widget(lbl_lh, prioridad_ocultar=4, grupo="interlineado", poblar_menu=lambda _m: None)
+        frame.agregar_widget(self.combo_interlineado, prioridad_ocultar=4, grupo="interlineado", etiqueta_menu="Interlineado")
 
         self.combo_estilo = QComboBox()
         self.combo_estilo.setObjectName("combo_estilo")
@@ -758,9 +771,7 @@ class TopBar(QFrame):
         self.combo_estilo.addItems(["Párrafo normal", "Título de capítulo", "Subtítulo / escena", "Cita en bloque"])
         self.combo_estilo.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.combo_estilo.currentTextChanged.connect(self.estilo_parrafo_cambiado.emit)
-        layout.addWidget(self.combo_estilo)
-
-        self._agregar_separador(layout)
+        frame.agregar_widget(self.combo_estilo, prioridad_ocultar=2, etiqueta_menu="Estilo de párrafo")
 
         self.btn_imagen = QPushButton(" Imagen")
         self.btn_imagen.setObjectName("btn_insert_image")
@@ -771,7 +782,8 @@ class TopBar(QFrame):
         self.btn_imagen.setIcon(obtener_icono("ph.image", color=self.paleta["blue"], tamano=16))
         self.btn_imagen.setIconSize(QSize(16, 16))
         self.btn_imagen.clicked.connect(self.insertar_imagen.emit)
-        layout.addWidget(self.btn_imagen)
+        frame.agregar_separador(self._crear_separador_frame(), dep_der=self.btn_imagen)
+        frame.agregar_widget(self.btn_imagen, prioridad_ocultar=6, etiqueta_menu="Insertar imagen")
 
         self.btn_separador = QPushButton("* * *")
         self.btn_separador.setObjectName("btn_quick_insert")
@@ -781,7 +793,7 @@ class TopBar(QFrame):
         self.btn_separador.setStyleSheet("font-family: 'Georgia', serif; font-size: 14px; letter-spacing: 3px;")
         self.btn_separador.setToolTip("Separador de escena (Ctrl+Shift+8)")
         self.btn_separador.clicked.connect(self.insertar_separador.emit)
-        layout.addWidget(self.btn_separador)
+        frame.agregar_widget(self.btn_separador, prioridad_ocultar=7, etiqueta_menu="Separador (* * *)")
 
         self.btn_raya = QPushButton("—")
         self.btn_raya.setObjectName("btn_quick_insert")
@@ -792,21 +804,21 @@ class TopBar(QFrame):
         self.btn_raya.setStyleSheet("font-family: 'Georgia', serif; font-size: 15px; padding: 0 8px;")
         self.btn_raya.setToolTip("Raya de diálogo (Alt+-)")
         self.btn_raya.clicked.connect(self.insertar_raya.emit)
-        layout.addWidget(self.btn_raya)
+        frame.agregar_widget(self.btn_raya, prioridad_ocultar=5, grupo="pagina_insercion", etiqueta_menu="Raya de diálogo (—)")
 
         self.btn_salto = self._crear_boton_icono("ph.file-dotted", "Salto de página (Ctrl+Enter)", 30, 30)
         self.btn_salto.clicked.connect(self.insertar_salto_pagina.emit)
-        layout.addWidget(self.btn_salto)
+        frame.agregar_widget(self.btn_salto, prioridad_ocultar=5, grupo="pagina_insercion", etiqueta_menu="Salto de página")
 
-        layout.addStretch(1)
+        frame.agregar_stretch(1)
 
         self.btn_buscar = self._crear_boton_icono("ph.magnifying-glass", "Buscar (Ctrl+F)", 30, 30)
         self.btn_buscar.clicked.connect(self.buscar.emit)
-        layout.addWidget(self.btn_buscar)
+        frame.agregar_widget(self.btn_buscar, prioridad_ocultar=0, al_final=True)
 
         self.btn_toggle_der = self._crear_boton_icono("ri.layout-right-line", "Panel de métricas", 30, 30)
         self.btn_toggle_der.clicked.connect(self.toggle_sidebar_der.emit)
-        layout.addWidget(self.btn_toggle_der)
+        frame.agregar_widget(self.btn_toggle_der, prioridad_ocultar=0, al_final=True)
 
         return frame
 
