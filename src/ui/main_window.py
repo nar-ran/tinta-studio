@@ -506,9 +506,11 @@ class MainWindow(QMainWindow):
             self._lt_client.cancelar()
         self._menciones_en_curso = False
         hl = getattr(self.editor_canvas, "_highlighter", None)
-        if hl is not None and getattr(hl, "_tarea_dicc", None) is not None:
-            hl._tarea_dicc.cancelar()
-            hl._tarea_dicc = None
+        if hl is not None:
+            if getattr(hl, "_tarea_dicc", None) is not None:
+                hl._tarea_dicc.cancelar()
+                hl._tarea_dicc = None
+            hl.setDocument(None)
         QThreadPool.globalInstance().waitForDone(5000)
 
     def _al_terminar_menciones(self, paquete) -> None:

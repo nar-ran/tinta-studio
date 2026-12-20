@@ -1489,9 +1489,11 @@ class EditorCanvas(QFrame):
         self._emitir_paginacion_export()
 
     def _on_texto_cambiado(self):
+        doc = self.editor_texto.document()
+        if not doc.isModified():
+            return
         self.texto_editado.emit()
         self._timer_conteo.start()
-        doc = self.editor_texto.document()
         self.deshacer_disponible.emit(doc.isUndoAvailable())
         self.rehacer_disponible.emit(doc.isRedoAvailable())
 
@@ -2056,6 +2058,7 @@ class EditorCanvas(QFrame):
             self._highlighter.setDocument(doc)
             if es_doc_nuevo:
                 doc.clearUndoRedoStacks()
+                doc.setModified(False)
         finally:
             del bloqueo
 

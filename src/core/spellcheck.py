@@ -192,14 +192,7 @@ class CorrectorOrtograficoHighlighter(QSyntaxHighlighter):
             return
         self.corrector._hunspell = dicc
         if self._activo:
-            from PySide6.QtCore import QSignalBlocker
-
-            editor = self.parent()
-            bloqueo = QSignalBlocker(editor) if editor is not None else None
-            try:
-                self.rehighlight()
-            finally:
-                del bloqueo
+            self.rehighlight()
 
     def _cargar_hunspell_async(self) -> None:
         if self.corrector._hunspell is not None or self._tarea_dicc is not None:
@@ -238,38 +231,17 @@ class CorrectorOrtograficoHighlighter(QSyntaxHighlighter):
                     tokens.add(part.lower())
         self.corrector.establecer_ignoradas(tokens)
         if self._activo:
-            from PySide6.QtCore import QSignalBlocker
-
-            editor = self.parent()
-            bloqueo = QSignalBlocker(editor) if editor is not None else None
-            try:
-                self.rehighlight()
-            finally:
-                del bloqueo
+            self.rehighlight()
 
     def ignorar_palabra(self, palabra: str) -> None:
         self.corrector.ignorar_palabra(palabra)
         if self._activo:
-            from PySide6.QtCore import QSignalBlocker
-
-            editor = self.parent()
-            bloqueo = QSignalBlocker(editor) if editor is not None else None
-            try:
-                self.rehighlight()
-            finally:
-                del bloqueo
+            self.rehighlight()
 
     def agregar_al_diccionario(self, palabra: str) -> None:
         self.corrector.agregar_al_diccionario(palabra)
         if self._activo:
-            from PySide6.QtCore import QSignalBlocker
-
-            editor = self.parent()
-            bloqueo = QSignalBlocker(editor) if editor is not None else None
-            try:
-                self.rehighlight()
-            finally:
-                del bloqueo
+            self.rehighlight()
 
     def highlightBlock(self, text: str) -> None:
         if not self._activo or not text:
