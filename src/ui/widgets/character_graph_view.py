@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QSettings, QEvent
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
-    QCursor, QPolygonF, QPainterPath
+    QCursor, QPolygonF, QPainterPath, QIcon, QPixmap
 )
 
 from src.core.catalogos import (
@@ -60,6 +60,67 @@ def _poblar_combo_capitulos(
     idx_sel = combo.findData(max(1, int(valor_actual)))
     if idx_sel >= 0:
         combo.setCurrentIndex(idx_sel)
+
+
+PARES_VINCULO: tuple[tuple[str, str, str], ...] = (
+    ("Personaje", "Personaje", "Personaje ↔ Personaje"),
+    ("Personaje", "Lugar", "Personaje → Lugar"),
+    ("Personaje", "Facción", "Personaje → Facción"),
+    ("Personaje", "Objeto", "Personaje → Objeto"),
+    ("Lugar", "Lugar", "Lugar → Lugar"),
+    ("Facción", "Facción", "Facción ↔ Facción"),
+)
+
+
+def _color_nodo_hex(nodo: dict, paleta: dict, roles_catalogo: Optional[List[dict]] = None) -> str:
+    cat = (nodo.get("categoria") or "Personaje").strip() or "Personaje"
+    if cat == "Lugar":
+        return paleta.get("blue", "#4A6FA5")
+    if cat == "Facción":
+        return paleta.get("red", "#A8443A")
+    if cat == "Objeto":
+        return paleta.get("gold", "#8F6B3E")
+    rol = nodo.get("rol", "")
+    reg = buscar_rol_en_catalogo(roles_catalogo or [], rol)
+    if reg and reg.get("color"):
+        return resolver_color_rol(reg["color"], paleta)
+    return resolver_color_rol(nodo.get("color", "green"), paleta)
+
+
+def _icono_categoria_nodo(categoria: str, color_hex: str, size: int = 14) -> QIcon:
+    pix = QPixmap(size, size)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    c = QColor(color_hex)
+    fill = QColor(c)
+    fill.setAlpha(45)
+    p.setPen(QPen(c, 1.5))
+    p.setBrush(QBrush(fill))
+    cx = size / 2.0
+    cy = size / 2.0
+    r = size / 2.0 - 2.0
+    cat = (categoria or "Personaje").strip() or "Personaje"
+    if cat == "Lugar":
+        p.drawRoundedRect(QRectF(2.0, 3.0, size - 4.0, size - 6.0), 2.5, 2.5)
+    elif cat == "Facción":
+        poly = QPolygonF([
+            QPointF(cx + r * math.cos(math.radians(60 * k)), cy + r * math.sin(math.radians(60 * k)))
+            for k in range(6)
+        ])
+        p.drawPolygon(poly)
+    elif cat == "Objeto":
+        poly = QPolygonF([
+            QPointF(cx, cy - r),
+            QPointF(cx + r, cy),
+            QPointF(cx, cy + r),
+            QPointF(cx - r, cy),
+        ])
+        p.drawPolygon(poly)
+    else:
+        p.drawEllipse(QRectF(cx - r, cy - r, r * 2.0, r * 2.0))
+    p.end()
+    return QIcon(pix)
 
 
 class _PersonajeDialog(QDialog):
@@ -281,6 +342,14 @@ class _PersonajeDialog(QDialog):
         layout.addLayout(fila_btns)
 
         self.setStyleSheet(obtener_estilo_dialogos(self.tema))
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+        self.finished.connect(self._desconectar_tema)
+
+    def _desconectar_tema(self, *_args):
+        try:
+            ThemeManager.instancia().tema_cambiado.disconnect(self._al_cambiar_tema)
+        except RuntimeError:
+            pass
 
     def _actualizar_categoria_ui(self, categoria: str):
         mapa_idx = {"Personaje": 0, "Lugar": 1, "Facción": 2, "Objeto": 3, "Hito": 4}
@@ -410,54 +479,98 @@ class _RelacionDialog(QDialog):
         parent=None,
         capitulos_info: Optional[List[dict]] = None,
         vinculos_catalogo: Optional[List[dict]] = None,
+        nodo_inicial_id: Optional[str] = None,
+        roles_catalogo: Optional[List[dict]] = None,
     ):
         super().__init__(parent)
         self._vinculos_catalogo = list(vinculos_catalogo) if vinculos_catalogo else catalogos_por_defecto_fabrica()["vinculo"]
+        self._roles_catalogo = list(roles_catalogo) if roles_catalogo else []
         self.tema = tema or ThemeManager.instancia().tema_actual()
         self.paleta = obtener_paleta(self.tema)
         self.relacion = relacion
         self.eliminar_solicitado = False
-        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
         self.setWindowTitle("Editar relación" if relacion else "Nueva relación")
-        self.setMinimumWidth(400)
+        self.setMinimumWidth(460)
         self.setModal(True)
+
+        # Excluir hitos: sus participantes se gestionan en el propio hito.
+        nodos_rel = [p for p in personajes if (p.get("categoria") or "Personaje") != "Hito"]
+        self._nodos_por_id = {p["id"]: p for p in nodos_rel}
+        self._cat_por_id = {p["id"]: (p.get("categoria") or "Personaje") for p in nodos_rel}
+        self._nodos_por_cat: Dict[str, List[dict]] = {}
+        for p in nodos_rel:
+            cat = p.get("categoria") or "Personaje"
+            self._nodos_por_cat.setdefault(cat, []).append(p)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
 
+        lbl_que = QLabel("¿Qué quieres relacionar?")
+        lbl_que.setStyleSheet("font-weight: 600;")
+        layout.addWidget(lbl_que)
+
+        pares_disp: List[tuple[str, str, str]] = []
+        for cat_o, cat_d, etiq in PARES_VINCULO:
+            cnt_o = len(self._nodos_por_cat.get(cat_o, []))
+            cnt_d = len(self._nodos_por_cat.get(cat_d, []))
+            valido = (cnt_o >= 2) if cat_o == cat_d else (cnt_o >= 1 and cnt_d >= 1)
+            if valido:
+                pares_disp.append((cat_o, cat_d, etiq))
+
+        if relacion:
+            cat_o_r = self._cat_por_id.get(relacion.get("origen"), "Personaje")
+            cat_d_r = self._cat_por_id.get(relacion.get("destino"), "Personaje")
+            if not any(co == cat_o_r and cd == cat_d_r for co, cd, _ in pares_disp):
+                sep = "↔" if cat_o_r == cat_d_r else "→"
+                pares_disp.append((cat_o_r, cat_d_r, f"{cat_o_r} {sep} {cat_d_r}"))
+
+        self.pares_disponibles = pares_disp
+        self.grupo_pares = QButtonGroup(self)
+        self.grupo_pares.setExclusive(True)
+        self._btns_par: Dict[tuple[str, str], QPushButton] = {}
+
+        cont_pares = QWidget()
+        flow_pares = FlowLayout(cont_pares, h_spacing=6, v_spacing=6)
+        flow_pares.setContentsMargins(0, 0, 0, 0)
+        for cat_o, cat_d, etiq in pares_disp:
+            btn = QPushButton(etiq)
+            btn.setCheckable(True)
+            btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            btn.setObjectName("btn_par_vinculo")
+            btn.setStyleSheet(
+                f"QPushButton#btn_par_vinculo {{ padding: 5px 10px; border-radius: 7px; "
+                f"border: 1px solid {self.paleta['line']}; background: transparent; color: {self.paleta['text']}; font-size: 12px; }}"
+                f"QPushButton#btn_par_vinculo:hover {{ border-color: {self.paleta['gold']}; }}"
+                f"QPushButton#btn_par_vinculo:checked {{ background: {_rgba(self.paleta['gold'], 0.16)}; "
+                f"border-color: {self.paleta['gold']}; font-weight: 600; }}"
+            )
+            if relacion:
+                btn.setEnabled(False)
+            btn.clicked.connect(lambda _=False, co=cat_o, cd=cat_d: self._al_seleccionar_par(co, cd))
+            self.grupo_pares.addButton(btn)
+            self._btns_par[(cat_o, cat_d)] = btn
+            flow_pares.addWidget(btn)
+        layout.addWidget(cont_pares)
+
         form = QFormLayout()
         form.setSpacing(8)
 
-        self._cat_por_id = {p["id"]: (p.get("categoria") or "Personaje") for p in personajes}
         self.combo_origen = QComboBox()
         self.combo_destino = QComboBox()
-        for p in personajes:
-            self.combo_origen.addItem(p["nombre"], p["id"])
-            self.combo_destino.addItem(p["nombre"], p["id"])
-        if relacion:
-            idx_o = self.combo_origen.findData(relacion.get("origen"))
-            idx_d = self.combo_destino.findData(relacion.get("destino"))
-            if idx_o >= 0:
-                self.combo_origen.setCurrentIndex(idx_o)
-            if idx_d >= 0:
-                self.combo_destino.setCurrentIndex(idx_d)
-            self.combo_origen.setEnabled(False)
-            self.combo_destino.setEnabled(False)
-        elif len(personajes) > 1:
-            self.combo_destino.setCurrentIndex(1)
-
         form.addRow("Desde:", self.combo_origen)
         form.addRow("Hacia:", self.combo_destino)
 
         self.combo_tipo = QComboBox()
         self.combo_tipo.setEditable(True)
-        self.combo_origen.currentIndexChanged.connect(lambda _: self._actualizar_tipos_relacion())
-        self.combo_destino.currentIndexChanged.connect(lambda _: self._actualizar_tipos_relacion())
-        self._actualizar_tipos_relacion()
-        if relacion and relacion.get("tipo"):
-            self.combo_tipo.setCurrentText(relacion["tipo"])
+        self.combo_tipo.currentTextChanged.connect(lambda _: self._actualizar_descripcion_tipo())
         form.addRow("Tipo de vínculo:", self.combo_tipo)
+
+        self.lbl_desc_tipo = QLabel("")
+        self.lbl_desc_tipo.setWordWrap(True)
+        self.lbl_desc_tipo.setStyleSheet(f"color: {self.paleta['dim']}; font-size: 11px;")
+        self.lbl_desc_tipo.hide()
+        form.addRow("", self.lbl_desc_tipo)
 
         limite_cap = max(1, max_cap)
         self.combo_capitulo = QComboBox()
@@ -475,6 +588,52 @@ class _RelacionDialog(QDialog):
         form.addRow("Fuerza (1–5):", self.combo_fuerza)
 
         layout.addLayout(form)
+
+        # Seleccionar par inicial
+        par_inicial: Optional[tuple[str, str]] = None
+        if relacion:
+            par_inicial = (
+                self._cat_por_id.get(relacion.get("origen"), "Personaje"),
+                self._cat_por_id.get(relacion.get("destino"), "Personaje"),
+            )
+        elif nodo_inicial_id and nodo_inicial_id in self._cat_por_id:
+            cat_ini = self._cat_por_id[nodo_inicial_id]
+            for co, cd, _ in pares_disp:
+                if co == cat_ini:
+                    par_inicial = (co, cd)
+                    break
+        if par_inicial is None or par_inicial not in self._btns_par:
+            if ("Personaje", "Personaje") in self._btns_par:
+                par_inicial = ("Personaje", "Personaje")
+            elif pares_disp:
+                par_inicial = (pares_disp[0][0], pares_disp[0][1])
+
+        if par_inicial and par_inicial in self._btns_par:
+            self._btns_par[par_inicial].setChecked(True)
+            self._al_seleccionar_par(par_inicial[0], par_inicial[1])
+
+        if relacion:
+            idx_o = self.combo_origen.findData(relacion.get("origen"))
+            idx_d = self.combo_destino.findData(relacion.get("destino"))
+            if idx_o >= 0:
+                self.combo_origen.setCurrentIndex(idx_o)
+            if idx_d >= 0:
+                self.combo_destino.setCurrentIndex(idx_d)
+            self.combo_origen.setEnabled(False)
+            self.combo_destino.setEnabled(False)
+            if relacion.get("tipo"):
+                self.combo_tipo.setCurrentText(relacion["tipo"])
+        elif nodo_inicial_id:
+            idx_ini = self.combo_origen.findData(nodo_inicial_id)
+            if idx_ini >= 0:
+                self.combo_origen.setCurrentIndex(idx_ini)
+                if (
+                    self.combo_destino.count() > 1
+                    and self.combo_destino.currentData() == nodo_inicial_id
+                ):
+                    self.combo_destino.setCurrentIndex(1 if idx_ini == 0 else 0)
+
+        self._actualizar_descripcion_tipo()
 
         fila_btns = QHBoxLayout()
         if relacion:
@@ -496,10 +655,42 @@ class _RelacionDialog(QDialog):
         layout.addLayout(fila_btns)
 
         self.setStyleSheet(obtener_estilo_dialogos(self.tema))
+        ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
+        self.finished.connect(self._desconectar_tema)
+
+    def _desconectar_tema(self, *_args):
+        try:
+            ThemeManager.instancia().tema_cambiado.disconnect(self._al_cambiar_tema)
+        except RuntimeError:
+            pass
+
+    def seleccionar_par(self, cat_origen: str, cat_destino: str) -> bool:
+        btn = self._btns_par.get((cat_origen, cat_destino))
+        if btn is None:
+            return False
+        btn.setChecked(True)
+        self._al_seleccionar_par(cat_origen, cat_destino)
+        return True
+
+    def _poblar_combo_nodos(self, combo: QComboBox, categoria: str) -> None:
+        combo.blockSignals(True)
+        combo.clear()
+        for p in self._nodos_por_cat.get(categoria, []):
+            c_hex = _color_nodo_hex(p, self.paleta, self._roles_catalogo)
+            ico = _icono_categoria_nodo(categoria, c_hex, size=14)
+            combo.addItem(ico, p["nombre"], p["id"])
+        combo.blockSignals(False)
+
+    def _al_seleccionar_par(self, cat_o: str, cat_d: str) -> None:
+        self._par_actual = (cat_o, cat_d)
+        self._poblar_combo_nodos(self.combo_origen, cat_o)
+        self._poblar_combo_nodos(self.combo_destino, cat_d)
+        if cat_o == cat_d and self.combo_destino.count() > 1:
+            self.combo_destino.setCurrentIndex(1)
+        self._actualizar_tipos_relacion()
 
     def _actualizar_tipos_relacion(self):
-        cat_o = self._cat_por_id.get(self.combo_origen.currentData(), "Personaje")
-        cat_d = self._cat_por_id.get(self.combo_destino.currentData(), "Personaje")
+        cat_o, cat_d = getattr(self, "_par_actual", ("Personaje", "Personaje"))
         actual = self.combo_tipo.currentText().strip()
         tipos = [
             str(v.get("nombre", ""))
@@ -518,14 +709,30 @@ class _RelacionDialog(QDialog):
         if actual and actual in tipos:
             self.combo_tipo.setCurrentText(actual)
         self.combo_tipo.blockSignals(False)
+        self._actualizar_descripcion_tipo()
+
+    def _actualizar_descripcion_tipo(self):
+        cat_o, cat_d = getattr(self, "_par_actual", ("Personaje", "Personaje"))
+        nombre_tipo = self.combo_tipo.currentText().strip()
+        reg = buscar_vinculo_en_catalogo(self._vinculos_catalogo, nombre_tipo, cat_o, cat_d)
+        desc = str(reg.get("descripcion", "") or "").strip() if reg else ""
+        if desc:
+            self.lbl_desc_tipo.setText(desc)
+            self.lbl_desc_tipo.show()
+        else:
+            self.lbl_desc_tipo.setText("")
+            self.lbl_desc_tipo.hide()
 
     def _on_eliminar(self):
         self.eliminar_solicitado = True
         self.accept()
 
     def _on_conectar(self):
+        if not self.combo_origen.currentData() or not self.combo_destino.currentData():
+            QMessageBox.warning(self, "Relación", "Selecciona origen y destino para crear el vínculo.")
+            return
         if self.combo_origen.currentData() == self.combo_destino.currentData():
-            QMessageBox.warning(self, "Relación", "Selecciona dos personajes distintos.")
+            QMessageBox.warning(self, "Relación", "Selecciona dos elementos distintos.")
             return
         if not self.combo_tipo.currentText().strip():
             QMessageBox.warning(self, "Relación", "Ingresa un tipo de vínculo.")
@@ -542,7 +749,10 @@ class _RelacionDialog(QDialog):
         }
 
     def _al_cambiar_tema(self, pal: dict):
+        self.paleta = pal
         self.setStyleSheet(obtener_estilo_dialogos(pal.get("id", ThemeManager.instancia().tema_actual())))
+        if hasattr(self, "lbl_desc_tipo"):
+            self.lbl_desc_tipo.setStyleSheet(f"color: {self.paleta['dim']}; font-size: 11px;")
 
 
 RADIO_NODO = 38
@@ -2191,50 +2401,78 @@ class CharacterGraphView(QFrame):
             lbl_vacio.setObjectName("graph_ficha_vacio")
             self.layout_relaciones.addWidget(lbl_vacio)
         else:
+            grupos_orden = (
+                ("Personaje", "Personajes"),
+                ("Lugar", "Lugares"),
+                ("Objeto", "Objetos"),
+                ("Facción", "Facciones"),
+            )
+            por_cat: Dict[str, List[dict]] = {}
             for c in conexiones:
-                fila = QPushButton()
-                fila.setFlat(True)
-                fila.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-                fila.setToolTip("Haz clic para editar o eliminar este vínculo")
-                fila.setStyleSheet("text-align: left; border: none; padding: 2px 0; background: transparent;")
-                fl = QHBoxLayout(fila)
-                fl.setContentsMargins(0, 0, 0, 0)
-                fl.setSpacing(6)
-                dot = QLabel("●")
-                dot_c = self.paleta.get(c["otro_color"], self.paleta["green"])
-                dot.setStyleSheet(f"color: {dot_c}; font-size: 9px;")
-                fl.addWidget(dot)
-                nom = QLabel(c["otro_nombre"])
-                nom.setObjectName("graph_ficha_valor")
-                fl.addWidget(nom, 1)
-                pos_c = self.grafo.pos_capitulo(c.get("capitulo_id") or c["capitulo"])
-                etiq_c = etiqueta_capitulo_en_lista(self.capitulos_info, max(0, pos_c - 1))
-                corto_c = "Pról." if etiq_c == "Prólogo" else ("Epíl." if etiq_c == "Epílogo" else etiq_c)
-                det = QLabel(f"{c['tipo']} · {corto_c}")
-                det.setObjectName("graph_ficha_campo")
-                fl.addWidget(det)
-                if c.get("direccion") == "saliente":
-                    rel_data = {
-                        "id": c.get("id"),
-                        "origen": pj["id"],
-                        "destino": c["otro_id"],
-                        "tipo": c["tipo"],
-                        "capitulo": c["capitulo"],
-                        "capitulo_id": c.get("capitulo_id", ""),
-                        "fuerza": c.get("fuerza", 3),
-                    }
-                else:
-                    rel_data = {
-                        "id": c.get("id"),
-                        "origen": c["otro_id"],
-                        "destino": pj["id"],
-                        "tipo": c["tipo"],
-                        "capitulo": c["capitulo"],
-                        "capitulo_id": c.get("capitulo_id", ""),
-                        "fuerza": c.get("fuerza", 3),
-                    }
-                fila.clicked.connect(lambda _checked=False, d=rel_data: self._editar_relacion_dialogo(d))
-                self.layout_relaciones.addWidget(fila)
+                cat_otro = c.get("otro_categoria") or "Personaje"
+                por_cat.setdefault(cat_otro, []).append(c)
+            for cat_g, subtitulo in grupos_orden:
+                lista_g = por_cat.get(cat_g, [])
+                if not lista_g:
+                    continue
+                lbl_sub = QLabel(subtitulo)
+                lbl_sub.setObjectName("graph_ficha_grupo_rel")
+                lbl_sub.setStyleSheet(
+                    f"color: {self.paleta['dim']}; font-size: 11px; font-weight: 600; margin-top: 4px;"
+                )
+                self.layout_relaciones.addWidget(lbl_sub)
+                for c in lista_g:
+                    fila = QPushButton()
+                    fila.setFlat(True)
+                    fila.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+                    fila.setToolTip("Haz clic para editar o eliminar este vínculo")
+                    fila.setStyleSheet("text-align: left; border: none; padding: 2px 0; background: transparent;")
+                    fl = QHBoxLayout(fila)
+                    fl.setContentsMargins(0, 0, 0, 0)
+                    fl.setSpacing(6)
+                    dot = QLabel("●")
+                    dot_c = _color_nodo_hex(
+                        {
+                            "categoria": cat_g,
+                            "color": c.get("otro_color", "green"),
+                            "rol": c.get("otro_rol", "Aliado"),
+                        },
+                        self.paleta,
+                        self._catalogos.get("rol"),
+                    )
+                    dot.setStyleSheet(f"color: {dot_c}; font-size: 9px;")
+                    fl.addWidget(dot)
+                    nom = QLabel(c["otro_nombre"])
+                    nom.setObjectName("graph_ficha_valor")
+                    fl.addWidget(nom, 1)
+                    pos_c = self.grafo.pos_capitulo(c.get("capitulo_id") or c["capitulo"])
+                    etiq_c = etiqueta_capitulo_en_lista(self.capitulos_info, max(0, pos_c - 1))
+                    corto_c = "Pról." if etiq_c == "Prólogo" else ("Epíl." if etiq_c == "Epílogo" else etiq_c)
+                    det = QLabel(f"{c['tipo']} · {corto_c}")
+                    det.setObjectName("graph_ficha_campo")
+                    fl.addWidget(det)
+                    if c.get("direccion") == "saliente":
+                        rel_data = {
+                            "id": c.get("id"),
+                            "origen": pj["id"],
+                            "destino": c["otro_id"],
+                            "tipo": c["tipo"],
+                            "capitulo": c["capitulo"],
+                            "capitulo_id": c.get("capitulo_id", ""),
+                            "fuerza": c.get("fuerza", 3),
+                        }
+                    else:
+                        rel_data = {
+                            "id": c.get("id"),
+                            "origen": c["otro_id"],
+                            "destino": pj["id"],
+                            "tipo": c["tipo"],
+                            "capitulo": c["capitulo"],
+                            "capitulo_id": c.get("capitulo_id", ""),
+                            "fuerza": c.get("fuerza", 3),
+                        }
+                    fila.clicked.connect(lambda _checked=False, d=rel_data: self._editar_relacion_dialogo(d))
+                    self.layout_relaciones.addWidget(fila)
 
     def _al_cambiar_recurrente_ficha(self, checked: bool):
         if not self.personaje_seleccionado_id:
@@ -2339,14 +2577,15 @@ class CharacterGraphView(QFrame):
         existente = buscar_vinculo_en_catalogo(self._catalogos.get("vinculo", []), tipo_txt, cat_o, cat_d)
         if existente is not None and str(existente.get("nombre", "")).strip().lower() == tipo_txt.lower():
             return
-        resp = QMessageBox.question(
-            self,
-            "Nuevo tipo de vínculo",
-            f"¿Añadir «{tipo_txt}» a los tipos de vínculo de este libro?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
-        )
-        if resp == QMessageBox.StandardButton.Yes:
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Question)
+        msg.setWindowTitle("Nuevo tipo de vínculo")
+        msg.setText(f"¿Añadir «{tipo_txt}» al catálogo de vínculos ({cat_o} → {cat_d}) de este libro?")
+        btn_si = msg.addButton("Sí", QMessageBox.ButtonRole.YesRole)
+        msg.addButton("No", QMessageBox.ButtonRole.NoRole)
+        msg.setDefaultButton(btn_si)
+        msg.exec()
+        if msg.clickedButton() == btn_si:
             self._catalogos.setdefault("vinculo", []).append({
                 "clave": f"{cat_o}|{cat_d}|{tipo_txt}",
                 "nombre": tipo_txt,
@@ -2417,9 +2656,13 @@ class CharacterGraphView(QFrame):
             self.grafo_modificado.emit()
 
     def _agregar_relacion_dialogo(self):
-        todos = self.grafo.obtener_todos_los_personajes()
+        todos = [p for p in self.grafo.obtener_todos_los_personajes() if (p.get("categoria") or "Personaje") != "Hito"]
         if len(todos) < 2:
-            QMessageBox.information(self, "Relación", "Necesitas al menos dos personajes para crear un vínculo.")
+            QMessageBox.information(
+                self,
+                "Relación",
+                "Necesitas al menos dos elementos (sin contar hitos) para crear un vínculo.",
+            )
             return
         dlg = _RelacionDialog(
             todos,
@@ -2429,6 +2672,8 @@ class CharacterGraphView(QFrame):
             parent=self,
             capitulos_info=self.capitulos_info,
             vinculos_catalogo=self._catalogos.get("vinculo"),
+            nodo_inicial_id=self.personaje_seleccionado_id,
+            roles_catalogo=self._catalogos.get("rol"),
         )
         if dlg.exec():
             d = dlg.obtener_datos()
@@ -2451,6 +2696,7 @@ class CharacterGraphView(QFrame):
             parent=self,
             capitulos_info=self.capitulos_info,
             vinculos_catalogo=self._catalogos.get("vinculo"),
+            roles_catalogo=self._catalogos.get("rol"),
         )
         if dlg.exec():
             rel_id = relacion.get("id")
