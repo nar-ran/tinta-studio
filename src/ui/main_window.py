@@ -1842,9 +1842,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         self._timer_autoguardado.stop()
         self._timer_cambio_cap.stop()
-        if self._tarea_menciones is not None:
-            self._tarea_menciones.cancelar()
-            self._tarea_menciones = None
+        self._detener_tareas_segundo_plano()
         if not self.carga_exitosa:
             super().closeEvent(event)
             return

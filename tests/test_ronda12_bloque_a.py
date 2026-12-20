@@ -91,8 +91,7 @@ def test_r12_01_marcas_gramatica_aisladas_por_capitulo(qtbot, tmp_path, monkeypa
 
     # Cambiar a Cap. II (cap_2) sin aceptar
     win.sidebar_izq.seleccionar_fila(2)
-    QTest.qWait(220)
-    assert win.editor_canvas.capitulo_actual_id() == "cap_2"
+    qtbot.waitUntil(lambda: win.editor_canvas.capitulo_actual_id() == "cap_2", timeout=2000)
     assert win.editor_canvas.editor_texto.extraSelections() == []
 
     menu = win.editor_canvas.editor_texto.construir_menu_contextual(QPoint(10, 10))
@@ -105,8 +104,7 @@ def test_r12_01_marcas_gramatica_aisladas_por_capitulo(qtbot, tmp_path, monkeypa
 
     # Volver al Prólogo: la marca del Prólogo sigue ahí
     win.sidebar_izq.seleccionar_fila(0)
-    QTest.qWait(220)
-    assert win.editor_canvas.capitulo_actual_id() == "cap_0"
+    qtbot.waitUntil(lambda: win.editor_canvas.capitulo_actual_id() == "cap_0", timeout=2000)
     assert len(win.editor_canvas.editor_texto.extraSelections()) == 1
     win.close()
 
