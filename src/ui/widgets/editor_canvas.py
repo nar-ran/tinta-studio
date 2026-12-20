@@ -764,7 +764,8 @@ class EditorCanvas(QFrame):
         layout_principal.setContentsMargins(0, 0, 0, 0)
         layout_principal.setSpacing(0)
 
-        self._contenedor_scroll = _ContenedorLienzo(self)
+        # Qt QGraphicsProxyWidget exige parent=None para embeber en QGraphicsScene
+        self._contenedor_scroll = _ContenedorLienzo()
         self._contenedor_scroll.setObjectName("editor_contenedor_scroll")
         self._contenedor_scroll.actualizar_tema(QColor(obtener_paleta(self.tema)["bg"]).lightnessF() < 0.4)
         scroll_layout = QVBoxLayout(self._contenedor_scroll)

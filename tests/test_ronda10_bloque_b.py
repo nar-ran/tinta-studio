@@ -14,9 +14,10 @@ def test_r10_03_y_06_fuente_resuelta_y_contenedor_con_padre(qtbot):
     canvas = EditorCanvas()
     qtbot.addWidget(canvas)
 
-    # R10-06: _ContenedorLienzo tiene padre y no es ventana de primer nivel
-    assert canvas._contenedor_scroll.parent() is canvas
-    assert not canvas._contenedor_scroll.isWindow()
+    # R10-06: _ContenedorLienzo embebido vía QGraphicsProxyWidget (Qt exige parent=None en addWidget)
+    proxy = canvas._contenedor_scroll.graphicsProxyWidget()
+    assert proxy is not None
+    assert proxy.scene() is canvas._scene_lienzo
 
     # R10-03: documento de exportación usa la misma fuente resuelta que pantalla
     canvas.aplicar_tipografia_defecto("FuenteInexistenteXYZ_123", 13, 1.5)
