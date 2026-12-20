@@ -1913,6 +1913,16 @@ class EditorCanvas(QFrame):
         self._export_pag_cache_key = None
         self._emitir_paginacion_export()
         self._highlighter.actualizar_color_papel(paleta.get("paper", "#FDFBF7"))
-        self._highlighter.rehighlight()
+        if self.isVisible():
+            self._rehighlight_pendiente = False
+            self._highlighter.rehighlight()
+        else:
+            self._rehighlight_pendiente = True
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if getattr(self, "_rehighlight_pendiente", False):
+            self._rehighlight_pendiente = False
+            self._highlighter.rehighlight()
         if self._coincidencias_busqueda:
             self._resaltar_coincidencias()

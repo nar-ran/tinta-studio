@@ -18,15 +18,30 @@ logger = logging.getLogger(__name__)
 TINTA_APPLICATION_ID = APP_ID
 
 
+_VALIDADOS_TINTA: dict[str, tuple[int, int]] = {}
+
+
 def validar_archivo_tinta(ruta_bd: str | Path) -> None:
     """Valida en modo solo lectura que el archivo sea un proyecto .tinta válido."""
-    ruta = Path(ruta_bd).resolve()
+    ruta = Path(ruta_bd).absolute()
     if not ruta.exists():
         raise FileNotFoundError(f"El archivo no existe: {ruta}")
+
+    try:
+        st = ruta.stat()
+        clave_ruta = str(ruta)
+        firma = (int(st.st_mtime_ns), int(st.st_size))
+        if _VALIDADOS_TINTA.get(clave_ruta) == firma:
+            return
+    except OSError:
+        clave_ruta = str(ruta)
+        firma = (0, 0)
 
     with abrir_conexion(ruta, solo_lectura=True) as conn:
         app_id = conn.execute("PRAGMA application_id;").fetchone()[0]
         if app_id == TINTA_APPLICATION_ID:
+            if firma[1] > 0:
+                _VALIDADOS_TINTA[clave_ruta] = firma
             return
         if app_id == 0:
             tablas = {

@@ -403,7 +403,12 @@ class MainWindow(QMainWindow):
         cap = self.sidebar_izq.obtener_capitulo_actual()
         self._cargar_capitulo_inmediato(cap)
         caps_todos = self.sidebar_izq.obtener_todos_los_capitulos()
-        self.vista_personajes.cargar_datos(pjs, rels, caps_todos)
+        self.vista_personajes.cargar_datos(
+            pjs,
+            rels,
+            caps_todos,
+            diferir_render=(self.stack_vistas.currentWidget() is not self.vista_personajes),
+        )
         settings_m = obtener_settings()
         self._firma_menciones_prefs = (
             bool(settings_m.value("herramientas/olvidados_activo", True, type=bool)),
@@ -1205,11 +1210,13 @@ class MainWindow(QMainWindow):
 
     def _on_modo_cambiado(self, modo: str):
         if modo == "personajes":
+            ya_en_personajes = self.stack_vistas.currentWidget() is self.vista_personajes
             self.stack_vistas.setCurrentWidget(self.vista_personajes)
             self.top_bar.mostrar_herramientas(False)
             self.barra_estado.hide()
-            mostrar_ocupado(self.vista_personajes, "Preparando el mapa…")
-            QTimer.singleShot(0, self._preparar_vista_personajes)
+            if not ya_en_personajes or getattr(self.vista_personajes, "_render_pendiente", False):
+                mostrar_ocupado(self.vista_personajes, "Preparando el mapa…")
+                QTimer.singleShot(0, self._preparar_vista_personajes)
         else:
             ocultar_ocupado(self.vista_personajes)
             self.stack_vistas.setCurrentWidget(self.cuerpo)

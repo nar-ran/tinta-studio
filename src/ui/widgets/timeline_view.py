@@ -300,7 +300,17 @@ class TimelineView(QWidget):
     def _al_cambiar_tema(self, paleta: dict):
         self.tema = paleta.get("id", self.tema)
         self.paleta = dict(paleta)
+        if not self.isVisible():
+            self._estilo_pendiente = True
+            return
+        self._estilo_pendiente = False
         self._aplicar_estilo()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if getattr(self, "_estilo_pendiente", False):
+            self._estilo_pendiente = False
+            self._aplicar_estilo()
 
     def _aplicar_estilo(self):
         t = self.paleta

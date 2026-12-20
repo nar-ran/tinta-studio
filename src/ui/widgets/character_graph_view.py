@@ -1384,7 +1384,8 @@ class CharacterGraphView(QFrame):
     def establecer_menciones(self, por_personaje: dict[str, dict[str, dict]], umbral_olvido: int = 3) -> None:
         self._menciones_por_pj = dict(por_personaje or {})
         self._umbral_olvido = max(2, int(umbral_olvido or 3))
-        self._actualizar_por_capitulo()
+        if not getattr(self, "_render_pendiente", False):
+            self._actualizar_por_capitulo()
 
     def _resumen_personaje(self, pj: dict, estado_cap: str) -> dict:
         m_pj = self._menciones_por_pj.get(pj["id"], {})
@@ -1864,6 +1865,9 @@ class CharacterGraphView(QFrame):
         self.stack_grafo_tl.setCurrentIndex(idx)
         self.btn_subvista_mapa.setChecked(idx == 0)
         self.btn_subvista_timeline.setChecked(idx == 1)
+        if idx == 1 and getattr(self, "_timeline_pendiente", False):
+            self._timeline_pendiente = False
+            self._refrescar_timeline()
         if hasattr(self, "barra_filtros_grafo"):
             self.barra_filtros_grafo.setVisible(idx == 0)
         if idx == 1:
@@ -1874,6 +1878,10 @@ class CharacterGraphView(QFrame):
         self._refrescar_timeline()
 
     def _refrescar_timeline(self):
+        if hasattr(self, "stack_grafo_tl") and self.stack_grafo_tl.currentIndex() != 1:
+            self._timeline_pendiente = True
+            return
+        self._timeline_pendiente = False
         if hasattr(self, "timeline_view"):
             self.timeline_view.cargar_datos(
                 self.capitulos_info,
@@ -2198,7 +2206,13 @@ class CharacterGraphView(QFrame):
             if pos < len(indices) - 1:
                 self.fila_romanos.addStretch(1)
 
-    def cargar_datos(self, personajes: List[dict], relaciones: List[dict], capitulos: List[dict]):
+    def cargar_datos(
+        self,
+        personajes: List[dict],
+        relaciones: List[dict],
+        capitulos: List[dict],
+        diferir_render: bool = False,
+    ):
         self.capitulos_info = capitulos or []
         self.grafo.establecer_orden_capitulos([c["id"] for c in self.capitulos_info if c.get("id")])
         max_cap = max(1, len(self.capitulos_info))
@@ -2207,8 +2221,6 @@ class CharacterGraphView(QFrame):
         self.capitulo_activo = min(self.capitulo_activo, max_cap)
         self.slider_capitulo.setValue(self.capitulo_activo)
         self.slider_capitulo.blockSignals(False)
-        self._reconstruir_etiquetas_romanos(max_cap)
-        self._actualizar_marcas_y_buscador()
 
         self.grafo.limpiar()
         if personajes:
@@ -2224,6 +2236,13 @@ class CharacterGraphView(QFrame):
         elif not todos:
             self.personaje_seleccionado_id = None
 
+        if diferir_render:
+            self._render_pendiente = True
+            return
+
+        self._render_pendiente = False
+        self._reconstruir_etiquetas_romanos(max_cap)
+        self._actualizar_marcas_y_buscador()
         self.refrescar_grafo()
 
     def actualizar_capitulos_info(self, capitulos: List[dict]):
@@ -2388,6 +2407,7 @@ class CharacterGraphView(QFrame):
         return True, (not presente)
 
     def refrescar_grafo(self):
+        self._render_pendiente = False
         self._actualizar_etiqueta_capitulo()
         self.scene.clear()
         self._items_nodos.clear()
@@ -2935,10 +2955,11 @@ class CharacterGraphView(QFrame):
 
         self._catalogos = normalizar_catalogos(catalogos)
         self._reconstruir_leyenda_roles()
-        self._reconstruir_etiquetas_romanos(self.slider_capitulo.maximum())
-        self._actualizar_marcas_y_buscador()
-        self._actualizar_etiqueta_capitulo()
-        self.refrescar_grafo()
+        if not getattr(self, "_render_pendiente", False):
+            self._reconstruir_etiquetas_romanos(self.slider_capitulo.maximum())
+            self._actualizar_marcas_y_buscador()
+            self._actualizar_etiqueta_capitulo()
+            self.refrescar_grafo()
 
     def _reconstruir_leyenda_roles(self) -> None:
         if not hasattr(self, "leyenda_roles_layout"):
