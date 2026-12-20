@@ -50,6 +50,7 @@ def crear_respaldo(ruta_tinta: str | Path, carpeta_destino: str | Path | None = 
         conn_src = sqlite3.connect(str(origen))
         conn_dst = sqlite3.connect(str(copia_sqlite))
         try:
+            conn_src.execute("PRAGMA wal_checkpoint(PASSIVE);")
             conn_src.backup(conn_dst)
         finally:
             conn_dst.close()

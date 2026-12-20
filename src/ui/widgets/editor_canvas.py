@@ -1,3 +1,4 @@
+import re
 import uuid
 from pathlib import Path
 
@@ -138,6 +139,37 @@ class _LienzoGraphicsView(QGraphicsView):
             event.accept()
             return
         super().wheelEvent(event)
+
+
+_RE_TABLA_RAIZ_QT = re.compile(
+    r"<table\b[^>]*-qt-table-type\s*:\s*root[^>]*>\s*(?:<tbody[^>]*>\s*)?"
+    r"<tr[^>]*>\s*<td[^>]*>(.*?)</td>\s*</tr>\s*(?:</tbody>\s*)?</table>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _limpiar_tabla_raiz_html(html: str) -> str:
+    """Elimina la tabla raíz de márgenes de vista que Qt inserta al serializar rootFrame."""
+    if not html or "-qt-table-type" not in html:
+        return html
+    return _RE_TABLA_RAIZ_QT.sub(r"\1", html)
+
+
+def _serializar_doc_sin_margenes(doc: QTextDocument) -> str:
+    """Serializa el documento a HTML con márgenes de rootFrame en 0 para no guardar márgenes de vista."""
+    clon = doc.clone()
+    clon.setDocumentMargin(0)
+    fmt = clon.rootFrame().frameFormat()
+    fmt.setTopMargin(0.0)
+    fmt.setBottomMargin(0.0)
+    fmt.setLeftMargin(0.0)
+    fmt.setRightMargin(0.0)
+    clon.rootFrame().setFrameFormat(fmt)
+    return _limpiar_tabla_raiz_html(clon.toHtml())
+
+
+def limpiar_html_capitulo_para_guardar(doc: QTextDocument) -> str:
+    return _serializar_doc_sin_margenes(doc)
 
 
 class PaginatedTextEdit(QTextEdit):
@@ -1543,7 +1575,7 @@ class EditorCanvas(QFrame):
         if doc is None:
             return None
         texto_plano = doc.toPlainText()
-        html_actual = doc.toHtml()
+        html_actual = _serializar_doc_sin_margenes(doc)
         return html_actual if texto_plano.strip() or "<img" in html_actual or "<hr" in html_actual else ""
 
     def obtener_texto_plano_de_documento(self, cap_id: str, contenido_respaldo: str = "") -> str:
@@ -1565,13 +1597,19 @@ class EditorCanvas(QFrame):
         try:
             doc.setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
             if contenido and Qt.mightBeRichText(contenido):
-                import re
+                contenido_limpio = _limpiar_tabla_raiz_html(contenido)
                 contenido_limpio = re.sub(
                     r"(?<![a-zA-Z-])color\s*:\s*#[0-9a-fA-F]{3,8}\s*;?",
                     "",
-                    contenido,
+                    contenido_limpio,
                 )
                 doc.setHtml(contenido_limpio)
+                fmt_r = doc.rootFrame().frameFormat()
+                fmt_r.setTopMargin(0.0)
+                fmt_r.setBottomMargin(0.0)
+                fmt_r.setLeftMargin(0.0)
+                fmt_r.setRightMargin(0.0)
+                doc.rootFrame().setFrameFormat(fmt_r)
             else:
                 doc.setPlainText(contenido or "")
             self._aplicar_interlineado_a_doc(doc, self.interlineado_defecto, solo_sin_propio=True)

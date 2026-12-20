@@ -31,6 +31,7 @@ from src.core.backup_service import ejecutar_respaldo_automatico_si_corresponde,
 from src.core.catalogos import buscar_seccion_en_catalogo, catalogos_por_defecto_fabrica, normalizar_catalogos
 from src.core.texto import contar_palabras, etiqueta_capitulo_en_lista, formatear_encabezado_capitulo
 from src.database.connection import crear_nuevo_proyecto
+from src.database.db import consolidar_y_cerrar_wal
 from src.database.repository import (
     actualizar_metadatos_proyecto_bd,
     cargar_catalogos_bd,
@@ -913,6 +914,7 @@ class MainWindow(QMainWindow):
 
     def _cargar_otro_proyecto(self, ruta: str) -> bool:
         ruta_norm = str(Path(ruta).resolve())
+        ruta_anterior = self.ruta_proyecto
         self._timer_autoguardado.stop()
         self.editor_canvas.cerrar_busqueda()
         self.editor_canvas.limpiar_cache_documentos()
@@ -920,6 +922,8 @@ class MainWindow(QMainWindow):
         self.top_bar.actualizar_deshacer(False)
         self.top_bar.actualizar_rehacer(False)
         self._cambios_pendientes = False
+        if ruta_anterior and Path(ruta_anterior).resolve() != Path(ruta_norm):
+            consolidar_y_cerrar_wal(ruta_anterior)
         self.ruta_proyecto = ruta_norm
         self._cargar_datos_proyecto()
         if not self.carga_exitosa:
@@ -1000,6 +1004,8 @@ class MainWindow(QMainWindow):
     def _cerrar_manuscrito(self) -> None:
         if not self._confirmar_cambios_antes_de_cambiar():
             return
+        if self.ruta_proyecto:
+            consolidar_y_cerrar_wal(self.ruta_proyecto)
         from src.ui.launcher_dialog import LauncherDialog
         lanzador = LauncherDialog(tema=ThemeManager.instancia().tema_actual())
         self._cambios_pendientes = False
@@ -1530,6 +1536,7 @@ class MainWindow(QMainWindow):
                 if self._guardar_en_bd(interactivo=False):
                     self._registrar_en_historial()
                     self._ejecutar_respaldo_automatico(es_cierre=True)
+                    consolidar_y_cerrar_wal(self.ruta_proyecto)
                     super().closeEvent(event)
                     return
 
@@ -1552,6 +1559,8 @@ class MainWindow(QMainWindow):
 
         self._registrar_en_historial()
         self._ejecutar_respaldo_automatico(es_cierre=True)
+        if self.ruta_proyecto:
+            consolidar_y_cerrar_wal(self.ruta_proyecto)
         super().closeEvent(event)
 
     def _ejecutar_respaldo_automatico(self, es_cierre: bool) -> None:

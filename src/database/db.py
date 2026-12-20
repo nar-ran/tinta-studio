@@ -22,3 +22,22 @@ def abrir_conexion(ruta: str | Path, solo_lectura: bool = False) -> Iterator[sql
         yield conn
     finally:
         conn.close()
+
+
+def consolidar_y_cerrar_wal(ruta: str | Path) -> None:
+    """Ejecuta checkpoint WAL(TRUNCATE) desde conexión RW para eliminar -wal y -shm al cerrar."""
+    if not ruta:
+        return
+    ruta_p = Path(ruta)
+    if not ruta_p.exists():
+        return
+    conn = sqlite3.connect(str(ruta_p))
+    try:
+        conn.execute("PRAGMA busy_timeout = 2000;")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        conn.execute("PRAGMA journal_mode = DELETE;")
+        conn.commit()
+    except sqlite3.Error:
+        pass
+    finally:
+        conn.close()
