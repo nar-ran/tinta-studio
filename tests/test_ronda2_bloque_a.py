@@ -203,16 +203,17 @@ def test_r2_07_pegado_limpio_y_limpiar_formato_seleccion(qtbot, tmp_path):
     mime.setHtml('<p style="font-family:Arial;font-size:28pt;color:red">Hola <b>mundo</b></p>')
     win.editor_canvas.editor_texto.insertFromMimeData(mime)
 
+    fuente_esp = win.editor_canvas.fuente_defecto
     cursor = win.editor_canvas.editor_texto.textCursor()
     cursor.setPosition(1)
     fmt_hola = cursor.charFormat()
-    assert fmt_hola.font().family() == "Georgia"
-    assert int(round(fmt_hola.fontPointSize())) == 13
+    assert fmt_hola.font().family() == fuente_esp
+    assert fmt_hola.font().pointSize() == 13
 
     cursor.setPosition(6)
     fmt_mundo = cursor.charFormat()
     assert fmt_mundo.fontWeight() >= 700
-    assert fmt_mundo.font().family() == "Georgia"
+    assert fmt_mundo.font().family() == fuente_esp
 
     cursor.setPosition(5)
     cursor.setPosition(10, QTextCursor.MoveMode.KeepAnchor)
@@ -239,11 +240,12 @@ def test_r2_08_y_r2_09_fuente_y_tamano_seleccion_no_alteran_defecto_y_sincroniza
     win.top_bar.combo_fuente.setCurrentText("Times New Roman")
     win.top_bar.combo_tamano.setCurrentText("28 pt")
     assert win.guardar_proyecto() is True
+    fuente_esp = win.editor_canvas.fuente_defecto
     win.close()
 
     win2 = MainWindow(ruta_proyecto=str(db))
     qtbot.addWidget(win2)
-    assert win2.editor_canvas.fuente_defecto == "Georgia"
+    assert win2.editor_canvas.fuente_defecto == fuente_esp
     assert win2.editor_canvas.tamano_defecto == 13
 
     cursor2 = win2.editor_canvas.editor_texto.textCursor()

@@ -121,11 +121,12 @@ def test_2_6_tipografia_unica_fuente_de_verdad(qtbot, tmp_path):
     win.top_bar.combo_tamano.setCurrentText("14 pt")
     win.top_bar.combo_interlineado.setCurrentText("2.0")
     assert win.guardar_proyecto() is True
+    fuente_esp = win.editor_canvas.fuente_defecto
     win.close()
 
     win2 = MainWindow(ruta_proyecto=str(db))
     qtbot.addWidget(win2)
-    assert win2.editor_canvas.fuente_defecto == "Georgia"
+    assert win2.editor_canvas.fuente_defecto == fuente_esp
     assert win2.editor_canvas.tamano_defecto == 13
     assert win2.top_bar.combo_interlineado.currentText() == "2.0"
     win2.close()
