@@ -164,6 +164,7 @@ class ChapterDelegate(QStyledItemDelegate):
         self.tema = tema
         self.paleta = obtener_paleta(tema)
         self.icon_drag = obtener_icono("ph.dots-six-vertical", color=self.paleta["dim"], tamano=13)
+        self._catalogos_seccion: list[dict] | None = None
 
     def _etiqueta_para_index(self, index) -> str:
         modelo = index.model()
@@ -171,7 +172,7 @@ class ChapterDelegate(QStyledItemDelegate):
             modelo.index(row, 0).data(Qt.ItemDataRole.UserRole) or {}
             for row in range(modelo.rowCount())
         ]
-        return etiqueta_capitulo_en_lista(caps, index.row())
+        return etiqueta_capitulo_en_lista(caps, index.row(), self._catalogos_seccion)
 
     def sizeHint(self, option, index):
         return QSize(206, 48)
@@ -562,6 +563,11 @@ class SidebarManuscript(QFrame):
         if cap:
             self.capitulo_seleccionado.emit(cap.a_dict())
 
+    def establecer_catalogos_seccion(self, secciones: list[dict] | None):
+        self._catalogos_seccion = list(secciones) if secciones else None
+        self.delegate._catalogos_seccion = self._catalogos_seccion
+        self.lista_capitulos.viewport().update()
+
     def _cambiar_tipo_fila(self, row: int, tipo: str):
         cap = self.modelo.capitulo_en(row)
         if not cap:
@@ -605,7 +611,14 @@ class SidebarManuscript(QFrame):
             accion_duplicar.triggered.connect(self.duplicar_capitulo_seleccionado)
 
             menu_tipo = menu.addMenu("Tipo de sección")
-            for etiqueta, tipo_val in [("Prólogo", "prologo"), ("Capítulo", "capitulo"), ("Epílogo", "epilogo")]:
+            secciones = getattr(self, "_catalogos_seccion", None) or [
+                {"clave": "prologo", "nombre": "Prólogo"},
+                {"clave": "capitulo", "nombre": "Capítulo"},
+                {"clave": "epilogo", "nombre": "Epílogo"},
+            ]
+            for sec in secciones:
+                etiqueta = str(sec.get("nombre", ""))
+                tipo_val = str(sec.get("clave", "capitulo"))
                 act_tipo = menu_tipo.addAction(f"Marcar como {etiqueta.lower()}")
                 act_tipo.triggered.connect(lambda _=False, r=row, tv=tipo_val: self._cambiar_tipo_fila(r, tv))
 

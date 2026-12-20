@@ -1,11 +1,13 @@
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QFormLayout, QHBoxLayout,
-    QLineEdit, QComboBox, QSpinBox, QFontComboBox, QPushButton, QLabel
+    QLineEdit, QComboBox, QSpinBox, QFontComboBox, QPushButton, QLabel, QTabWidget, QWidget,
+    QInputDialog
 )
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor, QFont
 
 from src.core.theme_manager import ThemeManager, obtener_estilo_dialogos
+from src.ui.widgets.catalogo_editor_widget import CatalogoEditorWidget
 
 RANGOS_GENERO = {
     "Cuento": (1000, 7500, 5000),
@@ -37,17 +39,24 @@ def evaluar_rango_genero(genero: str, palabras: int) -> str:
 class ProjectPropertiesDialog(QDialog):
     """Diálogo para editar título, autor, género, meta y tipografía por defecto del proyecto."""
 
-    def __init__(self, datos: dict, parent=None):
+    def __init__(self, datos: dict, conteo_uso_fn=None, parent=None):
         super().__init__(parent)
         self.setObjectName("ProjectPropertiesDialog")
         self.setWindowTitle("Propiedades del proyecto")
-        self.setFixedWidth(440)
+        self.setMinimumWidth(500)
         self.setModal(True)
+        self._conteo_uso_fn = conteo_uso_fn
+        self._renombres_pendientes: list[tuple[str, dict, dict]] = []
+        self._reemplazos_pendientes: list[tuple[str, str, str]] = []
 
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(20, 18, 20, 18)
         raiz.setSpacing(12)
 
+        self.tabs = QTabWidget()
+        pag_general = QWidget()
+        lay_gen = QVBoxLayout(pag_general)
+        lay_gen.setContentsMargins(8, 10, 8, 8)
         form = QFormLayout()
         form.setSpacing(8)
 
@@ -104,7 +113,17 @@ class ProjectPropertiesDialog(QDialog):
         self.lbl_estructura_hint.setWordWrap(True)
         form.addRow("", self.lbl_estructura_hint)
 
-        raiz.addLayout(form)
+        lay_gen.addLayout(form)
+        lay_gen.addStretch(1)
+        self.tabs.addTab(pag_general, "General")
+
+        self.catalogo_editor = CatalogoEditorWidget(
+            catalogos=datos.get("catalogos"),
+            on_renombrar=self._registrar_renombre,
+            on_antes_borrar=self._resolver_borrado,
+        )
+        self.tabs.addTab(self.catalogo_editor, "Catálogos")
+        raiz.addWidget(self.tabs, 1)
 
         fila_btns = QHBoxLayout()
         fila_btns.addStretch(1)
@@ -156,6 +175,33 @@ class ProjectPropertiesDialog(QDialog):
                 "Continua: el grafo acumula personajes y relaciones a lo largo de toda la historia."
             )
 
+    def _registrar_renombre(self, tipo: str, viejo: dict, nuevo: dict) -> None:
+        self._renombres_pendientes.append((tipo, viejo, nuevo))
+
+    def _resolver_borrado(self, tipo: str, objetivo: dict, candidatos: list[dict]) -> tuple[bool, str | None]:
+        if self._conteo_uso_fn is None:
+            return True, None
+        clave_obj = str(objetivo.get("clave") if tipo == "seccion" else objetivo.get("nombre", "")).strip()
+        usos = int(self._conteo_uso_fn(tipo, clave_obj) or 0)
+        if usos <= 0:
+            return True, None
+        opciones = [str(c.get("nombre", "")) for c in candidatos]
+        destino, ok = QInputDialog.getItem(
+            self,
+            "Reasignar elementos en uso",
+            f"Hay {usos} elemento(s) usando «{objetivo.get('nombre', '')}».\nElige a cuál reasignarlos:",
+            opciones,
+            0,
+            False,
+        )
+        if not ok or not destino:
+            return False, None
+        idx = opciones.index(destino)
+        cand = candidatos[idx]
+        clave_dest = str(cand.get("clave") if tipo == "seccion" else cand.get("nombre", "")).strip()
+        self._reemplazos_pendientes.append((tipo, clave_obj, clave_dest))
+        return True, clave_dest
+
     def obtener_datos(self) -> dict:
         return {
             "titulo": self.input_titulo.text().strip() or "Sin título",
@@ -166,4 +212,7 @@ class ProjectPropertiesDialog(QDialog):
             "tamano_fuente": self.spin_tamano.value(),
             "interlineado": float(self.combo_interlineado.currentText()),
             "estructura_libro": self.combo_estructura.currentData() or "continua",
+            "catalogos": self.catalogo_editor.obtener_catalogos(),
+            "renombres_catalogo": list(self._renombres_pendientes),
+            "reemplazos_catalogo": list(self._reemplazos_pendientes),
         }

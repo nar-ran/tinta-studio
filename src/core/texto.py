@@ -60,10 +60,21 @@ def _normalizar_comparacion(texto: str) -> str:
     return "".join(c for c in nfkd if not unicodedata.combining(c)).lower()
 
 
-def formatear_encabezado_capitulo(etiqueta: str, titulo: str) -> str:
+def formatear_encabezado_capitulo(etiqueta: str, titulo: str, sec_info: dict | None = None) -> str:
     """Formatea el encabezado de capítulo evitando repeticiones tipo 'PRÓLOGO: PROLOGO'."""
     etiq = (etiqueta or "").strip()
     tit = (titulo or "").strip()
+    if sec_info:
+        num_mode = sec_info.get("numeracion", "romana")
+        tit_exp = str(sec_info.get("titulo_export") or "").strip()
+        if num_mode == "ninguna":
+            if not tit:
+                return (tit_exp or etiq or sec_info.get("nombre") or "SECCIÓN").upper()
+            if "{titulo}" in tit_exp:
+                return tit_exp.replace("{titulo}", tit).upper()
+            if tit_exp and _normalizar_comparacion(tit_exp) != _normalizar_comparacion(tit):
+                return f"{tit_exp}: {tit}".upper()
+            return tit.upper()
     if not tit:
         if etiq.startswith("Cap. "):
             return f"CAPÍTULO {etiq[5:].strip()}".upper()
@@ -75,12 +86,32 @@ def formatear_encabezado_capitulo(etiqueta: str, titulo: str) -> str:
     return tit.upper()
 
 
-def etiqueta_capitulo_en_lista(capitulos: list, idx: int) -> str:
+def etiqueta_capitulo_en_lista(capitulos: list, idx: int, catalogos_seccion: list[dict] | None = None) -> str:
     """Devuelve la etiqueta canónica (Prólogo, Epílogo, Cap. I...) igual que la lista de capítulos."""
     if not capitulos or idx < 0 or idx >= len(capitulos):
         return f"Cap. {a_romano(max(1, idx + 1))}"
     cap = capitulos[idx]
     tipo = cap.get("tipo", "capitulo") if isinstance(cap, dict) else getattr(cap, "tipo", "capitulo")
+
+    if catalogos_seccion:
+        from src.core.catalogos import buscar_seccion_en_catalogo
+
+        sec = buscar_seccion_en_catalogo(catalogos_seccion, tipo)
+        if sec is not None:
+            num_mode = sec.get("numeracion", "romana")
+            etiq_corta = str(sec.get("etiqueta_corta") or sec.get("nombre") or tipo).strip()
+            if num_mode == "ninguna":
+                return etiq_corta
+            clave_sec = str(sec.get("clave", tipo)).strip().lower()
+            n = 0
+            for i in range(idx + 1):
+                c = capitulos[i]
+                t = (c.get("tipo", "capitulo") if isinstance(c, dict) else getattr(c, "tipo", "capitulo")).strip().lower()
+                if t == clave_sec or t == str(sec.get("nombre", "")).strip().lower():
+                    n += 1
+            num_str = a_romano(max(1, n)) if num_mode == "romana" else str(max(1, n))
+            return f"{etiq_corta} {num_str}"
+
     if tipo == "prologo":
         return "Prólogo"
     if tipo == "epilogo":

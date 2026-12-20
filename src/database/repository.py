@@ -859,3 +859,48 @@ def guardar_menciones_bd(ruta_bd: str | Path, filas: list[dict]) -> None:
             ],
         )
         conn.commit()
+
+
+def cargar_catalogos_bd(ruta_bd: str | Path) -> dict[str, list[dict]]:
+    from src.core.catalogos import catalogos_por_defecto_fabrica, normalizar_catalogos
+
+    validar_archivo_tinta(ruta_bd)
+    asegurar_migrado_bd(ruta_bd)
+    with abrir_conexion(ruta_bd) as conn:
+        filas = conn.execute(
+            "SELECT tipo, clave, datos_json, orden FROM catalogo ORDER BY tipo, orden ASC;"
+        ).fetchall()
+    if not filas:
+        return catalogos_por_defecto_fabrica()
+    agrupado: dict[str, list[dict]] = {"rol": [], "vinculo": [], "seccion": []}
+    for f in filas:
+        tipo = str(f["tipo"])
+        if tipo not in agrupado:
+            continue
+        try:
+            dato = json.loads(f["datos_json"])
+            if isinstance(dato, dict):
+                dato.setdefault("clave", f["clave"])
+                agrupado[tipo].append(dato)
+        except (ValueError, TypeError):
+            pass
+    return normalizar_catalogos(agrupado)
+
+
+def guardar_catalogos_bd(ruta_bd: str | Path, catalogos: dict[str, list[dict]]) -> None:
+    from src.core.catalogos import normalizar_catalogos
+
+    validar_archivo_tinta(ruta_bd)
+    asegurar_migrado_bd(ruta_bd)
+    norm = normalizar_catalogos(catalogos)
+    filas = []
+    for tipo in ("rol", "vinculo", "seccion"):
+        for orden, item in enumerate(norm[tipo]):
+            filas.append((tipo, str(item["clave"]), json.dumps(item, ensure_ascii=False), orden))
+    with abrir_conexion(ruta_bd) as conn:
+        conn.execute("DELETE FROM catalogo;")
+        conn.executemany(
+            "INSERT OR REPLACE INTO catalogo(tipo, clave, datos_json, orden) VALUES (?, ?, ?, ?);",
+            filas,
+        )
+        conn.commit()

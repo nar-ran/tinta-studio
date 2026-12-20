@@ -15,7 +15,9 @@ from src.core.backup_service import (
     obtener_ultimo_respaldo,
 )
 from src.core.icon_manager import obtener_icono
+from src.core.catalogos import guardar_catalogos_predeterminados, obtener_catalogos_predeterminados
 from src.core.literary_analysis import MULETILLAS_DEFECTO
+from src.ui.widgets.catalogo_editor_widget import CatalogoEditorWidget
 from src.core.theme_manager import (
     PAPELES_COLORES,
     TEMAS,
@@ -656,6 +658,22 @@ class PreferencesDialog(QDialog):
         self.input_muletillas.setPlaceholderText(", ".join(MULETILLAS_DEFECTO))
         layout.addWidget(self.input_muletillas)
 
+        lbl_cat = QLabel("CATÁLOGOS PREDETERMINADOS PARA PROYECTOS NUEVOS")
+        lbl_cat.setObjectName("pref_sec_titulo")
+        layout.addWidget(lbl_cat)
+
+        self.catalogo_pred_editor = CatalogoEditorWidget(catalogos=obtener_catalogos_predeterminados())
+        self.catalogo_pred_editor.setMinimumHeight(230)
+        layout.addWidget(self.catalogo_pred_editor)
+
+        fila_cp = QHBoxLayout()
+        self.btn_copiar_cat_proyecto = QPushButton("Usar los catálogos de este proyecto como predeterminados")
+        self.btn_copiar_cat_proyecto.setEnabled(bool(self.ruta_proyecto))
+        self.btn_copiar_cat_proyecto.clicked.connect(self._copiar_catalogos_del_proyecto)
+        fila_cp.addWidget(self.btn_copiar_cat_proyecto)
+        fila_cp.addStretch(1)
+        layout.addLayout(fila_cp)
+
         pie = QHBoxLayout()
         pie.setSpacing(6)
         ic_esc = QLabel()
@@ -668,6 +686,14 @@ class PreferencesDialog(QDialog):
         layout.addLayout(pie)
         layout.addStretch(1)
         return w
+
+    def _copiar_catalogos_del_proyecto(self):
+        if not self.ruta_proyecto:
+            return
+        from src.database.repository import cargar_catalogos_bd
+
+        cat_p = cargar_catalogos_bd(self.ruta_proyecto)
+        self.catalogo_pred_editor.establecer_catalogos(cat_p)
 
     def _actualizar_estado_herramientas(self):
         t = self._tm.paleta_actual()
@@ -946,6 +972,8 @@ class PreferencesDialog(QDialog):
         self._settings.setValue("herramientas/olvidados_activo", self.chk_olvidados.isChecked())
         self._settings.setValue("herramientas/olvidados_umbral", self.spin_olvidados.value())
         self._settings.setValue("herramientas/muletillas", self.input_muletillas.text().strip())
+        if hasattr(self, "catalogo_pred_editor"):
+            guardar_catalogos_predeterminados(self.catalogo_pred_editor.obtener_catalogos())
         self._settings.setValue("seguridad/autoguardado_ms", self.combo_autoguardado.currentData())
         self._settings.setValue("seguridad/respaldo_auto", self.combo_respaldo_auto.currentData())
         self._settings.setValue("seguridad/copias_conservar", self.combo_copias.currentData())

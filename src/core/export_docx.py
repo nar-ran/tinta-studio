@@ -383,7 +383,7 @@ def exportar_a_docx(
 
         num = cap.get("num", "")
         titulo = cap.get("titulo", "")
-        encabezado = f"{num}: {titulo}".upper() if num else titulo.upper()
+        encabezado = cap.get("encabezado_export") or (f"{num}: {titulo}".upper() if num else titulo.upper())
 
         p_cap = doc.add_paragraph()
         p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER

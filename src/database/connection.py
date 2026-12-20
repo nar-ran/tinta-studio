@@ -14,6 +14,19 @@ def crear_nuevo_proyecto(ruta_archivo: Path, titulo_novela: str, autor: str = 'A
 
     with abrir_conexion(ruta_archivo) as conexion:
         aplicar_migraciones(conexion)
+        from src.core.catalogos import obtener_catalogos_predeterminados
+        import json
+
+        cat_pred = obtener_catalogos_predeterminados()
+        conexion.execute("DELETE FROM catalogo;")
+        filas_cat = []
+        for tipo, items in cat_pred.items():
+            for orden, item in enumerate(items):
+                filas_cat.append((tipo, str(item["clave"]), json.dumps(item, ensure_ascii=False), orden))
+        conexion.executemany(
+            "INSERT OR REPLACE INTO catalogo(tipo, clave, datos_json, orden) VALUES (?, ?, ?, ?);",
+            filas_cat,
+        )
         cursor = conexion.cursor()
 
         id_proyecto = str(uuid.uuid4())

@@ -9,7 +9,7 @@ import uuid
 logger = logging.getLogger(__name__)
 
 APP_ID = 1414090324  # 'TINT'
-VERSION_ACTUAL = 10
+VERSION_ACTUAL = 11
 
 
 def _columnas_tabla(conn: sqlite3.Connection, tabla: str) -> set[str]:
@@ -294,6 +294,33 @@ def _mig_10_atributos_y_recurrente(conn: sqlite3.Connection) -> None:
         )
 
 
+def _mig_11_tabla_catalogo(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS catalogo (
+            tipo TEXT NOT NULL,
+            clave TEXT NOT NULL,
+            datos_json TEXT NOT NULL,
+            orden INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (tipo, clave)
+        );
+        """
+    )
+    cant = conn.execute("SELECT COUNT(*) FROM catalogo;").fetchone()[0]
+    if cant == 0:
+        from src.core.catalogos import catalogos_por_defecto_fabrica
+
+        cat_def = catalogos_por_defecto_fabrica()
+        filas = []
+        for tipo, items in cat_def.items():
+            for orden, item in enumerate(items):
+                filas.append((tipo, str(item["clave"]), json.dumps(item, ensure_ascii=False), orden))
+        conn.executemany(
+            "INSERT OR REPLACE INTO catalogo(tipo, clave, datos_json, orden) VALUES (?, ?, ?, ?);",
+            filas,
+        )
+
+
 MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _mig_1_esquema_base),
     (2, _mig_2_notas_papelera_recursos),
@@ -305,6 +332,7 @@ MIGRACIONES: List[Tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (8, _mig_8_estado_y_categoria),
     (9, _mig_9_alias_y_menciones),
     (10, _mig_10_atributos_y_recurrente),
+    (11, _mig_11_tabla_catalogo),
 ]
 
 

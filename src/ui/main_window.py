@@ -28,13 +28,16 @@ from src.core.history_manager import (
     registrar_proyecto,
 )
 from src.core.backup_service import ejecutar_respaldo_automatico_si_corresponde, restaurar_respaldo
-from src.core.texto import contar_palabras, formatear_encabezado_capitulo
+from src.core.catalogos import buscar_seccion_en_catalogo, catalogos_por_defecto_fabrica, normalizar_catalogos
+from src.core.texto import contar_palabras, etiqueta_capitulo_en_lista, formatear_encabezado_capitulo
 from src.database.connection import crear_nuevo_proyecto
 from src.database.repository import (
     actualizar_metadatos_proyecto_bd,
+    cargar_catalogos_bd,
     cargar_clave_config_bd,
     cargar_diario_bd,
     cargar_menciones_bd,
+    guardar_catalogos_bd,
     guardar_clave_config_bd,
     guardar_menciones_bd,
     registrar_diario_bd,
@@ -169,6 +172,7 @@ class MainWindow(QMainWindow):
         self.top_bar.toggle_sidebar_der.connect(self._toggle_sidebar_der)
         self.top_bar.toggle_zen.connect(self._toggle_zen)
         self.vista_personajes.salir_zen_solicitado.connect(lambda: self._toggle_zen() if self.es_modo_zen else None)
+        self.vista_personajes.catalogos_modificados.connect(self._on_catalogos_modificados_desde_grafo)
         self.top_bar.modo_cambiado.connect(self._on_modo_cambiado)
         self.top_bar.modo_vista_pagina_cambiado.connect(self.editor_canvas.establecer_modo_vista_pagina)
         self.vista_personajes.grafo_modificado.connect(self._marcar_sin_guardar)
@@ -374,6 +378,12 @@ class MainWindow(QMainWindow):
 
         self._cargar_listas_corrector()
         self._actualizar_recientes_menu()
+        try:
+            self._catalogos_proyecto = cargar_catalogos_bd(self.ruta_proyecto)
+        except (sqlite3.Error, OSError):
+            self._catalogos_proyecto = catalogos_por_defecto_fabrica()
+        self.sidebar_izq.establecer_catalogos_seccion(self._catalogos_proyecto.get("seccion"))
+        self.vista_personajes.establecer_catalogos(self._catalogos_proyecto)
         cap = self.sidebar_izq.obtener_capitulo_actual()
         self._on_capitulo_seleccionado(cap)
         caps_todos = self.sidebar_izq.obtener_todos_los_capitulos()
@@ -724,8 +734,11 @@ class MainWindow(QMainWindow):
         etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
         titulo = cap.get("titulo", "")
         contenido = cap.get("contenido", "")
-
-        encabezado = formatear_encabezado_capitulo(etiqueta, titulo)
+        sec_info = buscar_seccion_en_catalogo(
+            getattr(self, "_catalogos_proyecto", {}).get("seccion", []),
+            cap.get("tipo", "capitulo"),
+        )
+        encabezado = formatear_encabezado_capitulo(etiqueta, titulo, sec_info=sec_info)
 
         self._bloqueo_edicion_capitulo = True
         self.editor_canvas.cargar_capitulo(
@@ -749,7 +762,11 @@ class MainWindow(QMainWindow):
         if cap:
             etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
             titulo = cap.get("titulo", "")
-            encabezado = formatear_encabezado_capitulo(etiqueta, titulo)
+            sec_info = buscar_seccion_en_catalogo(
+                getattr(self, "_catalogos_proyecto", {}).get("seccion", []),
+                cap.get("tipo", "capitulo"),
+            )
+            encabezado = formatear_encabezado_capitulo(etiqueta, titulo, sec_info=sec_info)
             self.editor_canvas.establecer_titulo_capitulo(encabezado)
         self._actualizar_estadisticas()
         self._on_paginacion_cambiada(
@@ -1004,7 +1021,16 @@ class MainWindow(QMainWindow):
 
     def _escribir_estado_en_bd(self, ruta_bd: str | Path) -> None:
         self._sincronizar_contenido_editor()
-        capitulos = self.sidebar_izq.obtener_todos_los_capitulos()
+        capitulos_raw = self.sidebar_izq.obtener_todos_los_capitulos()
+        secs_cat = getattr(self, "_catalogos_proyecto", {}).get("seccion", [])
+        capitulos = []
+        for idx, c in enumerate(capitulos_raw):
+            cp = dict(c)
+            etiq = etiqueta_capitulo_en_lista(capitulos_raw, idx, secs_cat)
+            sec_info = buscar_seccion_en_catalogo(secs_cat, cp.get("tipo", "capitulo"))
+            cp["num"] = etiq
+            cp["encabezado_export"] = formatear_encabezado_capitulo(etiq, cp.get("titulo", ""), sec_info=sec_info)
+            capitulos.append(cp)
         cap_actual = self.sidebar_izq.obtener_capitulo_actual()
         ultimo_id = cap_actual.get("id") if cap_actual else None
         cfg_p = self.editor_canvas.config_pagina
@@ -1044,6 +1070,8 @@ class MainWindow(QMainWindow):
             papelera=self.sidebar_izq.papelera(),
         )
         self.sidebar_izq.limpiar_vaciar_papelera_pendiente()
+        if hasattr(self, "_catalogos_proyecto"):
+            guardar_catalogos_bd(ruta_bd, self._catalogos_proyecto)
         try:
             self._registros_diario = cargar_diario_bd(ruta_bd)
         except (sqlite3.Error, OSError):
@@ -1102,6 +1130,75 @@ class MainWindow(QMainWindow):
             pag_cursor=pag_actual,
         )
 
+    def _on_catalogos_modificados_desde_grafo(self, catalogos: dict):
+        self._catalogos_proyecto = normalizar_catalogos(catalogos)
+        if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
+            guardar_catalogos_bd(self.ruta_proyecto, self._catalogos_proyecto)
+
+    def _contar_uso_catalogo(self, tipo: str, clave_o_nombre: str) -> int:
+        obj = str(clave_o_nombre or "").strip().lower()
+        if not obj:
+            return 0
+        if tipo == "rol":
+            return sum(
+                1 for p in self.vista_personajes.grafo.obtener_todos_los_personajes()
+                if str(p.get("rol", "")).strip().lower() == obj
+            )
+        if tipo == "vinculo":
+            return sum(
+                1 for r in self.vista_personajes.grafo.obtener_todas_las_relaciones()
+                if str(r.get("tipo", "")).strip().lower() == obj
+            )
+        if tipo == "seccion":
+            return sum(
+                1 for c in self.sidebar_izq.obtener_todos_los_capitulos()
+                if str(c.get("tipo", "capitulo")).strip().lower() == obj
+            )
+        return 0
+
+    def _aplicar_cambios_catalogos(self, catalogos_nuevos: dict | None, renombres: list, reemplazos: list):
+        if catalogos_nuevos is not None:
+            self._catalogos_proyecto = normalizar_catalogos(catalogos_nuevos)
+        g = self.vista_personajes.grafo
+        for tipo, viejo, nuevo in renombres:
+            if tipo == "rol":
+                v_nom = str(viejo.get("nombre", "")).strip()
+                n_nom = str(nuevo.get("nombre", "")).strip()
+                n_col = str(nuevo.get("color", "gold"))
+                for p in g.obtener_todos_los_personajes():
+                    if str(p.get("rol", "")).strip() == v_nom:
+                        g.actualizar_personaje(p["id"], rol=n_nom, color=n_col)
+            elif tipo == "vinculo":
+                v_nom = str(viejo.get("nombre", "")).strip()
+                n_nom = str(nuevo.get("nombre", "")).strip()
+                if v_nom != n_nom:
+                    for r in g.obtener_todas_las_relaciones():
+                        if str(r.get("tipo", "")).strip() == v_nom:
+                            r_cop = dict(r)
+                            r_cop["tipo"] = n_nom
+                            g.agregar_relacion(**r_cop)
+
+        for tipo, viejo_cl, dest_cl in reemplazos:
+            if tipo == "rol":
+                for p in g.obtener_todos_los_personajes():
+                    if str(p.get("rol", "")).strip() == viejo_cl:
+                        g.actualizar_personaje(p["id"], rol=dest_cl)
+            elif tipo == "vinculo":
+                for r in g.obtener_todas_las_relaciones():
+                    if str(r.get("tipo", "")).strip() == viejo_cl:
+                        r_cop = dict(r)
+                        r_cop["tipo"] = dest_cl
+                        g.agregar_relacion(**r_cop)
+            elif tipo == "seccion":
+                for idx, cap_m in enumerate(self.sidebar_izq.capitulos_modelo()):
+                    if str(getattr(cap_m, "tipo", "capitulo")).strip() == viejo_cl:
+                        cap_m.tipo = dest_cl
+                        self.sidebar_izq.modelo.notificar_cambio(idx)
+
+        self.sidebar_izq.establecer_catalogos_seccion(self._catalogos_proyecto.get("seccion"))
+        self.vista_personajes.establecer_catalogos(self._catalogos_proyecto)
+        self._on_capitulos_actualizados(self.sidebar_izq.obtener_todos_los_capitulos())
+
     def _abrir_propiedades_proyecto(self):
         proy = self.servicio_proyecto.proyecto
         datos_act = {
@@ -1113,10 +1210,16 @@ class MainWindow(QMainWindow):
             "tamano_fuente": self._tamano_defecto,
             "interlineado": self._interlineado_defecto,
             "estructura_libro": getattr(self, "_estructura_libro", "continua"),
+            "catalogos": getattr(self, "_catalogos_proyecto", catalogos_por_defecto_fabrica()),
         }
-        dlg = ProjectPropertiesDialog(datos_act, parent=self)
+        dlg = ProjectPropertiesDialog(datos_act, conteo_uso_fn=self._contar_uso_catalogo, parent=self)
         if dlg.exec():
             nuevos = dlg.obtener_datos()
+            self._aplicar_cambios_catalogos(
+                nuevos.get("catalogos"),
+                nuevos.get("renombres_catalogo", []),
+                nuevos.get("reemplazos_catalogo", []),
+            )
             self.autor_proyecto = nuevos["autor"]
             self.meta_proyecto = nuevos["meta"]
             self._fuente_defecto = nuevos["fuente"]
@@ -1172,7 +1275,16 @@ class MainWindow(QMainWindow):
 
     def _abrir_exportar(self):
         self._sincronizar_contenido_editor()
-        capitulos = self.sidebar_izq.obtener_todos_los_capitulos()
+        capitulos_raw = self.sidebar_izq.obtener_todos_los_capitulos()
+        secs_cat = getattr(self, "_catalogos_proyecto", {}).get("seccion", [])
+        capitulos = []
+        for idx, c in enumerate(capitulos_raw):
+            cp = dict(c)
+            etiq = etiqueta_capitulo_en_lista(capitulos_raw, idx, secs_cat)
+            sec_info = buscar_seccion_en_catalogo(secs_cat, cp.get("tipo", "capitulo"))
+            cp["num"] = etiq
+            cp["encabezado_export"] = formatear_encabezado_capitulo(etiq, cp.get("titulo", ""), sec_info=sec_info)
+            capitulos.append(cp)
         titulo_obra = "Manuscrito"
         if self.ruta_proyecto and Path(self.ruta_proyecto).exists():
             info = obtener_info_archivo_tinta(Path(self.ruta_proyecto))

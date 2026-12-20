@@ -14,6 +14,12 @@ from PySide6.QtGui import (
     QCursor, QPolygonF, QPainterPath
 )
 
+from src.core.catalogos import (
+    buscar_rol_en_catalogo,
+    buscar_vinculo_en_catalogo,
+    catalogos_por_defecto_fabrica,
+    resolver_color_rol,
+)
 from src.core.icon_manager import obtener_icono
 from src.core.menciones_service import alias_por_defecto, resumir_apariciones_personaje
 from src.core.narrative_graph import (
@@ -64,8 +70,10 @@ class _PersonajeDialog(QDialog):
         tema: str | None = None,
         parent=None,
         capitulos_info: Optional[List[dict]] = None,
+        roles_catalogo: Optional[List[dict]] = None,
     ):
         super().__init__(parent)
+        self._roles_catalogo = list(roles_catalogo) if roles_catalogo else catalogos_por_defecto_fabrica()["rol"]
         self.tema = tema or ThemeManager.instancia().tema_actual()
         self.personaje = personaje
         self.paleta = obtener_paleta(self.tema)
@@ -114,8 +122,13 @@ class _PersonajeDialog(QDialog):
         f_pj.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         self.combo_rol = QComboBox()
-        self.combo_rol.addItems(list(ROLES_COLOR.keys()))
-        if personaje and personaje.get("rol") in ROLES_COLOR:
+        nombres_roles = [str(r.get("nombre", "")) for r in self._roles_catalogo if r.get("nombre")]
+        if not nombres_roles:
+            nombres_roles = list(ROLES_COLOR.keys())
+        self.combo_rol.addItems(nombres_roles)
+        if personaje and personaje.get("rol"):
+            if personaje["rol"] not in nombres_roles:
+                self.combo_rol.addItem(personaje["rol"])
             self.combo_rol.setCurrentText(personaje["rol"])
         f_pj.addRow("Rol:", self.combo_rol)
 
@@ -286,7 +299,17 @@ class _PersonajeDialog(QDialog):
         cat_o = self._cat_por_id.get(self.combo_origen.currentData(), "Personaje")
         cat_d = self._cat_por_id.get(self.combo_destino.currentData(), "Personaje")
         actual = self.combo_tipo.currentText().strip()
-        tipos = tipos_relacion_para(cat_o, cat_d)
+        tipos = [
+            str(v.get("nombre", ""))
+            for v in getattr(self, "_vinculos_catalogo", [])
+            if v.get("nombre")
+            and (
+                (v.get("cat_origen") == cat_o and v.get("cat_destino") == cat_d)
+                or (v.get("cat_origen") == cat_d and v.get("cat_destino") == cat_o)
+            )
+        ]
+        if not tipos:
+            tipos = tipos_relacion_para(cat_o, cat_d)
         self.combo_tipo.blockSignals(True)
         self.combo_tipo.clear()
         self.combo_tipo.addItems(tipos)
@@ -310,7 +333,8 @@ class _PersonajeDialog(QDialog):
         atr = dict((self.personaje or {}).get("atributos") or {})
         if cat == "Personaje":
             rol = self.combo_rol.currentText()
-            color = ROLES_COLOR.get(rol, "green")
+            rol_cat = buscar_rol_en_catalogo(self._roles_catalogo, rol)
+            color = (rol_cat.get("color") if rol_cat else None) or ROLES_COLOR.get(rol, "green")
             alias_txt = alias_por_defecto(nombre, self.input_alias.text().strip(), cat)
             arq = self.input_arquetipo.text().strip()
             mot = self.input_motivacion.toPlainText().strip()
@@ -385,8 +409,10 @@ class _RelacionDialog(QDialog):
         tema: str | None = None,
         parent=None,
         capitulos_info: Optional[List[dict]] = None,
+        vinculos_catalogo: Optional[List[dict]] = None,
     ):
         super().__init__(parent)
+        self._vinculos_catalogo = list(vinculos_catalogo) if vinculos_catalogo else catalogos_por_defecto_fabrica()["vinculo"]
         self.tema = tema or ThemeManager.instancia().tema_actual()
         self.paleta = obtener_paleta(self.tema)
         self.relacion = relacion
@@ -471,7 +497,17 @@ class _RelacionDialog(QDialog):
         cat_o = self._cat_por_id.get(self.combo_origen.currentData(), "Personaje")
         cat_d = self._cat_por_id.get(self.combo_destino.currentData(), "Personaje")
         actual = self.combo_tipo.currentText().strip()
-        tipos = tipos_relacion_para(cat_o, cat_d)
+        tipos = [
+            str(v.get("nombre", ""))
+            for v in getattr(self, "_vinculos_catalogo", [])
+            if v.get("nombre")
+            and (
+                (v.get("cat_origen") == cat_o and v.get("cat_destino") == cat_d)
+                or (v.get("cat_origen") == cat_d and v.get("cat_destino") == cat_o)
+            )
+        ]
+        if not tipos:
+            tipos = tipos_relacion_para(cat_o, cat_d)
         self.combo_tipo.blockSignals(True)
         self.combo_tipo.clear()
         self.combo_tipo.addItems(tipos)
@@ -576,10 +612,17 @@ class AristaRelacionItem(QGraphicsItem):
             color_linea = QColor(self.paleta["dim"])
             color_linea.setAlpha(150)
             pen = QPen(color_linea, 1.3, Qt.PenStyle.DashLine)
-        elif self.destacada:
-            pen = QPen(QColor(self.paleta["gold"]), 1.8, Qt.PenStyle.SolidLine)
         else:
-            pen = QPen(QColor(self.paleta["muted"]), 1.4, Qt.PenStyle.SolidLine)
+            estilo_cat = str(self.datos.get("_estilo", "continua"))
+            qt_pen_style = (
+                Qt.PenStyle.DashLine
+                if estilo_cat == "discontinua"
+                else (Qt.PenStyle.DotLine if estilo_cat == "punteada" else Qt.PenStyle.SolidLine)
+            )
+            if self.destacada:
+                pen = QPen(QColor(self.paleta["gold"]), 1.8, qt_pen_style)
+            else:
+                pen = QPen(QColor(self.paleta["muted"]), 1.4, qt_pen_style)
 
         painter.setPen(pen)
         if abs(self.curvatura) > 0.5:
@@ -596,13 +639,14 @@ class AristaRelacionItem(QGraphicsItem):
             angulo = math.atan2(dy, dx)
             medio = QPointF((inicio.x() + fin.x()) / 2, (inicio.y() + fin.y()) / 2)
 
-        # Punta de flecha en el borde del círculo destino
-        tam_flecha = 8.5
-        p_a = QPointF(fin.x() - tam_flecha * math.cos(angulo - math.pi / 6), fin.y() - tam_flecha * math.sin(angulo - math.pi / 6))
-        p_b = QPointF(fin.x() - tam_flecha * math.cos(angulo + math.pi / 6), fin.y() - tam_flecha * math.sin(angulo + math.pi / 6))
-        painter.setBrush(QBrush(pen.color()))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawPolygon(QPolygonF([fin, p_a, p_b]))
+        # Punta de flecha en el borde del círculo destino (solo si es relación dirigida)
+        if self.datos.get("_dirigido", True):
+            tam_flecha = 8.5
+            p_a = QPointF(fin.x() - tam_flecha * math.cos(angulo - math.pi / 6), fin.y() - tam_flecha * math.sin(angulo - math.pi / 6))
+            p_b = QPointF(fin.x() - tam_flecha * math.cos(angulo + math.pi / 6), fin.y() - tam_flecha * math.sin(angulo + math.pi / 6))
+            painter.setBrush(QBrush(pen.color()))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawPolygon(QPolygonF([fin, p_a, p_b]))
 
         # Etiqueta central en pastilla
         etiqueta = self.datos.get("tipo", "")
@@ -712,8 +756,8 @@ class NodoPersonajeItem(QGraphicsItem):
             circ_rect = QRectF(-r_rom, -r_rom, r_rom * 2, r_rom * 2)
             forma = QPolygonF([QPointF(0, -r_rom), QPointF(r_rom, 0), QPointF(0, r_rom), QPointF(-r_rom, 0)])
         else:
-            color_clave = self.datos.get("color", "green")
-            color_rol = QColor(self.paleta.get(color_clave, self.paleta["green"]))
+            color_clave = self.datos.get("_rol_color") or self.datos.get("color", "green")
+            color_rol = QColor(resolver_color_rol(color_clave, self.paleta))
             circ_rect = QRectF(-r, -r, r * 2, r * 2)
             forma = None
 
@@ -876,6 +920,7 @@ class CharacterGraphView(QFrame):
     cronologia_cambiada = Signal(dict)
     ir_a_capitulo = Signal(str)
     salir_zen_solicitado = Signal()
+    catalogos_modificados = Signal(dict)
 
     def __init__(self, tema: str | None = None, parent=None):
         super().__init__(parent)
@@ -898,6 +943,7 @@ class CharacterGraphView(QFrame):
         self._modo_zen: bool = False
         self._ficha_pre_zen: bool = True
         self._ficha_flotante_zen: bool = False
+        self._catalogos: dict[str, list[dict]] = catalogos_por_defecto_fabrica()
 
         self.setObjectName("character_graph_view")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -1019,42 +1065,18 @@ class CharacterGraphView(QFrame):
         fila_1.agregar_stretch(1)
 
         leyenda_wrap = QWidget()
-        ley_l = QHBoxLayout(leyenda_wrap)
-        ley_l.setContentsMargins(0, 0, 0, 0)
-        ley_l.setSpacing(6)
-        for texto_leg, color_key in [
-            ("Protagonista", "gold"),
-            ("Aliado", "green"),
-            ("Antagonista", "red"),
-            ("Secundario", "blue"),
-        ]:
-            aro = QLabel()
-            aro.setFixedSize(10, 10)
-            aro.setStyleSheet(
-                f"background: transparent; border: 2px solid {self.paleta[color_key]}; border-radius: 5px;"
-            )
-            self._aros_leyenda.append((aro, color_key))
-            lbl = QLabel(texto_leg)
-            lbl.setObjectName("graph_leyenda")
-            ley_l.addWidget(aro)
-            ley_l.addWidget(lbl)
-            ley_l.addSpacing(4)
-
-        lbl_fut = QLabel("--- Aún no ocurre")
-        lbl_fut.setObjectName("graph_leyenda")
-        ley_l.addWidget(lbl_fut)
+        self.leyenda_roles_layout = QHBoxLayout(leyenda_wrap)
+        self.leyenda_roles_layout.setContentsMargins(0, 0, 0, 0)
+        self.leyenda_roles_layout.setSpacing(6)
+        self._reconstruir_leyenda_roles()
 
         def _poblar_leyenda(menu):
             sub = menu.addMenu("Leyenda de roles")
-            for txt_l, _ck in [
-                ("○ Protagonista", "gold"),
-                ("○ Aliado", "green"),
-                ("○ Antagonista", "red"),
-                ("○ Secundario", "blue"),
-                ("--- Aún no ocurre", "muted"),
-            ]:
-                a = sub.addAction(txt_l)
+            for r in self._catalogos.get("rol", []):
+                a = sub.addAction(f"○ {r.get('nombre', '')}")
                 a.setEnabled(False)
+            a_fut = sub.addAction("--- Aún no ocurre")
+            a_fut.setEnabled(False)
 
         fila_1.agregar_widget(leyenda_wrap, prioridad_ocultar=1, poblar_menu=_poblar_leyenda, al_final=True)
         barra_v.addWidget(self.barra_principal_grafo)
@@ -1805,6 +1827,8 @@ class CharacterGraphView(QFrame):
             estado_cap, _ = self.grafo.obtener_estado_en_capitulo(n["id"], self.capitulo_activo)
             est = estado_cap or n.get("estado_vital") or "Vivo"
             n["_estado_cap"] = est
+            rol_cat = buscar_rol_en_catalogo(self._catalogos.get("rol", []), n.get("rol", ""))
+            n["_rol_color"] = (rol_cat.get("color") if rol_cat else None) or n.get("color", "green")
             res_m = self._resumen_personaje(n, est)
             n["_olvidado"] = res_m["olvidado"]
             n["_hace_capitulos"] = res_m["hace_capitulos"]
@@ -1851,6 +1875,14 @@ class CharacterGraphView(QFrame):
             u_item = self._items_nodos.get(arista_datos["origen"])
             v_item = self._items_nodos.get(arista_datos["destino"])
             if u_item and v_item and u_item.isVisible() and v_item.isVisible():
+                cat_o = u_item.datos.get("categoria", "Personaje")
+                cat_d = v_item.datos.get("categoria", "Personaje")
+                vinc_cat = buscar_vinculo_en_catalogo(
+                    self._catalogos.get("vinculo", []), arista_datos.get("tipo", ""), cat_o, cat_d
+                )
+                if vinc_cat is not None:
+                    arista_datos["_dirigido"] = bool(vinc_cat.get("dirigido", True))
+                    arista_datos["_estilo"] = str(vinc_cat.get("estilo", "continua"))
                 destacada = (
                     not es_futura
                     and (arista_datos["origen"] == self.personaje_seleccionado_id or arista_datos["destino"] == self.personaje_seleccionado_id)
@@ -2238,12 +2270,79 @@ class CharacterGraphView(QFrame):
             self.refrescar_grafo()
         self.grafo_modificado.emit()
 
+    def establecer_catalogos(self, catalogos: dict) -> None:
+        from src.core.catalogos import normalizar_catalogos
+
+        self._catalogos = normalizar_catalogos(catalogos)
+        self._reconstruir_leyenda_roles()
+        self.refrescar_grafo()
+
+    def _reconstruir_leyenda_roles(self) -> None:
+        if not hasattr(self, "leyenda_roles_layout"):
+            return
+        while self.leyenda_roles_layout.count():
+            item = self.leyenda_roles_layout.takeAt(0)
+            if item.widget():
+                w = item.widget()
+                w.setParent(None)
+                w.deleteLater()
+        self._aros_leyenda.clear()
+        for r in self._catalogos.get("rol", []):
+            nombre_r = str(r.get("nombre", "")).strip()
+            color_spec = str(r.get("color", "gold"))
+            if not nombre_r:
+                continue
+            aro = QLabel()
+            aro.setFixedSize(10, 10)
+            col_hex = resolver_color_rol(color_spec, self.paleta)
+            aro.setStyleSheet(
+                f"background: transparent; border: 2px solid {col_hex}; border-radius: 5px;"
+            )
+            self._aros_leyenda.append((aro, color_spec))
+            lbl = QLabel(nombre_r)
+            lbl.setObjectName("graph_leyenda")
+            self.leyenda_roles_layout.addWidget(aro)
+            self.leyenda_roles_layout.addWidget(lbl)
+            self.leyenda_roles_layout.addSpacing(4)
+        lbl_fut = QLabel("--- Aún no ocurre")
+        lbl_fut.setObjectName("graph_leyenda")
+        self.leyenda_roles_layout.addWidget(lbl_fut)
+        if hasattr(self, "barra_principal_grafo"):
+            self.barra_principal_grafo.actualizar_distribucion()
+
+    def _verificar_nuevo_tipo_vinculo(self, origen_id: str, destino_id: str, tipo_txt: str) -> None:
+        po = self.grafo.obtener_personaje(origen_id) or {}
+        pd = self.grafo.obtener_personaje(destino_id) or {}
+        cat_o = po.get("categoria", "Personaje")
+        cat_d = pd.get("categoria", "Personaje")
+        existente = buscar_vinculo_en_catalogo(self._catalogos.get("vinculo", []), tipo_txt, cat_o, cat_d)
+        if existente is not None and str(existente.get("nombre", "")).strip().lower() == tipo_txt.lower():
+            return
+        resp = QMessageBox.question(
+            self,
+            "Nuevo tipo de vínculo",
+            f"¿Añadir «{tipo_txt}» a los tipos de vínculo de este libro?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if resp == QMessageBox.StandardButton.Yes:
+            self._catalogos.setdefault("vinculo", []).append({
+                "clave": f"{cat_o}|{cat_d}|{tipo_txt}",
+                "nombre": tipo_txt,
+                "cat_origen": cat_o,
+                "cat_destino": cat_d,
+                "dirigido": True,
+                "estilo": "continua",
+            })
+            self.catalogos_modificados.emit(self._catalogos)
+
     def _agregar_personaje_dialogo(self):
         dlg = _PersonajeDialog(
             max_cap=self.slider_capitulo.maximum(),
             tema=self.tema,
             parent=self,
             capitulos_info=self.capitulos_info,
+            roles_catalogo=self._catalogos.get("rol"),
         )
         if dlg.exec():
             datos = dlg.obtener_datos()
@@ -2273,6 +2372,7 @@ class CharacterGraphView(QFrame):
             tema=self.tema,
             parent=self,
             capitulos_info=self.capitulos_info,
+            roles_catalogo=self._catalogos.get("rol"),
         )
         if dlg.exec():
             if dlg.eliminar_solicitado:
@@ -2307,9 +2407,11 @@ class CharacterGraphView(QFrame):
             tema=self.tema,
             parent=self,
             capitulos_info=self.capitulos_info,
+            vinculos_catalogo=self._catalogos.get("vinculo"),
         )
         if dlg.exec():
             d = dlg.obtener_datos()
+            self._verificar_nuevo_tipo_vinculo(d["origen"], d["destino"], d["tipo"])
             d["capitulo_id"] = self.grafo.id_capitulo_en_pos(d["capitulo"])
             self.grafo.agregar_relacion(**d)
             self.refrescar_grafo()
@@ -2327,6 +2429,7 @@ class CharacterGraphView(QFrame):
             tema=self.tema,
             parent=self,
             capitulos_info=self.capitulos_info,
+            vinculos_catalogo=self._catalogos.get("vinculo"),
         )
         if dlg.exec():
             rel_id = relacion.get("id")
@@ -2334,6 +2437,7 @@ class CharacterGraphView(QFrame):
                 self.grafo.eliminar_relacion(relacion["origen"], relacion["destino"], rel_id=rel_id)
             else:
                 d = dlg.obtener_datos()
+                self._verificar_nuevo_tipo_vinculo(d["origen"], d["destino"], d["tipo"])
                 d["id"] = rel_id
                 d["capitulo_id"] = self.grafo.id_capitulo_en_pos(d["capitulo"])
                 self.grafo.agregar_relacion(**d)

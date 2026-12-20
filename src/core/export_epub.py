@@ -230,7 +230,7 @@ blockquote {{
         nombre_archivo = f"cap_{idx + 1}.xhtml"
         num = cap.get("num", "")
         titulo = cap.get("titulo", "")
-        encabezado = f"{num}: {titulo}" if num else titulo
+        encabezado = cap.get("encabezado_export") or (f"{num}: {titulo}" if num else titulo)
         parrafos = html_a_parrafos(cap.get("contenido", ""))
         cuerpo_html = _parrafos_a_xhtml(
             parrafos,
