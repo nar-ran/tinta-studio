@@ -49,6 +49,7 @@ class TimelineView(QWidget):
         self._capitulos: List[dict] = []
         self._hitos: List[dict] = []
         self._cronologia: Dict[str, dict] = {}
+        self._catalogos_seccion: List[dict] | None = None
 
         self.setObjectName("timeline_view")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -130,10 +131,13 @@ class TimelineView(QWidget):
         capitulos: List[dict],
         hitos: List[dict],
         cronologia: Dict[str, dict] | None = None,
+        catalogos_seccion: List[dict] | None = None,
     ) -> None:
         self._capitulos = list(capitulos or [])
         self._hitos = [h for h in (hitos or []) if (h.get("categoria") or "") == "Hito"]
         self._cronologia = {str(k): dict(v) for k, v in (cronologia or {}).items()}
+        if catalogos_seccion is not None:
+            self._catalogos_seccion = catalogos_seccion
         self._reconstruir()
 
     def _reconstruir(self):
@@ -190,7 +194,7 @@ class TimelineView(QWidget):
             hdr.addStretch(1)
             c_lay.addLayout(hdr)
 
-            etiq = etiqueta_capitulo_en_lista(self._capitulos, idx_lectura)
+            etiq = etiqueta_capitulo_en_lista(self._capitulos, idx_lectura, self._catalogos_seccion)
             tit = (cap.get("titulo") or "").strip()
             btn_cap = QPushButton(f"{etiq}: {tit}" if tit else etiq)
             btn_cap.setObjectName("tl_cap_btn")

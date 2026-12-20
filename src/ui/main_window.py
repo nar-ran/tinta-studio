@@ -384,6 +384,7 @@ class MainWindow(QMainWindow):
         except (sqlite3.Error, OSError):
             self._catalogos_proyecto = catalogos_por_defecto_fabrica()
         self.sidebar_izq.establecer_catalogos_seccion(self._catalogos_proyecto.get("seccion"))
+        self.sidebar_der.establecer_catalogos_seccion(self._catalogos_proyecto.get("seccion"))
         self.vista_personajes.establecer_catalogos(self._catalogos_proyecto)
         cap = self.sidebar_izq.obtener_capitulo_actual()
         self._on_capitulo_seleccionado(cap)
@@ -1211,6 +1212,7 @@ class MainWindow(QMainWindow):
                         self.sidebar_izq.modelo.notificar_cambio(idx)
 
         self.sidebar_izq.establecer_catalogos_seccion(self._catalogos_proyecto.get("seccion"))
+        self.sidebar_der.establecer_catalogos_seccion(self._catalogos_proyecto.get("seccion"))
         self.vista_personajes.establecer_catalogos(self._catalogos_proyecto)
         self._on_capitulos_actualizados(self.sidebar_izq.obtener_todos_los_capitulos())
 

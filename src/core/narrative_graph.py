@@ -94,6 +94,7 @@ class NarrativeGraph:
         categoria: str = "Personaje",
         alias: str = "",
         atributos: Optional[Dict] = None,
+        nombre_corto: str = "",
         recurrente: Optional[bool] = None,
         presencia_manual: Optional[Dict] = None,
         x: Optional[float] = None,
@@ -109,10 +110,16 @@ class NarrativeGraph:
         cat_limpia = categoria or "Personaje"
         es_rec = bool(recurrente) if recurrente is not None else (cat_limpia == "Personaje" and rol in ("Protagonista", "Antagonista"))
 
+        atrs = dict(atributos or {})
+        nc = (nombre_corto or atrs.get("nombre_corto") or "").strip()
+        if nc:
+            atrs["nombre_corto"] = nc
+
         self.grafo.add_node(
             id,
             id=id,
             nombre=nombre,
+            nombre_corto=nc,
             rol=rol,
             color=color or ROLES_COLOR.get(rol, "green"),
             arquetipo=arquetipo,
@@ -124,7 +131,7 @@ class NarrativeGraph:
             notas=notas,
             categoria=cat_limpia,
             alias=alias,
-            atributos=dict(atributos or {}),
+            atributos=atrs,
             recurrente=es_rec,
             presencia_manual=dict(presencia_manual or {}),
             x=x,

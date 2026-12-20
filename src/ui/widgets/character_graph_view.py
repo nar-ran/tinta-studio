@@ -6,9 +6,10 @@ from PySide6.QtWidgets import (
     QGraphicsView, QGraphicsScene, QGraphicsItem, QSlider,
     QScrollArea, QWidget, QDialog, QFormLayout, QLineEdit,
     QComboBox, QTextEdit, QMessageBox, QSplitter,
-    QStackedWidget, QCheckBox, QButtonGroup, QSizePolicy, QStyle, QStyleOptionSlider
+    QStackedWidget, QCheckBox, QButtonGroup, QSizePolicy, QStyle, QStyleOptionSlider,
+    QCompleter, QToolTip
 )
-from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QSettings, QEvent
+from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QSettings, QEvent, QStringListModel
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
     QCursor, QPolygonF, QPainterPath, QIcon, QPixmap
@@ -29,7 +30,7 @@ from src.core.narrative_graph import (
     ROLES_COLOR,
     tipos_relacion_para,
 )
-from src.core.texto import a_romano, etiqueta_capitulo_en_lista, _normalizar_comparacion
+from src.core.texto import etiqueta_capitulo_en_lista, _normalizar_comparacion
 from src.core.theme_manager import ThemeManager, _rgba, obtener_paleta, obtener_estilo_dialogos
 from src.ui.widgets.flow_layout import FlowLayout
 from src.ui.widgets.overflow_bar import BarraConOverflow
@@ -41,13 +42,14 @@ def _poblar_combo_capitulos(
     capitulos_info: Optional[List[dict]],
     max_cap: int,
     valor_actual: int = 1,
+    catalogos_seccion: Optional[List[dict]] = None,
 ) -> None:
     caps = capitulos_info or []
     total = max(len(caps), max_cap, 1)
     for pos in range(1, total + 1):
         idx = pos - 1
         if idx < len(caps):
-            etiq = etiqueta_capitulo_en_lista(caps, idx)
+            etiq = etiqueta_capitulo_en_lista(caps, idx, catalogos_seccion)
             tit = (caps[idx].get("titulo") or "").strip()
             texto = (
                 f"{etiq}: {tit}"
@@ -55,7 +57,7 @@ def _poblar_combo_capitulos(
                 else etiq
             )
         else:
-            texto = f"Cap. {a_romano(pos)}"
+            texto = etiqueta_capitulo_en_lista([{"tipo_seccion": "capitulo"}] * pos, pos - 1, catalogos_seccion)
         combo.addItem(texto, pos)
     idx_sel = combo.findData(max(1, int(valor_actual)))
     if idx_sel >= 0:
@@ -132,6 +134,7 @@ class _PersonajeDialog(QDialog):
         parent=None,
         capitulos_info: Optional[List[dict]] = None,
         roles_catalogo: Optional[List[dict]] = None,
+        catalogos_seccion: Optional[List[dict]] = None,
     ):
         super().__init__(parent)
         self._roles_catalogo = list(roles_catalogo) if roles_catalogo else catalogos_por_defecto_fabrica()["rol"]
@@ -154,9 +157,15 @@ class _PersonajeDialog(QDialog):
         form_comun.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
         form_comun.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
+        atr = dict((personaje or {}).get("atributos") or {})
         self.input_nombre = QLineEdit(personaje.get("nombre", "") if personaje else "")
         self.input_nombre.setPlaceholderText("Nombre completo…")
         form_comun.addRow("Nombre:", self.input_nombre)
+
+        nc_ini = str((personaje or {}).get("nombre_corto") or atr.get("nombre_corto") or "")
+        self.input_nombre_corto = QLineEdit(nc_ini)
+        self.input_nombre_corto.setPlaceholderText("Opcional: cómo aparece en el mapa")
+        form_comun.addRow("Nombre corto (en el mapa):", self.input_nombre_corto)
 
         self.combo_categoria = QComboBox()
         self.combo_categoria.addItems(list(CATEGORIAS_NODO))
@@ -167,11 +176,15 @@ class _PersonajeDialog(QDialog):
 
         self.combo_aparicion = QComboBox()
         val_ap = int(personaje.get("primera_aparicion", 1)) if personaje else 1
-        _poblar_combo_capitulos(self.combo_aparicion, capitulos_info, max(12, max_cap), val_ap)
+        _poblar_combo_capitulos(
+            self.combo_aparicion,
+            capitulos_info,
+            max(12, max_cap),
+            val_ap,
+            catalogos_seccion=catalogos_seccion,
+        )
         form_comun.addRow("Primera aparición:", self.combo_aparicion)
         layout.addLayout(form_comun)
-
-        atr = dict((personaje or {}).get("atributos") or {})
         self.stack_categoria = QStackedWidget()
 
         # Página 0: Personaje
@@ -448,8 +461,15 @@ class _PersonajeDialog(QDialog):
                     "descripcion": self.input_hito_desc.toPlainText().strip(),
                 })
 
+        nc = self.input_nombre_corto.text().strip()
+        if nc:
+            atr["nombre_corto"] = nc
+        else:
+            atr.pop("nombre_corto", None)
+
         return {
             "nombre": nombre,
+            "nombre_corto": nc,
             "alias": alias_txt,
             "categoria": cat,
             "rol": rol,
@@ -481,6 +501,7 @@ class _RelacionDialog(QDialog):
         vinculos_catalogo: Optional[List[dict]] = None,
         nodo_inicial_id: Optional[str] = None,
         roles_catalogo: Optional[List[dict]] = None,
+        catalogos_seccion: Optional[List[dict]] = None,
     ):
         super().__init__(parent)
         self._vinculos_catalogo = list(vinculos_catalogo) if vinculos_catalogo else catalogos_por_defecto_fabrica()["vinculo"]
@@ -575,7 +596,13 @@ class _RelacionDialog(QDialog):
         limite_cap = max(1, max_cap)
         self.combo_capitulo = QComboBox()
         val_cap = int(relacion.get("capitulo", capitulo_actual)) if relacion else int(capitulo_actual)
-        _poblar_combo_capitulos(self.combo_capitulo, capitulos_info, limite_cap, val_cap)
+        _poblar_combo_capitulos(
+            self.combo_capitulo,
+            capitulos_info,
+            limite_cap,
+            val_cap,
+            catalogos_seccion=catalogos_seccion,
+        )
         form.addRow("Surge en capítulo:", self.combo_capitulo)
 
         self.combo_fuerza = QComboBox()
@@ -1011,8 +1038,15 @@ class NodoPersonajeItem(QGraphicsItem):
         _dibujar_forma(circ_rect, forma)
 
         # Círculo interior de 28 px con fondo <bg> para la inicial (Georgia 13 px, peso 500)
-        nombre = self.datos.get("nombre", "?")
-        inicial = nombre[0].upper() if nombre else "?"
+        nombre = str(self.datos.get("nombre") or "?")
+        nc = str(
+            self.datos.get("nombre_corto")
+            or (self.datos.get("atributos") or {}).get("nombre_corto")
+            or ""
+        ).strip()
+        texto_nodo = nc if nc else nombre
+        self.texto_etiqueta = texto_nodo
+        inicial = texto_nodo[0].upper() if texto_nodo else "?"
         rect_in = QRectF(-14, -27, 28, 28)
         painter.setBrush(QColor(self.paleta["bg"]))
         painter.setPen(Qt.PenStyle.NoPen)
@@ -1025,15 +1059,43 @@ class NodoPersonajeItem(QGraphicsItem):
         painter.setFont(font_in)
         painter.drawText(rect_in, Qt.AlignmentFlag.AlignCenter, inicial)
 
-        # Nombre corto centrado debajo en Georgia 12.5 px con color <head>
-        nombre_corto = nombre.split()[0] if nombre.strip() else "?"
+        # Nombre completo (o corto si existe) centrado debajo en hasta 2 líneas, Georgia 11 px
         painter.setPen(QColor(self.paleta["head"]))
         font_nom = QFont("Georgia")
-        font_nom.setPixelSize(13)
+        font_nom.setPixelSize(11)
         painter.setFont(font_nom)
         fm = QFontMetrics(font_nom)
-        elided = fm.elidedText(nombre_corto, Qt.TextElideMode.ElideRight, r * 2 - 12)
-        painter.drawText(QRectF(-r + 6, 4, r * 2 - 12, 22), Qt.AlignmentFlag.AlignCenter, elided)
+        ancho_txt = r * 2 - 10
+        palabras = texto_nodo.split()
+        lineas: list[str] = []
+        actual = ""
+        for pal in palabras:
+            cand = f"{actual} {pal}".strip() if actual else pal
+            if fm.horizontalAdvance(cand) <= ancho_txt:
+                actual = cand
+            else:
+                if actual:
+                    lineas.append(actual)
+                    actual = pal
+                else:
+                    lineas.append(fm.elidedText(pal, Qt.TextElideMode.ElideRight, ancho_txt))
+                    actual = ""
+            if len(lineas) == 2:
+                break
+        if len(lineas) < 2 and actual:
+            lineas.append(actual)
+        elif len(lineas) == 2 and actual:
+            lineas[1] = fm.elidedText(f"{lineas[1]} {actual}", Qt.TextElideMode.ElideRight, ancho_txt)
+        if not lineas:
+            lineas = [fm.elidedText(texto_nodo, Qt.TextElideMode.ElideRight, ancho_txt)]
+        else:
+            lineas = [fm.elidedText(ln, Qt.TextElideMode.ElideRight, ancho_txt) for ln in lineas[:2]]
+        texto_2l = "\n".join(lineas)
+        painter.drawText(
+            QRectF(-r + 5, 2, ancho_txt, 30),
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+            texto_2l,
+        )
 
         # Indicador de reloj arriba a la derecha si el personaje vivo lleva muchos capítulos olvidado
         if es_olvidado:
@@ -1107,25 +1169,156 @@ class GraphCanvasView(QGraphicsView):
 
 
 class _SliderCapitulos(QSlider):
-    """Slider de capítulos que salta exactamente al punto clicado."""
+    """Slider de capítulos con clic exacto, tooltip al vuelo, teclado y marcas de sección."""
 
     def __init__(self, orientation: Qt.Orientation, parent=None):
         super().__init__(orientation, parent)
-        self.setPageStep(1)
+        self.setSingleStep(1)
+        self.setPageStep(10)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
+        self._marcas_bloque: List[int] = []
+        self._tooltip_fn = None
+        self._color_marca = "#8F6B3E"
+
+    def establecer_marcas_bloque(self, marcas: List[int], color_hex: str = "#8F6B3E") -> None:
+        self._marcas_bloque = [int(m) for m in (marcas or []) if int(m) > 1]
+        self._color_marca = color_hex
+        self.update()
+
+    def establecer_tooltip_fn(self, fn) -> None:
+        self._tooltip_fn = fn
+
+    def _valor_en_pos(self, pos_x: float) -> int:
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        gr = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self)
+        hr = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self)
+        span = max(1, gr.width() - hr.width())
+        pos = int(pos_x) - gr.left() - hr.width() // 2
+        return QStyle.sliderValueFromPosition(self.minimum(), self.maximum(), pos, span)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            opt = QStyleOptionSlider()
-            self.initStyleOption(opt)
-            gr = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self)
-            hr = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self)
-            span = max(1, gr.width() - hr.width())
-            pos = int(event.position().x()) - gr.left() - hr.width() // 2
-            val = QStyle.sliderValueFromPosition(self.minimum(), self.maximum(), pos, span)
+            self.setFocus()
+            val = self._valor_en_pos(event.position().x())
             self.setValue(val)
+            if self._tooltip_fn is not None:
+                QToolTip.showText(event.globalPosition().toPoint(), self._tooltip_fn(val), self)
             event.accept()
             return
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._tooltip_fn is not None:
+            val = self._valor_en_pos(event.position().x())
+            QToolTip.showText(event.globalPosition().toPoint(), self._tooltip_fn(val), self)
+        super().mouseMoveEvent(event)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key == Qt.Key.Key_PageUp:
+            self.setValue(min(self.maximum(), self.value() + 10))
+            event.accept()
+            return
+        if key == Qt.Key.Key_PageDown:
+            self.setValue(max(self.minimum(), self.value() - 10))
+            event.accept()
+            return
+        if key == Qt.Key.Key_Home:
+            self.setValue(self.minimum())
+            event.accept()
+            return
+        if key == Qt.Key.Key_End:
+            self.setValue(self.maximum())
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self._marcas_bloque or self.maximum() <= self.minimum():
+            return
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        gr = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self)
+        hr = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self)
+        span = max(1, gr.width() - hr.width())
+        x0 = gr.left() + hr.width() / 2.0
+        painter = QPainter(self)
+        c = QColor(self._color_marca)
+        c.setAlpha(170)
+        painter.setPen(QPen(c, 1.5))
+        for m in self._marcas_bloque:
+            if self.minimum() <= m <= self.maximum():
+                frac = (m - self.minimum()) / max(1, self.maximum() - self.minimum())
+                px = x0 + frac * span
+                painter.drawLine(QPointF(px, 2.0), QPointF(px, self.height() - 2.0))
+        painter.end()
+
+
+class _TiraAparicionesWidget(QWidget):
+    """Tira compacta de segmentos (2-4 px) para > 30 capítulos con tooltip y clic."""
+
+    def __init__(self, puntos: List[dict], paleta: dict, on_toggle, parent=None):
+        super().__init__(parent)
+        self._puntos = list(puntos or [])
+        self._paleta = paleta
+        self._on_toggle = on_toggle
+        self.setFixedHeight(14)
+        self.setMinimumWidth(160)
+        self.setMouseTracking(True)
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+
+    def _indice_en_x(self, pos_x: float) -> int:
+        n = max(1, len(self._puntos))
+        w = max(1.0, float(self.width()))
+        idx = int((pos_x / w) * n)
+        return max(0, min(n - 1, idx))
+
+    def mouseMoveEvent(self, event):
+        if self._puntos:
+            idx = self._indice_en_x(event.position().x())
+            pt = self._puntos[idx]
+            suf_m = f" · manual: {pt['marca_manual']}" if pt.get("marca_manual") else ""
+            txt = f"{pt['etiqueta']} · {pt['cantidad']} menciones{suf_m}\nClic para marcar/desmarcar"
+            QToolTip.showText(event.globalPosition().toPoint(), txt, self)
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._puntos and self._on_toggle:
+            idx = self._indice_en_x(event.position().x())
+            pt = self._puntos[idx]
+            self._on_toggle(pt)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def paintEvent(self, _event):
+        n = len(self._puntos)
+        if n <= 0:
+            return
+        painter = QPainter(self)
+        w = float(self.width())
+        h = float(self.height())
+        paso = w / n
+        seg_w = max(2.0, min(4.0, paso - 0.5))
+        c_gold = QColor(self._paleta["gold"])
+        c_line = QColor(self._paleta["line"])
+        c_blue = QColor(self._paleta["blue"])
+        for i, pt in enumerate(self._puntos):
+            x = i * paso
+            rect = QRectF(x, 2.0, min(seg_w, max(1.5, paso - 0.2)), h - 4.0)
+            if pt.get("presente"):
+                painter.fillRect(rect, c_gold)
+                if pt.get("marca_manual"):
+                    painter.setPen(QPen(c_blue, 1.0))
+                    painter.drawRect(rect)
+            else:
+                painter.setPen(QPen(c_blue if pt.get("marca_manual") else c_line, 1.0))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(rect)
+        painter.end()
 
 
 class CharacterGraphView(QFrame):
@@ -1190,6 +1383,7 @@ class CharacterGraphView(QFrame):
             estado_vital_activo=estado_cap or "Vivo",
             umbral_olvido=self._umbral_olvido,
             estructura_libro=self._estructura_libro,
+            catalogos_seccion=self._catalogos.get("seccion"),
         )
 
     def obtener_alertas_olvidados(self) -> list[dict]:
@@ -1204,7 +1398,7 @@ class CharacterGraphView(QFrame):
             if not (res["olvidado"] or res["info_desaparecido"]):
                 continue
             u_idx = res["ultima_idx"]
-            etiq_u = etiqueta_capitulo_en_lista(self.capitulos_info, u_idx) if u_idx is not None else "—"
+            etiq_u = self._etiq_cap(u_idx) if u_idx is not None else "—"
             alertas.append({
                 "personaje_id": pj["id"],
                 "nombre": pj["nombre"],
@@ -1420,32 +1614,51 @@ class CharacterGraphView(QFrame):
 
         col_izq.addWidget(canvas_wrap, 1)
 
-        # Línea de tiempo inferior (60 px)
+        # Línea de tiempo inferior (78 px, 2 filas: título + «Ir a…», y barra + etiquetas)
         timeline = QFrame()
         timeline.setObjectName("graph_timeline")
-        timeline.setFixedHeight(60)
-        t_layout = QHBoxLayout(timeline)
-        t_layout.setContentsMargins(18, 0, 18, 0)
-        t_layout.setSpacing(14)
+        timeline.setFixedHeight(78)
+        tl_root = QVBoxLayout(timeline)
+        tl_root.setContentsMargins(18, 6, 18, 6)
+        tl_root.setSpacing(4)
+
+        tl_top = QHBoxLayout()
+        tl_top.setSpacing(10)
+        lbl_cap_sub = QLabel("Capítulo activo:")
+        lbl_cap_sub.setObjectName("graph_tl_sub")
+        tl_top.addWidget(lbl_cap_sub)
+
+        self.lbl_cap_activo = QLabel("Cap. I")
+        self.lbl_cap_activo.setObjectName("graph_tl_titulo")
+        self.lbl_cap_activo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        tl_top.addWidget(self.lbl_cap_activo, 1)
+
+        self.input_ir_a_capitulo = QLineEdit()
+        self.input_ir_a_capitulo.setObjectName("graph_ir_a_cap")
+        self.input_ir_a_capitulo.setPlaceholderText("Ir a… (nº o título)")
+        self.input_ir_a_capitulo.setFixedWidth(185)
+        self.input_ir_a_capitulo.setClearButtonEnabled(True)
+        self._modelo_ir_a = QStringListModel([], self)
+        self._completer_ir_a = QCompleter(self._modelo_ir_a, self)
+        self._completer_ir_a.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self._completer_ir_a.setFilterMode(Qt.MatchFlag.MatchContains)
+        self._completer_ir_a.activated.connect(self._ir_a_capitulo_por_texto)
+        self.input_ir_a_capitulo.setCompleter(self._completer_ir_a)
+        self.input_ir_a_capitulo.returnPressed.connect(self._ir_a_capitulo_enter)
+        tl_top.addWidget(self.input_ir_a_capitulo)
+        tl_root.addLayout(tl_top)
+
+        t_layout = QHBoxLayout()
+        t_layout.setContentsMargins(0, 0, 0, 0)
+        t_layout.setSpacing(10)
 
         self.btn_cap_prev = QPushButton()
         self.btn_cap_prev.setObjectName("graph_btn_tl")
-        self.btn_cap_prev.setFixedSize(28, 28)
+        self.btn_cap_prev.setFixedSize(26, 26)
         self.btn_cap_prev.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_cap_prev.setIcon(obtener_icono("ph.caret-left", color=self.paleta["text"], tamano=13))
         self.btn_cap_prev.clicked.connect(lambda: self._mover_capitulo(-1))
         t_layout.addWidget(self.btn_cap_prev)
-
-        cap_info_col = QVBoxLayout()
-        cap_info_col.setSpacing(2)
-        lbl_cap_sub = QLabel("Capítulo activo")
-        lbl_cap_sub.setObjectName("graph_tl_sub")
-        cap_info_col.addWidget(lbl_cap_sub)
-        self.lbl_cap_activo = QLabel("Cap. I")
-        self.lbl_cap_activo.setObjectName("graph_tl_titulo")
-        self.lbl_cap_activo.setFixedWidth(200)
-        cap_info_col.addWidget(self.lbl_cap_activo)
-        t_layout.addLayout(cap_info_col)
 
         slider_col = QVBoxLayout()
         slider_col.setSpacing(2)
@@ -1454,6 +1667,7 @@ class CharacterGraphView(QFrame):
         self.slider_capitulo.setObjectName("graph_slider")
         self.slider_capitulo.setRange(1, 1)
         self.slider_capitulo.setValue(1)
+        self.slider_capitulo.establecer_tooltip_fn(self._tooltip_capitulo_pos)
         self.slider_capitulo.valueChanged.connect(self._on_slider_capitulo_cambiado)
         slider_col.addWidget(self.slider_capitulo)
 
@@ -1466,12 +1680,13 @@ class CharacterGraphView(QFrame):
 
         self.btn_cap_next = QPushButton()
         self.btn_cap_next.setObjectName("graph_btn_tl")
-        self.btn_cap_next.setFixedSize(28, 28)
+        self.btn_cap_next.setFixedSize(26, 26)
         self.btn_cap_next.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_cap_next.setIcon(obtener_icono("ph.caret-right", color=self.paleta["text"], tamano=13))
         self.btn_cap_next.clicked.connect(lambda: self._mover_capitulo(1))
         t_layout.addWidget(self.btn_cap_next)
 
+        tl_root.addLayout(t_layout)
         col_izq.addWidget(timeline)
         self.splitter_grafo.addWidget(panel_izq)
 
@@ -1655,6 +1870,7 @@ class CharacterGraphView(QFrame):
                 self.capitulos_info,
                 self.grafo.obtener_todos_los_personajes(),
                 self._cronologia_capitulos,
+                catalogos_seccion=self._catalogos.get("seccion"),
             )
 
     def _on_cronologia_cambiada(self, datos: dict):
@@ -1667,6 +1883,7 @@ class CharacterGraphView(QFrame):
             tema=self.tema,
             parent=self,
             capitulos_info=self.capitulos_info,
+            catalogos_seccion=self._catalogos.get("seccion"),
         )
         dlg.combo_categoria.setCurrentText("Hito")
         if cap_id:
@@ -1695,6 +1912,7 @@ class CharacterGraphView(QFrame):
             tema=self.tema,
             parent=self,
             capitulos_info=self.capitulos_info,
+            catalogos_seccion=self._catalogos.get("seccion"),
         )
         if dlg.exec():
             if dlg.eliminar_solicitado:
@@ -1840,6 +2058,80 @@ class CharacterGraphView(QFrame):
             )
             self.zoom_box.raise_()
 
+    def _etiq_cap(self, idx_0: int) -> str:
+        return etiqueta_capitulo_en_lista(
+            self.capitulos_info,
+            idx_0,
+            self._catalogos.get("seccion") if hasattr(self, "_catalogos") else None,
+        )
+
+    def _tooltip_capitulo_pos(self, pos_1: int) -> str:
+        idx = max(0, int(pos_1) - 1)
+        etiq = self._etiq_cap(idx)
+        if 0 <= idx < len(self.capitulos_info):
+            tit = (self.capitulos_info[idx].get("titulo") or "").strip()
+            if tit and _normalizar_comparacion(tit) != _normalizar_comparacion(etiq):
+                return f"{etiq} · {tit}"
+        return etiq
+
+    def _actualizar_marcas_y_buscador(self) -> None:
+        caps = self.capitulos_info or []
+        marcas: list[int] = []
+        items_busq: list[str] = []
+        self._mapa_ir_a: dict[str, int] = {}
+        prev_tipo = None
+        prev_extra = False
+        for i, c in enumerate(caps):
+            pos = i + 1
+            tipo = (c.get("tipo_seccion") or "capitulo").strip()
+            tit = (c.get("titulo") or "").strip()
+            es_extra = "extra" in tit.lower()
+            if i > 0 and (tipo != prev_tipo or (es_extra and not prev_extra)):
+                marcas.append(pos)
+            prev_tipo = tipo
+            prev_extra = es_extra
+
+            etiq = self._etiq_cap(i)
+            txt = f"{etiq} · {tit}" if tit and _normalizar_comparacion(tit) != _normalizar_comparacion(etiq) else etiq
+            items_busq.append(txt)
+            self._mapa_ir_a[txt.lower()] = pos
+
+        if hasattr(self, "slider_capitulo"):
+            self.slider_capitulo.establecer_marcas_bloque(marcas, self.paleta.get("gold", "#8F6B3E"))
+        if hasattr(self, "_modelo_ir_a"):
+            self._modelo_ir_a.setStringList(items_busq)
+
+    def _ir_a_capitulo_por_texto(self, texto: str) -> None:
+        pos = getattr(self, "_mapa_ir_a", {}).get(str(texto or "").strip().lower())
+        if pos is not None:
+            self.slider_capitulo.setValue(pos)
+            self.input_ir_a_capitulo.clear()
+
+    def _ir_a_capitulo_enter(self) -> None:
+        q = self.input_ir_a_capitulo.text().strip()
+        if not q:
+            return
+        ql = q.lower()
+        # 1. Coincidencia exacta por etiqueta o número de capítulo (ej. "67" -> Cap. 67)
+        if q.isdigit():
+            num_q = int(q)
+            for i, c in enumerate(self.capitulos_info):
+                etiq = self._etiq_cap(i).lower()
+                if f" {num_q}" in etiq or etiq.endswith(str(num_q)):
+                    self.slider_capitulo.setValue(i + 1)
+                    self.input_ir_a_capitulo.clear()
+                    return
+            if 1 <= num_q <= self.slider_capitulo.maximum():
+                self.slider_capitulo.setValue(num_q)
+                self.input_ir_a_capitulo.clear()
+                return
+        # 2. Primera coincidencia parcial en título o etiqueta
+        for txt_l, pos in getattr(self, "_mapa_ir_a", {}).items():
+            if ql in txt_l:
+                self.slider_capitulo.setValue(pos)
+                self.input_ir_a_capitulo.clear()
+                return
+
     def _reconstruir_etiquetas_romanos(self, max_cap: int):
         while self.fila_romanos.count():
             item = self.fila_romanos.takeAt(0)
@@ -1848,15 +2140,30 @@ class CharacterGraphView(QFrame):
                 w.setParent(None)
                 w.deleteLater()
         max_cap = max(1, max_cap)
-        if max_cap <= 15:
+        ancho_disp = max(280, self.slider_capitulo.width() if hasattr(self, "slider_capitulo") and self.slider_capitulo.width() > 60 else 720)
+        max_etiqs = max(2, ancho_disp // 48)
+        if max_cap <= max_etiqs:
             indices = list(range(1, max_cap + 1))
         else:
-            paso = max(1, (max_cap - 1) // 11)
-            indices = list(range(1, max_cap, paso))
+            paso = 10
+            for cand in (2, 5, 10, 20, 25, 50, 100):
+                if (max_cap // cand) + 2 <= max_etiqs:
+                    paso = cand
+                    break
+            indices = [1]
+            cur = paso
+            while cur < max_cap:
+                if cur > 1:
+                    indices.append(cur)
+                cur += paso
             if indices[-1] != max_cap:
-                indices.append(max_cap)
+                if (max_cap - indices[-1]) < max(2, paso // 3) and len(indices) > 2:
+                    indices[-1] = max_cap
+                else:
+                    indices.append(max_cap)
+
         for pos, idx_r in enumerate(indices):
-            etiq_r = etiqueta_capitulo_en_lista(self.capitulos_info, idx_r - 1)
+            etiq_r = self._etiq_cap(idx_r - 1)
             corto = "Pról." if etiq_r == "Prólogo" else ("Epíl." if etiq_r == "Epílogo" else etiq_r.replace("Cap. ", ""))
             btn_r = QPushButton(corto)
             btn_r.setObjectName("graph_tl_romano")
@@ -1878,6 +2185,7 @@ class CharacterGraphView(QFrame):
         self.slider_capitulo.setValue(self.capitulo_activo)
         self.slider_capitulo.blockSignals(False)
         self._reconstruir_etiquetas_romanos(max_cap)
+        self._actualizar_marcas_y_buscador()
 
         self.grafo.limpiar()
         if personajes:
@@ -1905,19 +2213,21 @@ class CharacterGraphView(QFrame):
         self.slider_capitulo.setValue(self.capitulo_activo)
         self.slider_capitulo.blockSignals(False)
         self._reconstruir_etiquetas_romanos(max_cap)
+        self._actualizar_marcas_y_buscador()
         self._actualizar_etiqueta_capitulo()
 
     def _actualizar_etiqueta_capitulo(self):
         cap_idx = self.capitulo_activo - 1
-        etiq = etiqueta_capitulo_en_lista(self.capitulos_info, cap_idx)
+        etiq = self._etiq_cap(cap_idx)
+        completo = etiq
         if 0 <= cap_idx < len(self.capitulos_info):
             tit = (self.capitulos_info[cap_idx].get("titulo") or "").strip()
             if tit and _normalizar_comparacion(tit) != _normalizar_comparacion(etiq):
-                self.lbl_cap_activo.setText(f"{etiq}: {tit}")
-            else:
-                self.lbl_cap_activo.setText(etiq)
-        else:
-            self.lbl_cap_activo.setText(etiq)
+                completo = f"{etiq}: {tit}"
+        self.lbl_cap_activo.setToolTip(completo)
+        ancho = max(220, self.lbl_cap_activo.width() if self.lbl_cap_activo.width() > 40 else 480)
+        fm = QFontMetrics(self.lbl_cap_activo.font())
+        self.lbl_cap_activo.setText(fm.elidedText(completo, Qt.TextElideMode.ElideRight, ancho))
 
     def _mover_capitulo(self, delta: int):
         nuevo = max(1, min(self.slider_capitulo.maximum(), self.capitulo_activo + delta))
@@ -2185,7 +2495,7 @@ class CharacterGraphView(QFrame):
         self.grafo_modificado.emit()
 
     def _actualizar_ficha(self):
-        etiq_cap = etiqueta_capitulo_en_lista(self.capitulos_info, self.capitulo_activo - 1)
+        etiq_cap = self._etiq_cap(self.capitulo_activo - 1)
         self.lbl_rels_titulo.setText(f"Relaciones hasta {etiq_cap}")
 
         while self.layout_relaciones.count():
@@ -2246,7 +2556,7 @@ class CharacterGraphView(QFrame):
                 btn.setChecked(etiqueta_slot == estado_vital or clave_slot == estado_vital)
 
             if estado_vital not in ("Vivo", "Existente", "Activa", "Intacto") and cap_cambio:
-                etiq_cambio = etiqueta_capitulo_en_lista(self.capitulos_info, cap_cambio - 1)
+                etiq_cambio = self._etiq_cap(cap_cambio - 1)
                 self.lbl_vital_nota.setText(f"{estado_vital} desde {etiq_cambio}")
                 self.lbl_vital_nota.show()
             else:
@@ -2266,17 +2576,17 @@ class CharacterGraphView(QFrame):
 
         res_m = self._resumen_personaje(pj, estado_vital or pj.get("estado_vital") or estados_cat[0])
         if res_m["primera_idx"] is not None:
-            self.lbl_ficha_aparicion.setText(etiqueta_capitulo_en_lista(self.capitulos_info, res_m["primera_idx"]))
+            self.lbl_ficha_aparicion.setText(self._etiq_cap(res_m["primera_idx"]))
         else:
             cap_ap = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1))
-            self.lbl_ficha_aparicion.setText(etiqueta_capitulo_en_lista(self.capitulos_info, cap_ap - 1))
+            self.lbl_ficha_aparicion.setText(self._etiq_cap(cap_ap - 1))
 
         u_idx = res_m["ultima_idx"]
         if u_idx is None:
             self.lbl_ficha_ultima.setText("Aún no aparece en el texto")
             self.lbl_ficha_ultima.setStyleSheet(f"color: {self.paleta['dim']};")
         else:
-            etiq_u = etiqueta_capitulo_en_lista(self.capitulos_info, u_idx)
+            etiq_u = self._etiq_cap(u_idx)
             tit_u = (self.capitulos_info[u_idx].get("titulo") or "").strip() if 0 <= u_idx < len(self.capitulos_info) else ""
             nombre_cap_u = f"{etiq_u} · {tit_u}" if tit_u and _normalizar_comparacion(tit_u) != _normalizar_comparacion(etiq_u) else etiq_u
             hace = res_m["hace_capitulos"]
@@ -2298,35 +2608,58 @@ class CharacterGraphView(QFrame):
             self.lbl_ficha_ultima.setStyleSheet(f"color: {c_ult};")
 
         # Tira de apariciones por capítulo (clic alterna presencia manual en el capítulo)
-        for pt in res_m["puntos"]:
-            cant = pt["cantidad"]
-            presente_pt = bool(pt.get("presente", cant > 0))
-            marca = pt.get("marca_manual")
-            tam = 10 if cant >= 6 else (9 if cant >= 3 else 8)
-            dot_btn = QPushButton()
-            dot_btn.setFixedSize(tam, tam)
-            dot_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-            suf_manual = f" · manual: {marca}" if marca else ""
-            dot_btn.setToolTip(
-                f"{pt['etiqueta']} · {cant} menciones{suf_manual}\nClic para marcar/desmarcar presencia"
+        puntos = res_m["puntos"]
+        if len(puntos) > 30:
+            col_ap = QWidget()
+            v_ap = QVBoxLayout(col_ap)
+            v_ap.setContentsMargins(0, 0, 0, 0)
+            v_ap.setSpacing(4)
+            tira = _TiraAparicionesWidget(
+                puntos,
+                self.paleta,
+                on_toggle=lambda pt, pid=pj["id"]: self._alternar_presencia_manual(
+                    pid, pt["cap_id"], bool(pt.get("presente")), pt.get("marca_manual")
+                ),
             )
-            borde_manual = f"1px solid {self.paleta['blue']}" if marca else "none"
-            if presente_pt:
-                dot_btn.setStyleSheet(
-                    f"background: {self.paleta['gold']}; border: {borde_manual}; border-radius: {tam // 2}px; padding: 0;"
+            v_ap.addWidget(tira)
+            n_pres = sum(1 for pt in puntos if pt.get("presente"))
+            ult_txt = self._etiq_cap(u_idx) if u_idx is not None else "—"
+            lbl_res = QLabel(f"Aparece en {n_pres} de {len(puntos)} capítulos · última: {ult_txt}")
+            lbl_res.setWordWrap(True)
+            lbl_res.setObjectName("graph_ficha_campo")
+            lbl_res.setStyleSheet(f"color: {self.paleta['dim']}; font-size: 11px;")
+            v_ap.addWidget(lbl_res)
+            self.layout_apariciones.addWidget(col_ap, 1)
+        else:
+            for pt in puntos:
+                cant = pt["cantidad"]
+                presente_pt = bool(pt.get("presente", cant > 0))
+                marca = pt.get("marca_manual")
+                tam = 10 if cant >= 6 else (9 if cant >= 3 else 8)
+                dot_btn = QPushButton()
+                dot_btn.setFixedSize(tam, tam)
+                dot_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+                suf_manual = f" · manual: {marca}" if marca else ""
+                dot_btn.setToolTip(
+                    f"{pt['etiqueta']} · {cant} menciones{suf_manual}\nClic para marcar/desmarcar presencia"
                 )
-            else:
-                c_borde = self.paleta["blue"] if marca else self.paleta["line"]
-                dot_btn.setStyleSheet(
-                    f"background: transparent; border: 1px solid {c_borde}; border-radius: {tam // 2}px; padding: 0;"
+                borde_manual = f"1px solid {self.paleta['blue']}" if marca else "none"
+                if presente_pt:
+                    dot_btn.setStyleSheet(
+                        f"background: {self.paleta['gold']}; border: {borde_manual}; border-radius: {tam // 2}px; padding: 0;"
+                    )
+                else:
+                    c_borde = self.paleta["blue"] if marca else self.paleta["line"]
+                    dot_btn.setStyleSheet(
+                        f"background: transparent; border: 1px solid {c_borde}; border-radius: {tam // 2}px; padding: 0;"
+                    )
+                dot_btn.clicked.connect(
+                    lambda _=False, pid=pj["id"], cid=pt["cap_id"], pres=presente_pt, m=marca: self._alternar_presencia_manual(
+                        pid, cid, pres, m
+                    )
                 )
-            dot_btn.clicked.connect(
-                lambda _=False, pid=pj["id"], cid=pt["cap_id"], pres=presente_pt, m=marca: self._alternar_presencia_manual(
-                    pid, cid, pres, m
-                )
-            )
-            self.layout_apariciones.addWidget(dot_btn)
-        self.layout_apariciones.addStretch(1)
+                self.layout_apariciones.addWidget(dot_btn)
+            self.layout_apariciones.addStretch(1)
 
         for clave_c, (lbl_t, lbl_v) in self._ficha_campos.items():
             lbl_t.setVisible(es_personaje)
@@ -2446,7 +2779,7 @@ class CharacterGraphView(QFrame):
                     nom.setObjectName("graph_ficha_valor")
                     fl.addWidget(nom, 1)
                     pos_c = self.grafo.pos_capitulo(c.get("capitulo_id") or c["capitulo"])
-                    etiq_c = etiqueta_capitulo_en_lista(self.capitulos_info, max(0, pos_c - 1))
+                    etiq_c = self._etiq_cap(max(0, pos_c - 1))
                     corto_c = "Pról." if etiq_c == "Prólogo" else ("Epíl." if etiq_c == "Epílogo" else etiq_c)
                     det = QLabel(f"{c['tipo']} · {corto_c}")
                     det.setObjectName("graph_ficha_campo")
@@ -2534,6 +2867,9 @@ class CharacterGraphView(QFrame):
 
         self._catalogos = normalizar_catalogos(catalogos)
         self._reconstruir_leyenda_roles()
+        self._reconstruir_etiquetas_romanos(self.slider_capitulo.maximum())
+        self._actualizar_marcas_y_buscador()
+        self._actualizar_etiqueta_capitulo()
         self.refrescar_grafo()
 
     def _reconstruir_leyenda_roles(self) -> None:
@@ -2603,6 +2939,7 @@ class CharacterGraphView(QFrame):
             parent=self,
             capitulos_info=self.capitulos_info,
             roles_catalogo=self._catalogos.get("rol"),
+            catalogos_seccion=self._catalogos.get("seccion"),
         )
         if dlg.exec():
             datos = dlg.obtener_datos()
@@ -2633,6 +2970,7 @@ class CharacterGraphView(QFrame):
             parent=self,
             capitulos_info=self.capitulos_info,
             roles_catalogo=self._catalogos.get("rol"),
+            catalogos_seccion=self._catalogos.get("seccion"),
         )
         if dlg.exec():
             if dlg.eliminar_solicitado:
@@ -2674,6 +3012,7 @@ class CharacterGraphView(QFrame):
             vinculos_catalogo=self._catalogos.get("vinculo"),
             nodo_inicial_id=self.personaje_seleccionado_id,
             roles_catalogo=self._catalogos.get("rol"),
+            catalogos_seccion=self._catalogos.get("seccion"),
         )
         if dlg.exec():
             d = dlg.obtener_datos()
@@ -2697,6 +3036,7 @@ class CharacterGraphView(QFrame):
             capitulos_info=self.capitulos_info,
             vinculos_catalogo=self._catalogos.get("vinculo"),
             roles_catalogo=self._catalogos.get("rol"),
+            catalogos_seccion=self._catalogos.get("seccion"),
         )
         if dlg.exec():
             rel_id = relacion.get("id")

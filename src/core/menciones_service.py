@@ -8,6 +8,7 @@ import re
 import unicodedata
 
 from src.core.spellcheck import obtener_diccionario_hunspell
+from src.core.texto import etiqueta_capitulo_en_lista
 
 _RE_TAGS = re.compile(r"<[^>]+>")
 _RE_ESPACIOS = re.compile(r"[ \t]+")
@@ -216,6 +217,7 @@ def resumir_apariciones_personaje(
     estado_vital_activo: str = "Vivo",
     umbral_olvido: int = 3,
     estructura_libro: str = "continua",
+    catalogos_seccion: list[dict] | None = None,
 ) -> dict:
     """Genera resumen de primera/última aparición, presencia manual/detectada y puntos por capítulo."""
     pres_manual = pj.get("presencia_manual") or {}
@@ -244,7 +246,7 @@ def resumir_apariciones_personaje(
             "indice": idx,
             "cap_id": cid,
             "titulo": cap.get("titulo", f"Capítulo {idx + 1}"),
-            "etiqueta": cap.get("etiqueta", f"Cap. {idx + 1}"),
+            "etiqueta": cap.get("etiqueta") or etiqueta_capitulo_en_lista(capitulos, idx, catalogos_seccion),
             "cantidad": cant,
             "presente": presente,
             "marca_manual": marca_manual,

@@ -1,3 +1,4 @@
+import contextlib
 from typing import Any, Callable
 from PySide6.QtCore import QObject, QRunnable, Signal
 
@@ -18,13 +19,22 @@ class TareaRunnable(QRunnable):
         self.signals = _WorkerSignals()
         self.cancelada = False
 
+    def cancelar(self) -> None:
+        self.cancelada = True
+        with contextlib.suppress(RuntimeError):
+            self.signals.terminado.disconnect()
+        with contextlib.suppress(RuntimeError):
+            self.signals.error.disconnect()
+
     def run(self) -> None:
         if self.cancelada:
             return
         try:
             resultado = self.fn(*self.args, **self.kwargs)
             if not self.cancelada:
-                self.signals.terminado.emit(resultado)
+                with contextlib.suppress(RuntimeError):
+                    self.signals.terminado.emit(resultado)
         except Exception as exc:
             if not self.cancelada:
-                self.signals.error.emit(str(exc))
+                with contextlib.suppress(RuntimeError):
+                    self.signals.error.emit(str(exc))

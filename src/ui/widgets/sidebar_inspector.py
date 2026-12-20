@@ -157,6 +157,7 @@ class SidebarInspector(QFrame):
         super().__init__(parent)
         self.tema = tema
         self._genero_actual = "Novela"
+        self._catalogos_seccion: list[dict] | None = None
         self._arcos_data: dict = {}
         self._arcos_estructura: str = "continua"
         self._arcos_cap_id: str = ""
@@ -471,7 +472,7 @@ class SidebarInspector(QFrame):
                     combo.clear()
                     combo.addItem("— Sin asignar —", "")
                     for idx, cap in enumerate(capitulos):
-                        etiq = etiqueta_capitulo_en_lista(capitulos, idx)
+                        etiq = etiqueta_capitulo_en_lista(capitulos, idx, self._catalogos_seccion)
                         tit = (cap.get("titulo") or "").strip()
                         combo.addItem(f"{etiq}: {tit}" if tit else etiq, cap.get("id", ""))
                     sel_id = libro_map.get(clave, "")
@@ -568,6 +569,9 @@ class SidebarInspector(QFrame):
         self.bloque_arcos.setVisible(bool(vis.get("arcos", False)))
         self.bloque_diario.setVisible(bool(vis.get("diario", True)))
         self.bloque_notas.setVisible(bool(vis.get("notas", True)))
+
+    def establecer_catalogos_seccion(self, catalogos_seccion: list[dict] | None) -> None:
+        self._catalogos_seccion = catalogos_seccion
 
     def establecer_genero(self, genero: str):
         self._genero_actual = (genero or "Novela").strip()

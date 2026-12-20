@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import unicodedata
@@ -55,7 +56,13 @@ def _obtener_diccionario_hunspell():
 
 def diccionario_hunspell_disponible() -> bool:
     """Indica si el diccionario Hunspell completo (spylls + .dic/.aff) está disponible."""
-    return _obtener_diccionario_hunspell() is not None
+    if "es" in _HUNSPELL_CACHE:
+        return _HUNSPELL_CACHE["es"] is not None
+    return (
+        importlib.util.find_spec("spylls") is not None
+        and _RUTA_DICC_ES.with_suffix(".dic").exists()
+        and _RUTA_DICC_ES.with_suffix(".aff").exists()
+    )
 
 
 def _cargar_vocabulario_es() -> frozenset[str]:
@@ -81,12 +88,16 @@ def _cargar_vocabulario_es() -> frozenset[str]:
 class CorrectorOrtograficoES:
     """Corrector ortográfico en español respaldado por Hunspell RLA-ES (spylls)."""
 
-    def __init__(self):
-        self._hunspell = _obtener_diccionario_hunspell()
+    def __init__(self, cargar_ahora: bool = True):
+        self._hunspell = _obtener_diccionario_hunspell() if cargar_ahora else _HUNSPELL_CACHE.get("es")
         self._vocab: frozenset[str] = _cargar_vocabulario_es()
         self._nombres_propios: set[str] = set()
         self._ignoradas_proyecto: set[str] = set()
         self._diccionario_usuario: set[str] = set()
+
+    def asegurar_hunspell(self) -> None:
+        if self._hunspell is None:
+            self._hunspell = _obtener_diccionario_hunspell()
 
     def establecer_ignoradas(self, palabras: set[str] | list[str]) -> None:
         self._nombres_propios = {str(p).strip().lower() for p in palabras if str(p).strip()}
@@ -142,8 +153,9 @@ class CorrectorOrtograficoHighlighter(QSyntaxHighlighter):
 
     def __init__(self, document: QTextDocument | None = None, activo: bool = False, parent=None):
         super().__init__(parent if parent is not None else document)
-        self.corrector = CorrectorOrtograficoES()
+        self.corrector = CorrectorOrtograficoES(cargar_ahora=False)
         self._activo = activo
+        self._tarea_dicc = None
         self._fmt_error = QTextCharFormat()
         self._fmt_error.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SpellCheckUnderline)
         self._fmt_error.setUnderlineColor(QColor("#D94A56"))
@@ -153,6 +165,35 @@ class CorrectorOrtograficoHighlighter(QSyntaxHighlighter):
         )
         if parent is not None and document is not None:
             self.setDocument(document)
+        self.destroyed.connect(self._cancelar_carga_dicc)
+        if activo:
+            self._cargar_hunspell_async()
+
+    def _cancelar_carga_dicc(self, *_args) -> None:
+        if self._tarea_dicc is not None:
+            self._tarea_dicc.cancelar()
+            self._tarea_dicc = None
+
+    def _cargar_hunspell_async(self) -> None:
+        if self.corrector._hunspell is not None or self._tarea_dicc is not None:
+            return
+        if "es" in _HUNSPELL_CACHE:
+            self.corrector._hunspell = _HUNSPELL_CACHE["es"]
+            return
+        from PySide6.QtCore import QThreadPool
+        from src.core.tareas_async import TareaRunnable
+
+        tarea = TareaRunnable(_obtener_diccionario_hunspell)
+
+        def _al_terminar(dicc):
+            self._tarea_dicc = None
+            self.corrector._hunspell = dicc
+            if self._activo:
+                self.rehighlight()
+
+        tarea.signals.terminado.connect(_al_terminar)
+        self._tarea_dicc = tarea
+        QThreadPool.globalInstance().start(tarea)
 
     def actualizar_color_papel(self, paper_hex: str) -> None:
         es_oscuro = QColor(paper_hex).lightnessF() < 0.4
@@ -162,6 +203,8 @@ class CorrectorOrtograficoHighlighter(QSyntaxHighlighter):
         return self._activo
 
     def establecer_activo(self, activo: bool) -> None:
+        if activo:
+            self._cargar_hunspell_async()
         if self._activo == activo:
             return
         self._activo = activo
