@@ -73,3 +73,16 @@ def esperar_tareas_segundo_plano():
     app = QApplication.instance()
     if app is not None:
         app.processEvents()
+
+
+@pytest.fixture(autouse=True)
+def bloquear_red_real(monkeypatch):
+    """Bloquea peticiones HTTP reales de QtNetwork en toda la suite (R11-07)."""
+    from PySide6.QtNetwork import QNetworkAccessManager
+
+    def _prohibido_red(*_args, **_kwargs):
+        raise AssertionError("Petición de red real bloqueada en tests (R11-07)")
+
+    monkeypatch.setattr(QNetworkAccessManager, "post", _prohibido_red)
+    monkeypatch.setattr(QNetworkAccessManager, "get", _prohibido_red)
+    monkeypatch.setattr(QNetworkAccessManager, "sendCustomRequest", _prohibido_red)

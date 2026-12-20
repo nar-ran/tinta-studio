@@ -17,6 +17,7 @@ class TopBar(QFrame):
     toggle_sidebar_der = Signal()
     toggle_zen = Signal()
     modo_cambiado = Signal(str)
+    gramatica_solicitada = Signal()
 
     formato_cambiado = Signal(str, bool)
     alineacion_cambiada = Signal(str)
@@ -644,12 +645,19 @@ class TopBar(QFrame):
         act_nombres.setToolTip("Próximamente")
         menu.addAction(act_nombres)
 
-        # DECISIÓN: R2-42 — LanguageTool requiere Java y choca con el ejecutable sin dependencias;
-        # se deja deshabilitada la entrada "Revisión gramatical (Próximamente)".
-        act_gramatica = self._crear_accion("Revisión gramatical (Próximamente)", lambda: None, None, "ph.check-circle", "dim")
-        act_gramatica.setEnabled(False)
-        act_gramatica.setToolTip("Requiere Java / LanguageTool (Próximamente)")
-        menu.addAction(act_gramatica)
+        self.act_gramatica = self._crear_accion(
+            "Revisar gramática",
+            self.gramatica_solicitada.emit,
+            "F7",
+            "ph.check-circle",
+        )
+        self.act_gramatica.setToolTip("Revisión gramatical en línea con LanguageTool (F7)")
+        self.act_gramatica.setVisible(bool(obtener_settings().value("herramientas/lt_activo", False, type=bool)))
+        menu.addAction(self.act_gramatica)
+
+    def establecer_gramatica_visible(self, visible: bool):
+        if hasattr(self, "act_gramatica"):
+            self.act_gramatica.setVisible(bool(visible))
 
     def _poblar_menu_ayuda(self, menu: QMenu):
         self.act_manual = self._crear_accion("Manual de usuario", self.manual_solicitado.emit, None, "ph.book-open")

@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -16,6 +17,12 @@ from src.core.backup_service import (
 )
 from src.core.config import obtener_settings
 from src.core.icon_manager import obtener_icono
+from src.core.languagetool_service import (
+    LT_SERVIDOR_DEFECTO,
+    cargar_api_key_lt,
+    guardar_api_key_lt,
+    keyring_disponible,
+)
 from src.core.catalogos import guardar_catalogos_predeterminados, obtener_catalogos_predeterminados
 from src.core.literary_analysis import MULETILLAS_DEFECTO
 from src.ui.widgets.catalogo_editor_widget import CatalogoEditorWidget
@@ -33,6 +40,49 @@ from src.core.theme_manager import (
     obtener_tinta_papel,
 )
 from src.ui.widgets.interruptor import Interruptor
+
+
+def mostrar_dialogo_consentimiento_lt(parent: Optional[QWidget], tema_nombre: str = "") -> bool:
+    """Diálogo de consentimiento informado de 3 frases antes de activar LanguageTool."""
+    dlg = QDialog(parent)
+    dlg.setWindowTitle("Revisión gramatical en línea (LanguageTool)")
+    dlg.setMinimumWidth(440)
+    if tema_nombre:
+        dlg.setStyleSheet(obtener_estilo_dialogos(tema_nombre))
+    lay = QVBoxLayout(dlg)
+    lay.setContentsMargins(20, 18, 20, 18)
+    lay.setSpacing(12)
+
+    titulo = QLabel("¿Activar revisión gramatical en línea?")
+    titulo.setStyleSheet("font-size: 14px; font-weight: bold;")
+    lay.addWidget(titulo)
+
+    cuerpo = QLabel(
+        "Al pulsar «Revisar gramática», el texto seleccionado o el capítulo activo se enviará "
+        "al servidor configurado de LanguageTool para su análisis.\n"
+        "No se envía ningún texto automáticamente mientras escribes, y puedes desactivar esta "
+        "función o configurar un servidor local en cualquier momento.\n"
+        "Si usas el servicio público, aplican los términos de privacidad de LanguageTool."
+    )
+    cuerpo.setWordWrap(True)
+    lay.addWidget(cuerpo)
+
+    enlace = QLabel('<a href="https://languagetool.org/legal/privacy">Política de privacidad de LanguageTool</a>')
+    enlace.setOpenExternalLinks(True)
+    lay.addWidget(enlace)
+
+    botones = QHBoxLayout()
+    botones.addStretch(1)
+    btn_cancelar = QPushButton("Cancelar")
+    btn_cancelar.clicked.connect(dlg.reject)
+    btn_activar = QPushButton("Activar")
+    btn_activar.setDefault(True)
+    btn_activar.clicked.connect(dlg.accept)
+    botones.addWidget(btn_cancelar)
+    botones.addWidget(btn_activar)
+    lay.addLayout(botones)
+
+    return dlg.exec() == QDialog.DialogCode.Accepted
 
 
 class _TarjetaTemaWidget(QAbstractButton):
@@ -675,6 +725,87 @@ class PreferencesDialog(QDialog):
         self.input_muletillas.setPlaceholderText(", ".join(MULETILLAS_DEFECTO))
         layout.addWidget(self.input_muletillas)
 
+        # Revisión gramatical en línea (LanguageTool, opcional y desactivada por defecto)
+        g_lt = QFrame()
+        g_lt.setObjectName("grupo_pref")
+        g_lt_lay = QVBoxLayout(g_lt)
+        g_lt_lay.setContentsMargins(16, 14, 16, 14)
+        g_lt_lay.setSpacing(8)
+
+        cab_lt = QHBoxLayout()
+        lbl_lt_tit = QLabel("Revisión gramatical en línea")
+        lbl_lt_tit.setObjectName("pref_grupo_titulo")
+        cab_lt.addWidget(lbl_lt_tit)
+        cab_lt.addStretch(1)
+        self.chk_lt_online = Interruptor()
+        self.chk_lt_online.toggled.connect(self._on_lt_online_toggled)
+        cab_lt.addWidget(self.chk_lt_online)
+        g_lt_lay.addLayout(cab_lt)
+
+        lbl_lt_nota = QLabel(
+            "Al pulsar «Revisar gramática», el texto seleccionado o el capítulo activo se enviará "
+            "al servidor configurado. No se envían datos automáticamente mientras escribes."
+        )
+        lbl_lt_nota.setObjectName("pref_subtitulo")
+        lbl_lt_nota.setWordWrap(True)
+        lbl_lt_nota.setStyleSheet(f"color: {t['muted']};")
+        g_lt_lay.addWidget(lbl_lt_nota)
+
+        lbl_lt_priv = QLabel(
+            '<a href="https://languagetool.org/legal/privacy">Política de privacidad de LanguageTool</a>'
+        )
+        lbl_lt_priv.setOpenExternalLinks(True)
+        lbl_lt_priv.setObjectName("pref_subtitulo")
+        g_lt_lay.addWidget(lbl_lt_priv)
+
+        self.btn_lt_avanzado = QPushButton("▸ Avanzado")
+        self.btn_lt_avanzado.setFlat(True)
+        self.btn_lt_avanzado.setCheckable(True)
+        self.btn_lt_avanzado.setStyleSheet("text-align: left; padding: 2px 0;")
+        g_lt_lay.addWidget(self.btn_lt_avanzado)
+
+        self.panel_lt_avanzado = QWidget()
+        av_lay = QVBoxLayout(self.panel_lt_avanzado)
+        av_lay.setContentsMargins(0, 4, 0, 0)
+        av_lay.setSpacing(6)
+
+        row_srv = QHBoxLayout()
+        row_srv.addWidget(QLabel("Servidor:"))
+        self.input_lt_servidor = QLineEdit()
+        self.input_lt_servidor.setPlaceholderText(LT_SERVIDOR_DEFECTO)
+        row_srv.addWidget(self.input_lt_servidor, 1)
+        av_lay.addLayout(row_srv)
+
+        row_usr = QHBoxLayout()
+        row_usr.addWidget(QLabel("Usuario (opcional):"))
+        self.input_lt_usuario = QLineEdit()
+        self.input_lt_usuario.setPlaceholderText("correo@ejemplo.com")
+        row_usr.addWidget(self.input_lt_usuario, 1)
+        av_lay.addLayout(row_usr)
+
+        row_key = QHBoxLayout()
+        row_key.addWidget(QLabel("Clave API (opcional):"))
+        self.input_lt_api_key = QLineEdit()
+        self.input_lt_api_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.input_lt_api_key.setPlaceholderText("Clave de cuenta Plus / servidor")
+        row_key.addWidget(self.input_lt_api_key, 1)
+        av_lay.addLayout(row_key)
+
+        if not keyring_disponible():
+            lbl_key_aviso = QLabel(
+                "Sin keyring del sistema disponible: la clave API se guarda en la configuración local de este equipo."
+            )
+            lbl_key_aviso.setObjectName("pref_subtitulo")
+            lbl_key_aviso.setWordWrap(True)
+            lbl_key_aviso.setStyleSheet(f"color: {t['muted']};")
+            av_lay.addWidget(lbl_key_aviso)
+
+        self.panel_lt_avanzado.setVisible(False)
+        self.btn_lt_avanzado.toggled.connect(self._toggle_lt_avanzado)
+        g_lt_lay.addWidget(self.panel_lt_avanzado)
+
+        layout.addWidget(g_lt)
+
         pie = QHBoxLayout()
         pie.setSpacing(6)
         ic_esc = QLabel()
@@ -890,6 +1021,14 @@ class PreferencesDialog(QDialog):
         self.spin_olvidados.setValue(max(2, min(10, int(self._settings.value("herramientas/olvidados_umbral", 3, type=int) or 3))))
         raw_mul = str(self._settings.value("herramientas/muletillas", "") or "").strip()
         self.input_muletillas.setText(raw_mul if raw_mul else ", ".join(MULETILLAS_DEFECTO))
+        self.chk_lt_online.blockSignals(True)
+        self.chk_lt_online.setChecked(self._settings.value("herramientas/lt_activo", False, type=bool))
+        self.chk_lt_online.blockSignals(False)
+        lt_srv = str(self._settings.value("herramientas/lt_servidor", LT_SERVIDOR_DEFECTO) or "").strip()
+        self.input_lt_servidor.setText(lt_srv or LT_SERVIDOR_DEFECTO)
+        lt_usr = str(self._settings.value("herramientas/lt_usuario", "") or "").strip()
+        self.input_lt_usuario.setText(lt_usr)
+        self.input_lt_api_key.setText(cargar_api_key_lt(lt_usr))
         self._actualizar_estado_herramientas()
 
         auto_ms = int(self._settings.value("seguridad/autoguardado_ms", 3000))
@@ -906,6 +1045,27 @@ class PreferencesDialog(QDialog):
         idx_c = self.combo_copias.findData(copias)
         if idx_c >= 0:
             self.combo_copias.setCurrentIndex(idx_c)
+
+    def _toggle_lt_avanzado(self, abierto: bool) -> None:
+        self.panel_lt_avanzado.setVisible(bool(abierto))
+        self.btn_lt_avanzado.setText("▾ Avanzado" if abierto else "▸ Avanzado")
+
+    def _on_lt_online_toggled(self, activado: bool) -> None:
+        if not activado:
+            return
+        fecha = str(self._settings.value("herramientas/lt_consentimiento_fecha", "") or "").strip()
+        if fecha:
+            return
+        tema_actual = getattr(self._tm, "tema_actual", "") or "papel"
+        if mostrar_dialogo_consentimiento_lt(self, tema_actual):
+            self._settings.setValue(
+                "herramientas/lt_consentimiento_fecha",
+                datetime.now().isoformat(timespec="seconds"),
+            )
+        else:
+            self.chk_lt_online.blockSignals(True)
+            self.chk_lt_online.setChecked(False)
+            self.chk_lt_online.blockSignals(False)
 
     def _importar_tema_json(self):
         ruta, _ = QFileDialog.getOpenFileName(
@@ -1015,6 +1175,12 @@ class PreferencesDialog(QDialog):
         self._settings.setValue("herramientas/olvidados_activo", self.chk_olvidados.isChecked())
         self._settings.setValue("herramientas/olvidados_umbral", self.spin_olvidados.value())
         self._settings.setValue("herramientas/muletillas", self.input_muletillas.text().strip())
+        self._settings.setValue("herramientas/lt_activo", self.chk_lt_online.isChecked())
+        lt_srv = self.input_lt_servidor.text().strip() or LT_SERVIDOR_DEFECTO
+        lt_usr = self.input_lt_usuario.text().strip()
+        self._settings.setValue("herramientas/lt_servidor", lt_srv)
+        self._settings.setValue("herramientas/lt_usuario", lt_usr)
+        guardar_api_key_lt(lt_usr, self.input_lt_api_key.text().strip())
         if hasattr(self, "catalogo_pred_editor"):
             guardar_catalogos_predeterminados(self.catalogo_pred_editor.obtener_catalogos())
         self._settings.setValue("seguridad/autoguardado_ms", self.combo_autoguardado.currentData())
@@ -1045,6 +1211,7 @@ class PreferencesDialog(QDialog):
                 "notas": self.chk_notas.isChecked(),
                 "corrector": self.chk_corrector.isChecked(),
             },
+            "languagetool": self.chk_lt_online.isChecked(),
         }
         self.preferencias_aplicadas.emit(datos)
         self.accept()

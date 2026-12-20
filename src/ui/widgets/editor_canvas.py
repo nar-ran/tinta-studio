@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QLabel, QTextEdit, QMenu,
     QWidget, QFileDialog, QMessageBox, QInputDialog,
-    QGraphicsView, QGraphicsScene
+    QGraphicsView, QGraphicsScene, QToolTip
 )
 from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QEvent, QRect, QRectF, QPointF
 from PySide6.QtGui import (
@@ -184,6 +184,8 @@ class PaginatedTextEdit(QTextEdit):
     paginacion_actualizada = Signal(int, int)
     palabra_ignorada = Signal(str)
     palabra_diccionario = Signal(str)
+    regla_gramatica_desactivada = Signal(str)
+    regla_gramatica_desactivada = Signal(str)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -209,6 +211,8 @@ class PaginatedTextEdit(QTextEdit):
         )
         self._fuente_proyecto = "Georgia"
         self._tamano_proyecto = 13
+        self._marcas_gramatica: list[dict] = []
+        self._selecciones_busqueda: list[QTextEdit.ExtraSelection] = []
 
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -219,6 +223,7 @@ class PaginatedTextEdit(QTextEdit):
 
         self.document().contentsChanged.connect(self._ajustar_altura)
         self.cursorPositionChanged.connect(self._emitir_paginacion)
+        self.textChanged.connect(self._podar_marcas_gramatica_editadas)
         self.configurar_pagina(self.page_w, self.page_h, self.margenes_px)
 
     def _aplicar_color_cursor(self):
@@ -388,9 +393,145 @@ class PaginatedTextEdit(QTextEdit):
         _sup, _inf, izq, der = self.margenes_px
         return max(80, self.page_w - izq - der - 8)
 
+    def establecer_selecciones_busqueda(self, selecciones: list[QTextEdit.ExtraSelection]) -> None:
+        self._selecciones_busqueda = list(selecciones)
+        self._actualizar_extra_selections()
+
+    def establecer_marcas_gramatica(
+        self,
+        matches: list[dict],
+        base_utf16: int = 0,
+        texto_revisado: str | None = None,
+    ) -> None:
+        doc = self.document()
+        max_pos = max(0, doc.characterCount() - 1)
+        txt_ref = texto_revisado if texto_revisado is not None else self.toPlainText()
+        nuevas: list[dict] = []
+        for m in matches:
+            if "start" in m and "end" in m:
+                s_py = max(0, min(len(txt_ref), int(m["start"])))
+                e_py = max(s_py, min(len(txt_ref), int(m["end"])))
+                ini_u16 = base_utf16 + (len(txt_ref[:s_py].encode("utf-16-le")) // 2)
+                fin_u16 = base_utf16 + (len(txt_ref[:e_py].encode("utf-16-le")) // 2)
+            else:
+                ini_u16 = base_utf16 + int(m.get("offset", 0))
+                fin_u16 = ini_u16 + max(1, int(m.get("length", 1)))
+            ini = max(0, min(max_pos, ini_u16))
+            fin = max(ini, min(max_pos, fin_u16))
+            if fin <= ini:
+                continue
+            cur = QTextCursor(doc)
+            cur.setPosition(ini, QTextCursor.MoveMode.MoveAnchor)
+            cur.setPosition(fin, QTextCursor.MoveMode.KeepAnchor)
+            orig = cur.selectedText()
+            if not orig:
+                continue
+            nuevas.append({
+                "cursor": cur,
+                "orig_text": orig,
+                "message": str(m.get("message") or ""),
+                "replacements": [str(r) for r in (m.get("replacements") or [])[:5]],
+                "rule_id": str(m.get("rule_id") or ""),
+            })
+        self._marcas_gramatica = nuevas
+        self._actualizar_extra_selections()
+
+    def limpiar_marcas_gramatica(self) -> None:
+        if not self._marcas_gramatica:
+            return
+        self._marcas_gramatica = []
+        self._actualizar_extra_selections()
+
+    def _podar_marcas_gramatica_editadas(self) -> None:
+        if not self._marcas_gramatica:
+            return
+        restantes = [
+            m for m in self._marcas_gramatica
+            if m["cursor"].hasSelection() and m["cursor"].selectedText() == m["orig_text"]
+        ]
+        if len(restantes) != len(self._marcas_gramatica):
+            self._marcas_gramatica = restantes
+            self._actualizar_extra_selections()
+
+    def _actualizar_extra_selections(self) -> None:
+        selecciones = list(self._selecciones_busqueda)
+        color_azul = QColor(self.paleta.get("blue", "#2B5B84"))
+        for m in self._marcas_gramatica:
+            extra = QTextEdit.ExtraSelection()
+            extra.cursor = m["cursor"]
+            fmt = QTextCharFormat()
+            fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.WaveUnderline)
+            fmt.setUnderlineColor(color_azul)
+            extra.format = fmt
+            selecciones.append(extra)
+        self.setExtraSelections(selecciones)
+
+    def _marca_gramatica_en_pos(self, pos) -> dict | None:
+        if not self._marcas_gramatica:
+            return None
+        pos_doc = self.cursorForPosition(pos).position()
+        for m in self._marcas_gramatica:
+            c = m["cursor"]
+            if c.selectionStart() <= pos_doc <= c.selectionEnd():
+                return m
+        return None
+
+    def _aplicar_reemplazo_gramatica(self, marca: dict, reemplazo: str) -> None:
+        cur = QTextCursor(marca["cursor"])
+        cur.insertText(reemplazo)
+        self._ignorar_marca_gramatica(marca)
+
+    def _ignorar_marca_gramatica(self, marca: dict) -> None:
+        self._marcas_gramatica = [m for m in self._marcas_gramatica if m is not marca]
+        self._actualizar_extra_selections()
+
+    def _desactivar_regla_gramatica(self, rule_id: str) -> None:
+        self._marcas_gramatica = [m for m in self._marcas_gramatica if m.get("rule_id") != rule_id]
+        self._actualizar_extra_selections()
+        self.regla_gramatica_desactivada.emit(rule_id)
+
+    def event(self, ev):
+        if ev.type() == QEvent.Type.ToolTip:
+            marca = self._marca_gramatica_en_pos(ev.pos())
+            if marca and marca.get("message"):
+                QToolTip.showText(ev.globalPos(), marca["message"], self)
+                return True
+        return super().event(ev)
+
     def construir_menu_contextual(self, pos) -> QMenu:
         menu = self.createStandardContextMenu(pos)
         cur = self.cursorForPosition(pos)
+
+        marca = self._marca_gramatica_en_pos(pos)
+        if marca is not None:
+            acciones_gm = []
+            reemplazos = marca.get("replacements") or []
+            if reemplazos:
+                for sug in reemplazos[:5]:
+                    act_g = menu.addAction(sug)
+                    act_g.triggered.connect(
+                        lambda _=False, mk=marca, txt=sug: self._aplicar_reemplazo_gramatica(mk, txt)
+                    )
+                    acciones_gm.append(act_g)
+            else:
+                act_vacio = menu.addAction("(Sin sugerencias)")
+                act_vacio.setEnabled(False)
+                acciones_gm.append(act_vacio)
+            act_ign_g = menu.addAction("Ignorar")
+            act_ign_g.triggered.connect(lambda _=False, mk=marca: self._ignorar_marca_gramatica(mk))
+            acciones_gm.append(act_ign_g)
+            rid = marca.get("rule_id") or ""
+            if rid:
+                act_reg = menu.addAction("No volver a mostrar esta regla en este libro")
+                act_reg.triggered.connect(lambda _=False, r=rid: self._desactivar_regla_gramatica(r))
+                acciones_gm.append(act_reg)
+            primera_gm = menu.actions()[0] if menu.actions() else None
+            if primera_gm is not None:
+                for a in acciones_gm:
+                    menu.removeAction(a)
+                for a in acciones_gm:
+                    menu.insertAction(primera_gm, a)
+                menu.insertSeparator(primera_gm)
 
         # Sugerencias ortográficas si el corrector está activo y la palabra está subrayada
         if self._highlighter_ref is not None and self._highlighter_ref.activo():
@@ -720,6 +861,7 @@ class EditorCanvas(QFrame):
     rehacer_disponible = Signal(bool)
     palabra_ignorada = Signal(str)
     palabra_diccionario = Signal(str)
+    regla_gramatica_desactivada = Signal(str)
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -805,6 +947,7 @@ class EditorCanvas(QFrame):
         self.editor_texto._highlighter_ref = self._highlighter
         self.editor_texto.palabra_ignorada.connect(self._al_ignorar_palabra)
         self.editor_texto.palabra_diccionario.connect(self._al_agregar_diccionario)
+        self.editor_texto.regla_gramatica_desactivada.connect(self.regla_gramatica_desactivada.emit)
         self.editor_texto.textChanged.connect(self._on_texto_cambiado)
         self.editor_texto.cursorPositionChanged.connect(self._on_posicion_cursor_cambiada)
         self.editor_texto.paginacion_actualizada.connect(lambda _a, _t: self._emitir_paginacion_export())
@@ -963,7 +1106,22 @@ class EditorCanvas(QFrame):
                 fmt.setForeground(c_on)
             extra.format = fmt
             selecciones.append(extra)
-        self.editor_texto.setExtraSelections(selecciones)
+        self.editor_texto.establecer_selecciones_busqueda(selecciones)
+
+    def establecer_marcas_gramatica(
+        self,
+        matches: list[dict],
+        base_utf16: int = 0,
+        texto_revisado: str | None = None,
+    ) -> None:
+        self.editor_texto.establecer_marcas_gramatica(
+            matches,
+            base_utf16=base_utf16,
+            texto_revisado=texto_revisado,
+        )
+
+    def limpiar_marcas_gramatica(self) -> None:
+        self.editor_texto.limpiar_marcas_gramatica()
 
     def _enfocar_coincidencia_actual(self):
         total = len(self._coincidencias_busqueda)

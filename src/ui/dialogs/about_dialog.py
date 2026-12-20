@@ -186,6 +186,13 @@ COMPONENTES_TERCEROS: tuple[dict[str, str], ...] = (
         "licencia": "BSD-3-Clause",
         "archivo": "",
     },
+    {
+        "categoria": "Revisión gramatical (opcional)",
+        "nombre": "LanguageTool (servicio en línea opcional)",
+        "detalle": "Desactivado por defecto · https://languagetool.org",
+        "licencia": "LGPL-2.1-or-later (API pública bajo condiciones de uso de LanguageTool)",
+        "archivo": "",
+    },
 )
 
 

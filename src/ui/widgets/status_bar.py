@@ -111,6 +111,12 @@ class StatusBar(QFrame):
         self.lbl_aviso.hide()
         layout.addWidget(self.lbl_aviso)
 
+        self.lbl_lt_atribucion = QLabel("")
+        self.lbl_lt_atribucion.setObjectName("status_bar_texto")
+        self.lbl_lt_atribucion.setOpenExternalLinks(True)
+        self.lbl_lt_atribucion.hide()
+        layout.addWidget(self.lbl_lt_atribucion)
+
         self.frame_guardado = QFrame()
         self.frame_guardado.setObjectName("status_bar_guardado")
         layout_guardado = QHBoxLayout(self.frame_guardado)
@@ -246,3 +252,23 @@ class StatusBar(QFrame):
 
         if _ancho_total() > util:
             self.btn_zoom_ajustar.setVisible(False)
+
+    def mostrar_aviso_gramatica(self, mensaje: str = "", es_atribucion: bool = False):
+        if es_atribucion:
+            self.lbl_aviso.hide()
+            self.lbl_lt_atribucion.setText(
+                'Revisión por <a href="https://languagetool.org">LanguageTool</a>'
+            )
+            self.lbl_lt_atribucion.show()
+        elif mensaje:
+            self.lbl_lt_atribucion.hide()
+            self.lbl_aviso.setText(mensaje)
+            self.lbl_aviso.show()
+        else:
+            self.limpiar_aviso_gramatica()
+
+    def limpiar_aviso_gramatica(self):
+        self.lbl_aviso.clear()
+        self.lbl_aviso.hide()
+        self.lbl_lt_atribucion.clear()
+        self.lbl_lt_atribucion.hide()

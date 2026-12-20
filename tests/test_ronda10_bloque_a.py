@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 from PySide6.QtCore import QThreadPool
-from PySide6.QtWidgets import QApplication
 
 import src.core.menciones_service as ms_mod
 from src.core.menciones_service import calcular_menciones_proyecto

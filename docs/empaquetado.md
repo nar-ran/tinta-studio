@@ -26,6 +26,8 @@ Ejecutar desde la raíz del proyecto (`tinta-studio/`):
 ```
 
 > **Nota legal (Qt / PySide6 LGPL-3.0):** `tinta.spec` usa modo **carpeta** (`COLLECT`) y no `--onefile` para permitir al usuario final sustituir las bibliotecas dinámicas de Qt/PySide6 conforme a la licencia LGPL-3.0. Además incluye `LICENSE`, `licenses/` y `docs/manual/` dentro del paquete (`sys._MEIPASS`).
+>
+> **Nota para futuro MSIX (Microsoft Store):** para la revisión gramatical opcional en línea (`LanguageTool`) se deberá declarar la capacidad `internetClient` en el manifiesto MSIX.
 
 La salida queda en `dist/Tinta Studio/Tinta Studio.exe`.
 

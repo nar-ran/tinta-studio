@@ -18,6 +18,11 @@ from PySide6.QtGui import QTextDocument, QKeySequence, QAction
 from src.core.config import obtener_settings
 
 from src.core.icon_manager import obtener_icono_app
+from src.core.languagetool_service import (
+    LanguageToolClient,
+    LT_SERVIDOR_DEFECTO,
+    cargar_api_key_lt,
+)
 from src.core.literary_analysis import franja_horaria_actual
 from src.core.menciones_service import calcular_menciones_proyecto
 from src.core.modelo import ProyectoService
@@ -101,6 +106,9 @@ class MainWindow(QMainWindow):
         self._timer_cambio_cap.timeout.connect(self._aplicar_cambio_capitulo_pendiente)
         self._tarea_menciones: TareaRunnable | None = None
         self._menciones_en_curso: bool = False
+        self._lt_client: LanguageToolClient | None = None
+        self._lt_offset_base: int = 0
+        self._lt_texto_revisado: str = ""
 
         self.resize(1280, 800)
         self.setMinimumSize(860, 560)
@@ -217,6 +225,7 @@ class MainWindow(QMainWindow):
         self.top_bar.atajos_solicitados.connect(lambda: self._abrir_preferencias(tab_inicial=3))
         self.top_bar.digitalizar_ocr.connect(self._abrir_ocr)
         self.top_bar.acerca_de_solicitado.connect(self._mostrar_acerca_de)
+        self.top_bar.gramatica_solicitada.connect(self._revisar_gramatica_online)
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
         self._registrar_atajos_centrales()
@@ -236,6 +245,7 @@ class MainWindow(QMainWindow):
         self.editor_canvas.zoom_cambiado.connect(self.barra_estado.actualizar_zoom)
         self.editor_canvas.palabra_ignorada.connect(lambda p: self._guardar_lista_corrector("spellcheck_ignoradas", p))
         self.editor_canvas.palabra_diccionario.connect(lambda p: self._guardar_lista_corrector("spellcheck_diccionario", p))
+        self.editor_canvas.regla_gramatica_desactivada.connect(self._desactivar_regla_lt)
         self.barra_estado.zoom_menos.connect(
             lambda: self.editor_canvas.establecer_zoom(self.editor_canvas.zoom_porcentaje() - 10)
         )
@@ -460,6 +470,13 @@ class MainWindow(QMainWindow):
             self._actualizar_analisis_inspector()
 
         settings = obtener_settings()
+        lt_activo = bool(datos.get("languagetool", settings.value("herramientas/lt_activo", False, type=bool)))
+        self.top_bar.establecer_gramatica_visible(lt_activo)
+        if not lt_activo:
+            if self._lt_client is not None:
+                self._lt_client.cancelar()
+            self.editor_canvas.limpiar_marcas_gramatica()
+            self.barra_estado.limpiar_aviso_gramatica()
         firma_menciones = (
             bool(settings.value("herramientas/olvidados_activo", True, type=bool)),
             int(settings.value("herramientas/olvidados_umbral", 3, type=int) or 3),
@@ -472,6 +489,8 @@ class MainWindow(QMainWindow):
         if self._tarea_menciones is not None:
             self._tarea_menciones.cancelar()
             self._tarea_menciones = None
+        if self._lt_client is not None:
+            self._lt_client.cancelar()
         self._menciones_en_curso = False
         hl = getattr(self.editor_canvas, "_highlighter", None)
         if hl is not None and getattr(hl, "_tarea_dicc", None) is not None:
@@ -595,6 +614,90 @@ class MainWindow(QMainWindow):
                 guardar_clave_config_bd(self.ruta_proyecto, clave, json.dumps(lista, ensure_ascii=False))
             except (sqlite3.Error, OSError):
                 pass
+
+    def _desactivar_regla_lt(self, rule_id: str) -> None:
+        if not self.ruta_proyecto or not rule_id.strip():
+            return
+        try:
+            reglas = json.loads(cargar_clave_config_bd(self.ruta_proyecto, "lt_reglas_desactivadas", "[]"))
+        except (sqlite3.Error, OSError, ValueError):
+            reglas = []
+        rid = rule_id.strip()
+        if rid not in reglas:
+            reglas.append(rid)
+            try:
+                guardar_clave_config_bd(
+                    self.ruta_proyecto,
+                    "lt_reglas_desactivadas",
+                    json.dumps(reglas, ensure_ascii=False),
+                )
+            except (sqlite3.Error, OSError):
+                pass
+
+    def _revisar_gramatica_online(self) -> None:
+        settings = obtener_settings()
+        lt_activo = bool(settings.value("herramientas/lt_activo", False, type=bool))
+        fecha_cons = str(settings.value("herramientas/lt_consentimiento_fecha", "") or "").strip()
+        if not lt_activo or not fecha_cons:
+            return
+
+        cur = self.editor_canvas.editor_texto.textCursor()
+        if cur.hasSelection():
+            self._lt_offset_base = cur.selectionStart()
+            texto = cur.selectedText().replace("\u2029", "\n")
+        else:
+            self._lt_offset_base = 0
+            texto = self.editor_canvas.editor_texto.toPlainText()
+
+        if not texto.strip():
+            self.barra_estado.mostrar_aviso_gramatica("No hay texto para revisar.")
+            return
+
+        reglas_desactivadas: list[str] = []
+        if self.ruta_proyecto:
+            try:
+                reglas_desactivadas = json.loads(
+                    cargar_clave_config_bd(self.ruta_proyecto, "lt_reglas_desactivadas", "[]")
+                )
+            except (sqlite3.Error, OSError, ValueError):
+                reglas_desactivadas = []
+
+        servidor = str(settings.value("herramientas/lt_servidor", LT_SERVIDOR_DEFECTO) or "").strip() or LT_SERVIDOR_DEFECTO
+        usuario = str(settings.value("herramientas/lt_usuario", "") or "").strip()
+        api_key = cargar_api_key_lt(usuario)
+
+        if self._lt_client is not None:
+            self._lt_client.cancelar()
+            self._lt_client.deleteLater()
+        self._lt_client = LanguageToolClient(
+            servidor=servidor,
+            usuario=usuario,
+            api_key=api_key,
+            parent=self,
+        )
+        self._lt_client.terminado.connect(self._on_lt_completado)
+        self._lt_client.error.connect(self._on_lt_error)
+
+        self._lt_texto_revisado = texto
+        self.barra_estado.mostrar_aviso_gramatica("Revisando gramática…")
+        self._lt_client.revisar_texto(
+            texto=texto,
+            reglas_desactivadas=set(reglas_desactivadas),
+        )
+
+    def _on_lt_completado(self, matches: list[dict]) -> None:
+        self.editor_canvas.establecer_marcas_gramatica(
+            matches,
+            base_utf16=self._lt_offset_base,
+            texto_revisado=self._lt_texto_revisado,
+        )
+        self.barra_estado.mostrar_aviso_gramatica("", es_atribucion=True)
+
+    def _on_lt_error(self, mensaje: str) -> None:
+        if mensaje:
+            self.barra_estado.mostrar_aviso_gramatica(mensaje, es_atribucion=False)
+        else:
+            self.barra_estado.limpiar_aviso_gramatica()
 
     def _abrir_ocr(self):
         dlg = OCRDialog(parent=self)
