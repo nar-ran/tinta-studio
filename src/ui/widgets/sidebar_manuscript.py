@@ -161,6 +161,8 @@ class ChapterDelegate(QStyledItemDelegate):
         self.paleta = obtener_paleta(tema)
         self.icon_drag = obtener_icono("ph.dots-six-vertical", color=self.paleta["dim"], tamano=13)
         self._catalogos_seccion: list[dict] | None = None
+        self._cache_etiquetas_key = None
+        self._cache_etiquetas: list[str] = []
 
     def actualizar_tema(self, tema: str):
         self.tema = tema
@@ -169,11 +171,28 @@ class ChapterDelegate(QStyledItemDelegate):
 
     def _etiqueta_para_index(self, index) -> str:
         modelo = index.model()
-        caps = [
-            modelo.index(row, 0).data(Qt.ItemDataRole.UserRole) or {}
-            for row in range(modelo.rowCount())
-        ]
-        return etiqueta_capitulo_en_lista(caps, index.row(), self._catalogos_seccion)
+        if modelo is None or not index.isValid():
+            return ""
+        n = modelo.rowCount()
+        caps = getattr(modelo, "_capitulos", None)
+        if caps is None:
+            caps = [modelo.index(row, 0).data(Qt.ItemDataRole.UserRole) or {} for row in range(n)]
+        tipos_key = tuple(
+            (c.tipo if hasattr(c, "tipo") else (c.get("tipo") if isinstance(c, dict) else "capitulo"))
+            for c in caps
+        )
+        cat_key = tuple(
+            (s.get("clave"), s.get("etiqueta_corta"), s.get("numeracion"))
+            for s in (self._catalogos_seccion or [])
+        )
+        key = (id(modelo), n, tipos_key, cat_key)
+        if key != self._cache_etiquetas_key or len(self._cache_etiquetas) != n:
+            self._cache_etiquetas = [
+                etiqueta_capitulo_en_lista(caps, r, self._catalogos_seccion) for r in range(n)
+            ]
+            self._cache_etiquetas_key = key
+        row = index.row()
+        return self._cache_etiquetas[row] if 0 <= row < n else ""
 
     def sizeHint(self, option, index):
         return QSize(206, 48)

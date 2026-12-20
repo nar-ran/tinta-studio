@@ -51,6 +51,7 @@ from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.widgets import (
     TopBar, SidebarManuscript, EditorCanvas, SidebarInspector, StatusBar, CharacterGraphView
 )
+from src.ui.widgets.busy_overlay import mostrar_ocupado, ocultar_ocupado, ocupado
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,14 @@ class MainWindow(QMainWindow):
         self._timer_analisis.setSingleShot(True)
         self._timer_analisis.setInterval(800)
         self._timer_analisis.timeout.connect(self._actualizar_analisis_inspector)
+
+        self._cap_pendiente: dict | None = None
+        self._timer_cambio_cap = QTimer(self)
+        self._timer_cambio_cap.setSingleShot(True)
+        self._timer_cambio_cap.setInterval(150)
+        self._timer_cambio_cap.timeout.connect(self._aplicar_cambio_capitulo_pendiente)
+        self._tarea_menciones: TareaRunnable | None = None
+        self._menciones_en_curso: bool = False
 
         self.resize(1280, 800)
         self.setMinimumSize(860, 560)
@@ -390,7 +399,7 @@ class MainWindow(QMainWindow):
         self.sidebar_der.establecer_catalogos_seccion(self._catalogos_proyecto.get("seccion"))
         self.vista_personajes.establecer_catalogos(self._catalogos_proyecto)
         cap = self.sidebar_izq.obtener_capitulo_actual()
-        self._on_capitulo_seleccionado(cap)
+        self._cargar_capitulo_inmediato(cap)
         caps_todos = self.sidebar_izq.obtener_todos_los_capitulos()
         self.vista_personajes.cargar_datos(pjs, rels, caps_todos)
         self._recalcular_menciones_async()
@@ -440,16 +449,26 @@ class MainWindow(QMainWindow):
         self._recalcular_menciones_async()
 
     def _recalcular_menciones_async(self, sincrono: bool = False) -> None:
+        if self._tarea_menciones is not None:
+            self._tarea_menciones.cancelar()
+            self._tarea_menciones = None
         self._sincronizar_contenido_editor()
         caps = [dict(c) for c in self.sidebar_izq.obtener_todos_los_capitulos()]
         for c in caps:
             cid = c.get("id", "")
-            txt = self.editor_canvas.obtener_texto_plano_de_documento(cid, c.get("contenido", ""))
-            c["_texto_plano"] = txt
+            doc_cache = self.editor_canvas._documentos_cache.get(cid)
+            if doc_cache is not None:
+                c["_texto_plano"] = doc_cache.toPlainText()
         pjs = [dict(p) for p in self.vista_personajes.grafo.obtener_todos_los_personajes()]
         ruta = self.ruta_proyecto
+        self._menciones_en_curso = True
 
         def _tarea():
+            from src.core.menciones_service import html_a_texto_plano
+
+            for c in caps:
+                if "_texto_plano" not in c:
+                    c["_texto_plano"] = html_a_texto_plano(c.get("contenido", ""))
             cache = []
             if ruta and Path(ruta).exists():
                 try:
@@ -465,6 +484,8 @@ class MainWindow(QMainWindow):
             return res
 
         def _on_ok(res: dict):
+            self._menciones_en_curso = False
+            self._tarea_menciones = None
             try:
                 settings = obtener_settings()
                 activo = settings.value("herramientas/olvidados_activo", True, type=bool)
@@ -474,6 +495,8 @@ class MainWindow(QMainWindow):
                 self.sidebar_der.actualizar_alertas_olvidados(alertas, habilitado=bool(activo))
             except RuntimeError:
                 pass
+            finally:
+                ocultar_ocupado(self.vista_personajes)
 
         if sincrono:
             _on_ok(_tarea())
@@ -728,39 +751,50 @@ class MainWindow(QMainWindow):
     def _on_capitulo_seleccionado(self, cap: dict):
         if not cap:
             return
-        cap_anterior_id = self.editor_canvas.capitulo_actual_id()
-        if cap_anterior_id and cap_anterior_id != cap.get("id"):
-            editor = self.editor_canvas.editor_texto
-            texto_plano = editor.toPlainText()
-            html_actual = editor.toHtml()
-            contenido_ant = html_actual if texto_plano.strip() or "<img" in html_actual or "<hr" in html_actual else ""
-            self.sidebar_izq.actualizar_contenido_capitulo(cap_anterior_id, contenido_ant)
+        self._cap_pendiente = cap
+        self._timer_cambio_cap.start()
 
-        etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
-        titulo = cap.get("titulo", "")
-        contenido = cap.get("contenido", "")
-        sec_info = buscar_seccion_en_catalogo(
-            getattr(self, "_catalogos_proyecto", {}).get("seccion", []),
-            cap.get("tipo", "capitulo"),
-        )
-        encabezado = formatear_encabezado_capitulo(etiqueta, titulo, sec_info=sec_info)
+    def _aplicar_cambio_capitulo_pendiente(self):
+        cap = self._cap_pendiente
+        self._cap_pendiente = None
+        if cap:
+            self._cargar_capitulo_inmediato(cap)
 
-        self._bloqueo_edicion_capitulo = True
-        self.editor_canvas.cargar_capitulo(
-            cap.get("id", ""),
-            encabezado,
-            contenido,
-            self._recursos_proyecto,
-        )
-        self._bloqueo_edicion_capitulo = False
+    def _cargar_capitulo_inmediato(self, cap: dict):
+        if not cap:
+            return
+        with ocupado(self.editor_canvas, "Cargando capítulo…"):
+            cap_anterior_id = self.editor_canvas.capitulo_actual_id()
+            if cap_anterior_id and cap_anterior_id != cap.get("id"):
+                contenido_ant = self.editor_canvas.obtener_contenido_de_documento(cap_anterior_id)
+                if contenido_ant is not None:
+                    self.sidebar_izq.actualizar_contenido_capitulo(cap_anterior_id, contenido_ant)
 
-        self.sidebar_der.establecer_notas(cap.get("notas", ""))
-        self._actualizar_estadisticas()
-        self._timer_analisis.start()
-        self._on_paginacion_cambiada(
-            self.editor_canvas.pagina_actual(),
-            self.editor_canvas.total_paginas(),
-        )
+            etiqueta = self.sidebar_izq.obtener_etiqueta_actual()
+            titulo = cap.get("titulo", "")
+            contenido = cap.get("contenido", "")
+            sec_info = buscar_seccion_en_catalogo(
+                getattr(self, "_catalogos_proyecto", {}).get("seccion", []),
+                cap.get("tipo", "capitulo"),
+            )
+            encabezado = formatear_encabezado_capitulo(etiqueta, titulo, sec_info=sec_info)
+
+            self._bloqueo_edicion_capitulo = True
+            self.editor_canvas.cargar_capitulo(
+                cap.get("id", ""),
+                encabezado,
+                contenido,
+                self._recursos_proyecto,
+            )
+            self._bloqueo_edicion_capitulo = False
+
+            self.sidebar_der.establecer_notas(cap.get("notas", ""))
+            self._actualizar_estadisticas()
+            self._timer_analisis.start()
+            self._on_paginacion_cambiada(
+                self.editor_canvas.pagina_actual(),
+                self.editor_canvas.total_paginas(),
+            )
 
     def _on_capitulos_actualizados(self, capitulos: list):
         cap = self.sidebar_izq.obtener_capitulo_actual()
@@ -1135,16 +1169,28 @@ class MainWindow(QMainWindow):
 
     def _on_modo_cambiado(self, modo: str):
         if modo == "personajes":
-            self.vista_personajes.actualizar_capitulos_info(self.sidebar_izq.obtener_todos_los_capitulos())
             self.stack_vistas.setCurrentWidget(self.vista_personajes)
             self.top_bar.mostrar_herramientas(False)
             self.barra_estado.hide()
-            self.vista_personajes.refrescar_grafo()
+            mostrar_ocupado(self.vista_personajes, "Preparando el mapa…")
+            QTimer.singleShot(0, self._preparar_vista_personajes)
         else:
+            ocultar_ocupado(self.vista_personajes)
             self.stack_vistas.setCurrentWidget(self.cuerpo)
             self.barra_estado.show()
             if not self.es_modo_zen:
                 self.top_bar.mostrar_herramientas(True)
+
+    def _preparar_vista_personajes(self):
+        if self.stack_vistas.currentWidget() is not self.vista_personajes:
+            ocultar_ocupado(self.vista_personajes)
+            return
+        try:
+            self.vista_personajes.actualizar_capitulos_info(self.sidebar_izq.obtener_todos_los_capitulos())
+            self.vista_personajes.refrescar_grafo()
+        finally:
+            if not self._menciones_en_curso:
+                ocultar_ocupado(self.vista_personajes)
 
     def _on_paginacion_cambiada(self, pag_actual: int, total_paginas: int):
         self.barra_estado.actualizar_paginacion(
@@ -1534,6 +1580,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._timer_autoguardado.stop()
+        self._timer_cambio_cap.stop()
+        if self._tarea_menciones is not None:
+            self._tarea_menciones.cancelar()
+            self._tarea_menciones = None
         if not self.carga_exitosa:
             super().closeEvent(event)
             return

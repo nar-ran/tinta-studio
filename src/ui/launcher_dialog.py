@@ -21,6 +21,7 @@ from src.core.history_manager import (
     obtener_info_archivo_tinta, formatear_fecha_corta
 )
 from src.core.icon_manager import obtener_icono, obtener_pixmap, obtener_icono_app
+from src.ui.widgets.busy_overlay import ocupado
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +165,7 @@ class LauncherDialog(QDialog):
         self.tema = tema or ThemeManager.instancia().tema_actual()
         self.ultimo_quitado = None
         self.ruta_proyecto = None
+        self._abriendo = False
 
         self.ui = Ui_LauncherDialog()
         self.ui.setupUi(self)
@@ -318,21 +320,28 @@ class LauncherDialog(QDialog):
         self._abrir_ruta_validada(ruta)
 
     def _abrir_ruta_validada(self, ruta: str) -> bool:
-        try:
-            validar_archivo_tinta(ruta)
-        except Exception as e:
-            logger.exception("Archivo de proyecto no válido: %s", ruta)
-            QMessageBox.critical(self, "Archivo no válido", f"Este archivo no es un proyecto de Tinta Studio.\n\n{e}")
+        if self._abriendo:
             return False
+        self._abriendo = True
+        try:
+            with ocupado(self, "Abriendo proyecto…", mostrar_inmediato=True):
+                try:
+                    validar_archivo_tinta(ruta)
+                except Exception as e:
+                    logger.exception("Archivo de proyecto no válido: %s", ruta)
+                    QMessageBox.critical(self, "Archivo no válido", f"Este archivo no es un proyecto de Tinta Studio.\n\n{e}")
+                    return False
 
-        info = obtener_info_archivo_tinta(Path(ruta))
-        registrar_proyecto(**info)
-        self.cargar_proyectos_recientes()
+                info = obtener_info_archivo_tinta(Path(ruta))
+                registrar_proyecto(**info)
+                self.cargar_proyectos_recientes()
 
-        self.ruta_proyecto = ruta
-        self.proyecto_seleccionado.emit(ruta)
-        self.accept()
-        return True
+                self.ruta_proyecto = ruta
+                self.proyecto_seleccionado.emit(ruta)
+                self.accept()
+                return True
+        finally:
+            self._abriendo = False
 
     def _carpeta_documentos(self) -> Path:
         ubicacion = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
