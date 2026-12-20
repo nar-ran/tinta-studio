@@ -171,5 +171,6 @@ def test_r2_42_44_45_licencia_gramatica_y_tema_defecto(qtbot, tmp_path):
     win = MainWindow(ruta_proyecto=str(db))
     qtbot.addWidget(win)
     acciones_herr = [a.text() for a in win.top_bar.menu_herramientas.actions()]
-    assert any("Revisión gramatical" in t for t in acciones_herr)
+    assert any("Revisar gramática" in t for t in acciones_herr)
+    assert win.top_bar.act_gramatica.isVisible() is False
     win.close()

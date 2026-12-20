@@ -34,22 +34,25 @@ def test_r11_01_cancelar_tarea_no_desconecta_y_hunspell_lock(monkeypatch):
             return object()
 
     sc_mod._HUNSPELL_CACHE.pop("es", None)
-    monkeypatch.setattr("spylls.hunspell.Dictionary", _FakeDict, raising=False)
-    resultados = []
-    barrera = threading.Barrier(2)
+    try:
+        monkeypatch.setattr("spylls.hunspell.Dictionary", _FakeDict, raising=False)
+        resultados = []
+        barrera = threading.Barrier(2)
 
-    def _worker():
-        barrera.wait(timeout=2)
-        resultados.append(sc_mod.obtener_diccionario_hunspell("es"))
+        def _worker():
+            barrera.wait(timeout=2)
+            resultados.append(sc_mod.obtener_diccionario_hunspell("es"))
 
-    h1 = threading.Thread(target=_worker)
-    h2 = threading.Thread(target=_worker)
-    h1.start()
-    h2.start()
-    h1.join(timeout=5)
-    h2.join(timeout=5)
-    assert len(llamadas) == 1
-    assert len(resultados) == 2 and resultados[0] is resultados[1]
+        h1 = threading.Thread(target=_worker)
+        h2 = threading.Thread(target=_worker)
+        h1.start()
+        h2.start()
+        h1.join(timeout=5)
+        h2.join(timeout=5)
+        assert len(llamadas) == 1
+        assert len(resultados) == 2 and resultados[0] is resultados[1]
+    finally:
+        sc_mod._HUNSPELL_CACHE.pop("es", None)
 
 
 def test_r11_01_abrir_y_cerrar_a_los_50ms_veinte_veces_sin_segfault(qtbot, tmp_path):

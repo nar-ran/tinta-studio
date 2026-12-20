@@ -65,7 +65,7 @@ def test_r3_07_a_11_apariencia_herramientas_seguridad_y_atajos(qtbot):
     qtbot.mouseClick(prefs._botones_papel["blanco"], Qt.MouseButton.LeftButton)
     assert prefs.combo_papel.currentData() == "blanco"
 
-    interruptores = prefs.findChildren(Interruptor)
+    interruptores = [sw for sw in prefs.findChildren(Interruptor) if sw is not prefs.chk_lt_online]
     assert len(interruptores) >= 6
 
     total_sw = len(interruptores)
