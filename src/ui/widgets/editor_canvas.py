@@ -182,7 +182,7 @@ class PaginatedTextEdit(QTextEdit):
         self.configurar_pagina(self.page_w, self.page_h, self.margenes_px)
 
     def _aplicar_color_cursor(self):
-        ink = self.paleta.get("ink", "#221E1A")
+        ink = self.paleta.get("paper_ink", self.paleta.get("ink", "#221E1A"))
         paper = self.paleta.get("paper", "#FDFBF7")
         pal = self.palette()
         pal.setColor(QPalette.ColorRole.Text, QColor(ink))
@@ -523,7 +523,7 @@ class PaginatedTextEdit(QTextEdit):
             vp_painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             canvas_col = QColor(self.paleta.get("canvas", self.paleta.get("bg", "#E7E1D6")))
             paper_col = QColor(self.paleta.get("paper", "#FDFBF7"))
-            ink_col = QColor(self.paleta.get("ink", "#2C2825"))
+            ink_col = QColor(self.paleta.get("paper_ink", self.paleta.get("ink", "#2C2825")))
             line_col = QColor(self.paleta.get("line", "#D3CBBD"))
             dim_col = QColor(self.paleta.get("dim", "#A1978A"))
 
@@ -1521,7 +1521,13 @@ class EditorCanvas(QFrame):
         try:
             doc.setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
             if contenido and Qt.mightBeRichText(contenido):
-                doc.setHtml(contenido)
+                import re
+                contenido_limpio = re.sub(
+                    r"(?<![a-zA-Z-])color\s*:\s*#[0-9a-fA-F]{3,8}\s*;?",
+                    "",
+                    contenido,
+                )
+                doc.setHtml(contenido_limpio)
             else:
                 doc.setPlainText(contenido or "")
             self._aplicar_interlineado_a_doc(doc, self.interlineado_defecto, solo_sin_propio=True)
@@ -1752,7 +1758,7 @@ class EditorCanvas(QFrame):
     def _aplicar_estilo_lienzo(self, paleta: dict | None = None) -> None:
         pal = dict(paleta) if paleta else ThemeManager.instancia().paleta_actual()
         paper = pal.get("paper", "#FDFBF7")
-        ink = pal.get("ink", "#2C2825")
+        ink = pal.get("paper_ink", pal.get("ink", "#2C2825"))
         line_c = pal.get("line", "#D3CBBD")
         es_pag = (self.modo_vista_pagina() == "paginas")
         hoja_css = (
