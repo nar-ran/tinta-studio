@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import tomllib
 from pathlib import Path
 
@@ -23,7 +24,11 @@ from PySide6.QtWidgets import (
 from src.core.icon_manager import obtener_pixmap_app
 from src.core.theme_manager import ThemeManager, obtener_estilo_dialogos
 
-_RAIZ_REPO = Path(__file__).resolve().parent.parent.parent.parent
+_RAIZ_REPO = (
+    Path(sys._MEIPASS)
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
+    else Path(__file__).resolve().parent.parent.parent.parent
+)
 _DIR_DICCIONARIOS = _RAIZ_REPO / "assets" / "dictionaries"
 
 APP_NOMBRE = "Tinta Studio"
@@ -72,9 +77,9 @@ COMPONENTES_TERCEROS: tuple[dict[str, str], ...] = (
     {
         "categoria": "Iconos",
         "nombre": "RemixIcon (ri.* vía QtAwesome)",
-        "detalle": "https://remixicon.com",
-        "licencia": "Remix Icon License v1.0 (Apache-2.0 compatible / libre)",
-        "archivo": "",
+        "detalle": "RemixIcon 2.5.0 (incluido en QtAwesome 1.4.2) · https://remixicon.com",
+        "licencia": "Apache-2.0",
+        "archivo": "licenses/Apache-2.0_y_NOTICE.txt",
     },
     {
         "categoria": "Iconos",
@@ -113,10 +118,10 @@ COMPONENTES_TERCEROS: tuple[dict[str, str], ...] = (
     },
     {
         "categoria": "OCR y modelos",
-        "nombre": "OpenCV Python (opencv-python)",
-        "detalle": "5.1.0.95 · https://github.com/opencv/opencv-python",
+        "nombre": "OpenCV Python Headless (opencv-python-headless)",
+        "detalle": "5.1.0.95 (sin Qt5/FFmpeg) · https://github.com/opencv/opencv-python",
         "licencia": "Apache-2.0",
-        "archivo": "",
+        "archivo": "licenses/opencv-python-headless_LICENSE-3RD-PARTY.txt",
     },
     {
         "categoria": "OCR y modelos",
@@ -143,8 +148,8 @@ COMPONENTES_TERCEROS: tuple[dict[str, str], ...] = (
         "categoria": "Corrector y diccionarios",
         "nombre": "spylls (motor Hunspell en Python)",
         "detalle": "0.1.7 · https://github.com/zverok/spylls",
-        "licencia": "MIT License",
-        "archivo": "",
+        "licencia": "Mozilla Public License 2.0 (MPL-2.0)",
+        "archivo": "licenses/MPL-2.0_spylls.txt",
     },
     {
         "categoria": "Corrector y diccionarios",

@@ -4,6 +4,9 @@ from PyInstaller.utils.hooks import collect_data_files
 datas = [
     ("assets", "assets"),
     ("locales", "locales"),
+    ("licenses", "licenses"),
+    ("docs/manual", "docs/manual"),
+    ("LICENSE", "."),
 ]
 datas += collect_data_files("rapidocr_onnxruntime")
 datas += collect_data_files("qtawesome")
@@ -38,7 +41,7 @@ exe = EXE(
     strip=False,
     upx=True,
     console=False,
-    icon="assets/icons/app_icon.ico",
+    icon="assets/icons/app.ico",
 )
 
 coll = COLLECT(

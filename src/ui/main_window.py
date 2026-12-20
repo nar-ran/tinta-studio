@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import sys
 import tempfile
 import uuid
 from PySide6.QtWidgets import (
@@ -852,7 +853,11 @@ class MainWindow(QMainWindow):
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
 
-        raiz = Path(__file__).resolve().parent.parent.parent
+        raiz = (
+            Path(sys._MEIPASS)
+            if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
+            else Path(__file__).resolve().parent.parent.parent
+        )
         ruta_manual = raiz / "docs" / "manual" / "index.html"
         if ruta_manual.exists():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(ruta_manual)))
