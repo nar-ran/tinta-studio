@@ -109,6 +109,7 @@ class MainWindow(QMainWindow):
         self._lt_client: LanguageToolClient | None = None
         self._lt_offset_base: int = 0
         self._lt_texto_revisado: str = ""
+        self._lt_cap_id: str = ""
 
         self.resize(1280, 800)
         self.setMinimumSize(860, 560)
@@ -679,6 +680,7 @@ class MainWindow(QMainWindow):
         self._lt_client.error.connect(self._on_lt_error)
 
         self._lt_texto_revisado = texto
+        self._lt_cap_id = self.editor_canvas.capitulo_actual_id() or ""
         self.barra_estado.mostrar_aviso_gramatica("Revisando gramática…")
         self._lt_client.revisar_texto(
             texto=texto,
@@ -686,12 +688,15 @@ class MainWindow(QMainWindow):
         )
 
     def _on_lt_completado(self, matches: list[dict]) -> None:
-        self.editor_canvas.establecer_marcas_gramatica(
+        cap_id = self._lt_cap_id or (self.editor_canvas.capitulo_actual_id() or "")
+        self.editor_canvas.establecer_marcas_gramatica_en_capitulo(
+            cap_id,
             matches,
             base_utf16=self._lt_offset_base,
             texto_revisado=self._lt_texto_revisado,
         )
-        self.barra_estado.mostrar_aviso_gramatica("", es_atribucion=True)
+        if cap_id == (self.editor_canvas.capitulo_actual_id() or ""):
+            self.barra_estado.mostrar_aviso_gramatica("", es_atribucion=True)
 
     def _on_lt_error(self, mensaje: str) -> None:
         if mensaje:
@@ -925,6 +930,8 @@ class MainWindow(QMainWindow):
                 self._recursos_proyecto,
             )
             self._bloqueo_edicion_capitulo = False
+            if cap_anterior_id and cap_anterior_id != cap.get("id"):
+                self.barra_estado.limpiar_aviso_gramatica()
 
             self.sidebar_der.establecer_notas(cap.get("notas", ""))
             self.sidebar_der.marcar_analizando()
@@ -1210,11 +1217,16 @@ class MainWindow(QMainWindow):
 
     def _sincronizar_contenido_editor(self):
         editor = self.editor_canvas.editor_texto
+        cap_id = self.editor_canvas.capitulo_actual_id()
         texto_plano = editor.toPlainText()
         html_actual = editor.toHtml()
         contenido = html_actual if texto_plano.strip() or "<img" in html_actual or "<hr" in html_actual else ""
-        self.sidebar_izq.actualizar_contenido_capitulo_actual(contenido)
-        self.sidebar_izq.actualizar_palabras_capitulo_actual(contar_palabras(texto_plano))
+        if cap_id:
+            self.sidebar_izq.actualizar_contenido_capitulo(cap_id, contenido)
+            self.sidebar_izq.actualizar_palabras_capitulo(cap_id, contar_palabras(texto_plano))
+        else:
+            self.sidebar_izq.actualizar_contenido_capitulo_actual(contenido)
+            self.sidebar_izq.actualizar_palabras_capitulo_actual(contar_palabras(texto_plano))
         for cap in self.sidebar_izq.capitulos_modelo():
             html_doc = self.editor_canvas.obtener_contenido_de_documento(cap.id)
             if html_doc is not None and html_doc != cap.contenido:
@@ -1713,10 +1725,10 @@ class MainWindow(QMainWindow):
         self.sidebar_izq.marcar_capitulo_actual_sucio()
         self._marcar_sin_guardar()
 
-    def _on_conteo_palabras(self, palabras: int):
+    def _on_conteo_palabras(self, cap_id: str, palabras: int):
         if self._bloqueo_edicion_capitulo:
             return
-        self.sidebar_izq.actualizar_palabras_capitulo_actual(palabras)
+        self.sidebar_izq.actualizar_palabras_capitulo(cap_id, palabras)
         self._actualizar_estadisticas()
         self._timer_analisis.start()
         self._on_paginacion_cambiada(

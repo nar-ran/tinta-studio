@@ -477,6 +477,17 @@ class SidebarManuscript(QFrame):
     def obtener_total_palabras(self) -> int:
         return sum(c.palabras for c in self.modelo._capitulos)
 
+    def actualizar_palabras_capitulo(self, cap_id: str, palabras: int):
+        if not cap_id:
+            self.actualizar_palabras_capitulo_actual(palabras)
+            return
+        for row, cap in enumerate(self.modelo._capitulos):
+            if cap.id == cap_id:
+                if cap.palabras != palabras:
+                    cap.palabras = palabras
+                    self.modelo.notificar_cambio(row)
+                return
+
     def actualizar_palabras_capitulo_actual(self, palabras: int):
         row = self._fila_actual()
         cap = self.modelo.capitulo_en(row)

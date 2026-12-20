@@ -402,10 +402,25 @@ class PaginatedTextEdit(QTextEdit):
         matches: list[dict],
         base_utf16: int = 0,
         texto_revisado: str | None = None,
+        doc: QTextDocument | None = None,
     ) -> None:
-        doc = self.document()
+        self._marcas_gramatica = self.construir_marcas_gramatica(
+            matches,
+            doc=doc or self.document(),
+            base_utf16=base_utf16,
+            texto_revisado=texto_revisado,
+        )
+        self._actualizar_extra_selections()
+
+    @staticmethod
+    def construir_marcas_gramatica(
+        matches: list[dict],
+        doc: QTextDocument,
+        base_utf16: int = 0,
+        texto_revisado: str | None = None,
+    ) -> list[dict]:
         max_pos = max(0, doc.characterCount() - 1)
-        txt_ref = texto_revisado if texto_revisado is not None else self.toPlainText()
+        txt_ref = texto_revisado if texto_revisado is not None else doc.toPlainText()
         nuevas: list[dict] = []
         for m in matches:
             if "start" in m and "end" in m:
@@ -433,8 +448,7 @@ class PaginatedTextEdit(QTextEdit):
                 "replacements": [str(r) for r in (m.get("replacements") or [])[:5]],
                 "rule_id": str(m.get("rule_id") or ""),
             })
-        self._marcas_gramatica = nuevas
-        self._actualizar_extra_selections()
+        return nuevas
 
     def limpiar_marcas_gramatica(self) -> None:
         if not self._marcas_gramatica:
@@ -445,15 +459,20 @@ class PaginatedTextEdit(QTextEdit):
     def _podar_marcas_gramatica_editadas(self) -> None:
         if not self._marcas_gramatica:
             return
+        doc = self.document()
         restantes = [
             m for m in self._marcas_gramatica
-            if m["cursor"].hasSelection() and m["cursor"].selectedText() == m["orig_text"]
+            if m["cursor"].document() is doc
+            and m["cursor"].hasSelection()
+            and m["cursor"].selectedText() == m["orig_text"]
         ]
         if len(restantes) != len(self._marcas_gramatica):
             self._marcas_gramatica = restantes
             self._actualizar_extra_selections()
 
     def _actualizar_extra_selections(self) -> None:
+        doc = self.document()
+        self._marcas_gramatica = [m for m in self._marcas_gramatica if m["cursor"].document() is doc]
         selecciones = list(self._selecciones_busqueda)
         color_azul = QColor(self.paleta.get("blue", "#2B5B84"))
         for m in self._marcas_gramatica:
@@ -469,6 +488,8 @@ class PaginatedTextEdit(QTextEdit):
     def _marca_gramatica_en_pos(self, pos) -> dict | None:
         if not self._marcas_gramatica:
             return None
+        doc = self.document()
+        self._marcas_gramatica = [m for m in self._marcas_gramatica if m["cursor"].document() is doc]
         pos_doc = self.cursorForPosition(pos).position()
         for m in self._marcas_gramatica:
             c = m["cursor"]
@@ -478,6 +499,9 @@ class PaginatedTextEdit(QTextEdit):
 
     def _aplicar_reemplazo_gramatica(self, marca: dict, reemplazo: str) -> None:
         cur = QTextCursor(marca["cursor"])
+        if cur.document() is not self.document() or cur.selectedText() != marca.get("orig_text", ""):
+            self._ignorar_marca_gramatica(marca)
+            return
         cur.insertText(reemplazo)
         self._ignorar_marca_gramatica(marca)
 
@@ -850,7 +874,7 @@ class PaginatedTextEdit(QTextEdit):
 
 class EditorCanvas(QFrame):
     texto_editado = Signal()
-    conteo_palabras_actualizado = Signal(int)
+    conteo_palabras_actualizado = Signal(str, int)
     formato_actual_cambiado = Signal(dict)
     paginacion_cambiada = Signal(int, int)
     imagen_insertada = Signal(str, str, str, bytes)
@@ -877,6 +901,7 @@ class EditorCanvas(QFrame):
         self._zoom_factor = zoom_guardado / 100.0
         self._documentos_cache: dict[str, QTextDocument] = {}
         self._recursos_cache: dict[str, tuple[str, str, bytes]] = {}
+        self._marcas_gramatica_por_cap: dict[str, list[dict]] = {}
         self._capitulo_actual_id: str | None = None
         self._export_pag_cache_key = None
         self._export_doc_cache: QTextDocument | None = None
@@ -1119,8 +1144,39 @@ class EditorCanvas(QFrame):
             base_utf16=base_utf16,
             texto_revisado=texto_revisado,
         )
+        if self._capitulo_actual_id:
+            self._marcas_gramatica_por_cap[self._capitulo_actual_id] = list(
+                self.editor_texto._marcas_gramatica
+            )
+
+    def establecer_marcas_gramatica_en_capitulo(
+        self,
+        cap_id: str,
+        matches: list[dict],
+        base_utf16: int = 0,
+        texto_revisado: str | None = None,
+    ) -> int:
+        if not cap_id or cap_id == self._capitulo_actual_id:
+            self.establecer_marcas_gramatica(
+                matches,
+                base_utf16=base_utf16,
+                texto_revisado=texto_revisado,
+            )
+            return len(self.editor_texto._marcas_gramatica)
+        doc = self._documentos_cache.get(cap_id)
+        if doc is None:
+            return 0
+        marcas = PaginatedTextEdit.construir_marcas_gramatica(
+            matches,
+            doc=doc,
+            base_utf16=base_utf16,
+            texto_revisado=texto_revisado,
+        )
+        self._marcas_gramatica_por_cap[cap_id] = marcas
+        return len(marcas)
 
     def limpiar_marcas_gramatica(self) -> None:
+        self._marcas_gramatica_por_cap.clear()
         self.editor_texto.limpiar_marcas_gramatica()
 
     def _enfocar_coincidencia_actual(self):
@@ -1341,7 +1397,7 @@ class EditorCanvas(QFrame):
     def _emitir_conteo_palabras(self):
         texto = self.editor_texto.toPlainText()
         palabras = contar_palabras(texto)
-        self.conteo_palabras_actualizado.emit(palabras)
+        self.conteo_palabras_actualizado.emit(self._capitulo_actual_id or "", palabras)
 
     def _on_posicion_cursor_cambiada(self):
         cursor = self.editor_texto.textCursor()
@@ -1812,6 +1868,11 @@ class EditorCanvas(QFrame):
 
     def cargar_capitulo(self, cap_id: str, titulo: str, contenido: str, recursos: list | None = None):
         from PySide6.QtCore import QSignalBlocker
+        self._timer_conteo.stop()
+        if self._capitulo_actual_id:
+            self._marcas_gramatica_por_cap[self._capitulo_actual_id] = list(
+                self.editor_texto._marcas_gramatica
+            )
         if recursos:
             for rec in recursos:
                 rec_id = rec.get("id", "")
@@ -1848,8 +1909,15 @@ class EditorCanvas(QFrame):
         self.deshacer_disponible.emit(doc.isUndoAvailable())
         self.rehacer_disponible.emit(doc.isRedoAvailable())
 
+        marcas_cap = [
+            m for m in self._marcas_gramatica_por_cap.get(cap_id, [])
+            if m["cursor"].document() is doc
+        ]
+        self.editor_texto._marcas_gramatica = marcas_cap
+        self.editor_texto._actualizar_extra_selections()
+
         self._on_posicion_cursor_cambiada()
-        self.conteo_palabras_actualizado.emit(contar_palabras(self.editor_texto.toPlainText()))
+        self.conteo_palabras_actualizado.emit(cap_id, contar_palabras(self.editor_texto.toPlainText()))
         if self.search_overlay.isVisible():
             self._actualizar_busqueda()
         if hasattr(self, "scroll_area") and self.scroll_area.verticalScrollBar():
@@ -1867,7 +1935,10 @@ class EditorCanvas(QFrame):
         finally:
             del bloqueo
         self._on_posicion_cursor_cambiada()
-        self.conteo_palabras_actualizado.emit(contar_palabras(self.editor_texto.toPlainText()))
+        self.conteo_palabras_actualizado.emit(
+            self._capitulo_actual_id or "",
+            contar_palabras(self.editor_texto.toPlainText()),
+        )
         if self.search_overlay.isVisible():
             self._actualizar_busqueda()
         if hasattr(self, "scroll_area") and self.scroll_area.verticalScrollBar():
