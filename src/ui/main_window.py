@@ -168,6 +168,7 @@ class MainWindow(QMainWindow):
         self.top_bar.toggle_sidebar_izq.connect(self._toggle_sidebar_izq)
         self.top_bar.toggle_sidebar_der.connect(self._toggle_sidebar_der)
         self.top_bar.toggle_zen.connect(self._toggle_zen)
+        self.vista_personajes.salir_zen_solicitado.connect(lambda: self._toggle_zen() if self.es_modo_zen else None)
         self.top_bar.modo_cambiado.connect(self._on_modo_cambiado)
         self.top_bar.modo_vista_pagina_cambiado.connect(self.editor_canvas.establecer_modo_vista_pagina)
         self.vista_personajes.grafo_modificado.connect(self._marcar_sin_guardar)
@@ -1358,6 +1359,7 @@ class MainWindow(QMainWindow):
         self.top_bar.act_zen.setChecked(self.es_modo_zen)
         self.top_bar.act_panel_izq.setChecked(self.sidebar_izq.isVisible())
         self.top_bar.act_panel_der.setChecked(self.sidebar_der.isVisible())
+        self.vista_personajes.set_modo_zen(self.es_modo_zen)
 
     def _contar_palabras_contenido(self, contenido: str) -> int:
         if not contenido:
@@ -1441,6 +1443,16 @@ class MainWindow(QMainWindow):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_F11:
+            self._toggle_zen()
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Escape and self.es_modo_zen:
+            if (
+                self.vista_personajes.isVisible()
+                and self.vista_personajes.cerrar_ficha_flotante_zen()
+            ):
+                event.accept()
+                return
             self._toggle_zen()
             event.accept()
             return

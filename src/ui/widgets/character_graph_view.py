@@ -6,9 +6,9 @@ from PySide6.QtWidgets import (
     QGraphicsView, QGraphicsScene, QGraphicsItem, QSlider,
     QScrollArea, QWidget, QDialog, QFormLayout, QLineEdit,
     QComboBox, QSpinBox, QTextEdit, QMessageBox, QSplitter,
-    QStackedWidget, QCheckBox, QButtonGroup, QSizePolicy
+    QStackedWidget, QCheckBox, QButtonGroup, QSizePolicy, QStyle, QStyleOptionSlider
 )
-from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QSettings
+from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QSettings, QEvent
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
     QCursor, QPolygonF, QPainterPath
@@ -25,6 +25,7 @@ from src.core.narrative_graph import (
 )
 from src.core.texto import a_romano, etiqueta_capitulo_en_lista, _normalizar_comparacion
 from src.core.theme_manager import ThemeManager, _rgba, obtener_paleta, obtener_estilo_dialogos
+from src.ui.widgets.flow_layout import FlowLayout
 from src.ui.widgets.overflow_bar import BarraConOverflow
 from src.ui.widgets.timeline_view import TimelineView
 
@@ -847,11 +848,34 @@ class GraphCanvasView(QGraphicsView):
             painter.drawPoints(puntos)
 
 
+class _SliderCapitulos(QSlider):
+    """Slider de capítulos que salta exactamente al punto clicado."""
+
+    def __init__(self, orientation: Qt.Orientation, parent=None):
+        super().__init__(orientation, parent)
+        self.setPageStep(1)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            opt = QStyleOptionSlider()
+            self.initStyleOption(opt)
+            gr = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self)
+            hr = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self)
+            span = max(1, gr.width() - hr.width())
+            pos = int(event.position().x()) - gr.left() - hr.width() // 2
+            val = QStyle.sliderValueFromPosition(self.minimum(), self.maximum(), pos, span)
+            self.setValue(val)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class CharacterGraphView(QFrame):
     grafo_modificado = Signal()
     ir_a_mencion_capitulo = Signal(str, int)  # (cap_id, primera_pos)
     cronologia_cambiada = Signal(dict)
     ir_a_capitulo = Signal(str)
+    salir_zen_solicitado = Signal()
 
     def __init__(self, tema: str | None = None, parent=None):
         super().__init__(parent)
@@ -871,6 +895,9 @@ class CharacterGraphView(QFrame):
         self._estructura_libro: str = "continua"
         self._modo_vista: str = "acumulado"
         self._cronologia_capitulos: dict = {}
+        self._modo_zen: bool = False
+        self._ficha_pre_zen: bool = True
+        self._ficha_flotante_zen: bool = False
 
         self.setObjectName("character_graph_view")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -936,6 +963,7 @@ class CharacterGraphView(QFrame):
 
         # Barra superior del grafo en 2 filas limpias (evita recortes a 1000-1280 px)
         barra = QFrame()
+        self.barra_toolbar_grafo = barra
         barra.setObjectName("graph_toolbar")
         barra_v = QVBoxLayout(barra)
         barra_v.setContentsMargins(16, 6, 16, 6)
@@ -1178,7 +1206,7 @@ class CharacterGraphView(QFrame):
         slider_col = QVBoxLayout()
         slider_col.setSpacing(2)
 
-        self.slider_capitulo = QSlider(Qt.Orientation.Horizontal)
+        self.slider_capitulo = _SliderCapitulos(Qt.Orientation.Horizontal)
         self.slider_capitulo.setObjectName("graph_slider")
         self.slider_capitulo.setRange(1, 1)
         self.slider_capitulo.setValue(1)
@@ -1308,10 +1336,9 @@ class CharacterGraphView(QFrame):
         self.lbl_ficha_rasgos_titulo = QLabel("Rasgos")
         self.lbl_ficha_rasgos_titulo.setObjectName("graph_ficha_campo")
         cont_layout.addWidget(self.lbl_ficha_rasgos_titulo)
-        self.layout_rasgos = QHBoxLayout()
-        self.layout_rasgos.setSpacing(6)
-        self.layout_rasgos.setContentsMargins(0, 0, 0, 4)
-        cont_layout.addLayout(self.layout_rasgos)
+        self.cont_rasgos = QWidget()
+        self.layout_rasgos = FlowLayout(self.cont_rasgos, margin=0, h_spacing=6, v_spacing=6)
+        cont_layout.addWidget(self.cont_rasgos)
 
         lbl_rels = QLabel("Relaciones hasta Cap. I")
         lbl_rels.setObjectName("graph_ficha_campo")
@@ -1458,6 +1485,97 @@ class CharacterGraphView(QFrame):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._posicionar_zoom_box()
+        self._posicionar_zen_ui()
+
+    def _crear_zen_barra_flotante(self):
+        if hasattr(self, "_zen_barra_flotante"):
+            return
+        bar = QFrame(self)
+        bar.setObjectName("graph_zen_bar")
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(10, 6, 10, 6)
+        lay.setSpacing(6)
+        self._zen_btns_vista: dict[str, QPushButton] = {}
+        grp = QButtonGroup(bar)
+        grp.setExclusive(True)
+        for txt_v, key_v in [("Este capítulo", "capitulo"), ("Acumulado", "acumulado"), ("Reparto completo", "todos")]:
+            b = QPushButton(txt_v)
+            b.setCheckable(True)
+            b.setChecked(self._modo_vista == key_v)
+            b.setFixedHeight(26)
+            b.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            b.clicked.connect(lambda _=False, k=key_v: self._seleccionar_modo_vista(k))
+            grp.addButton(b)
+            lay.addWidget(b)
+            self._zen_btns_vista[key_v] = b
+        btn_salir = QPushButton("Salir del Modo Zen")
+        btn_salir.setObjectName("graph_btn_accion")
+        btn_salir.setFixedHeight(26)
+        btn_salir.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_salir.clicked.connect(self.salir_zen_solicitado.emit)
+        lay.addWidget(btn_salir)
+        bar.adjustSize()
+        bar.hide()
+        self._zen_barra_flotante = bar
+        self.setMouseTracking(True)
+        if hasattr(self, "view") and self.view.viewport():
+            self.view.viewport().setMouseTracking(True)
+            self.view.viewport().installEventFilter(self)
+
+    def _posicionar_zen_ui(self):
+        if hasattr(self, "_zen_barra_flotante"):
+            b = self._zen_barra_flotante
+            b.adjustSize()
+            b.move(max(12, (self.width() - b.width()) // 2), 10)
+            b.raise_()
+        if self._modo_zen and self._ficha_flotante_zen and self.panel_ficha.isVisible():
+            self.panel_ficha.setGeometry(
+                max(12, self.width() - 280),
+                12,
+                268,
+                max(260, self.height() - 86),
+            )
+            self.panel_ficha.raise_()
+
+    def eventFilter(self, obj, event):
+        if self._modo_zen and hasattr(self, "_zen_barra_flotante") and event.type() == QEvent.Type.MouseMove:
+            pt = event.position() if hasattr(event, "position") else None
+            y_loc = pt.y() if pt is not None else 999
+            if obj is self.view.viewport():
+                y_loc = self.view.viewport().mapTo(self, pt.toPoint()).y() if pt is not None else 999
+            if y_loc <= 36:
+                self._posicionar_zen_ui()
+                self._zen_barra_flotante.show()
+                self._zen_barra_flotante.raise_()
+            elif y_loc > self._zen_barra_flotante.y() + self._zen_barra_flotante.height() + 18:
+                self._zen_barra_flotante.hide()
+        return super().eventFilter(obj, event)
+
+    def set_modo_zen(self, activo: bool) -> None:
+        self._crear_zen_barra_flotante()
+        self._modo_zen = bool(activo)
+        if activo:
+            self._ficha_pre_zen = self.panel_ficha.isVisible()
+            self._ficha_flotante_zen = False
+            self.barra_toolbar_grafo.hide()
+            self.panel_ficha.hide()
+            for k, b in self._zen_btns_vista.items():
+                b.setChecked(k == self._modo_vista)
+        else:
+            self._zen_barra_flotante.hide()
+            if self._ficha_flotante_zen or self.panel_ficha.parent() is self:
+                self.splitter_grafo.addWidget(self.panel_ficha)
+            self._ficha_flotante_zen = False
+            self.barra_toolbar_grafo.show()
+            self.panel_ficha.setVisible(self._ficha_pre_zen)
+        self._posicionar_zoom_box()
+
+    def cerrar_ficha_flotante_zen(self) -> bool:
+        if self._modo_zen and self._ficha_flotante_zen and self.panel_ficha.isVisible():
+            self.panel_ficha.hide()
+            self._ficha_flotante_zen = False
+            return True
+        return False
 
     def _posicionar_zoom_box(self):
         if hasattr(self, "zoom_box") and self.view.viewport():
@@ -1487,10 +1605,13 @@ class CharacterGraphView(QFrame):
         for pos, idx_r in enumerate(indices):
             etiq_r = etiqueta_capitulo_en_lista(self.capitulos_info, idx_r - 1)
             corto = "Pról." if etiq_r == "Prólogo" else ("Epíl." if etiq_r == "Epílogo" else etiq_r.replace("Cap. ", ""))
-            lbl_r = QLabel(corto)
-            lbl_r.setObjectName("graph_tl_romano")
-            lbl_r.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.fila_romanos.addWidget(lbl_r)
+            btn_r = QPushButton(corto)
+            btn_r.setObjectName("graph_tl_romano")
+            btn_r.setFlat(True)
+            btn_r.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            btn_r.setStyleSheet("background: transparent; border: none; padding: 0 2px;")
+            btn_r.clicked.connect(lambda _=False, pos_c=idx_r: self.slider_capitulo.setValue(pos_c))
+            self.fila_romanos.addWidget(btn_r)
             if pos < len(indices) - 1:
                 self.fila_romanos.addStretch(1)
 
@@ -1708,6 +1829,11 @@ class CharacterGraphView(QFrame):
         self._reconstruir_aristas_activas()
         self._recalcular_scene_rect()
         self._actualizar_ficha()
+        if self._modo_zen:
+            self._ficha_flotante_zen = True
+            self.panel_ficha.setParent(self)
+            self.panel_ficha.show()
+            self._posicionar_zen_ui()
         self._posicionar_zoom_box()
         self._refrescar_timeline()
 
@@ -1766,6 +1892,11 @@ class CharacterGraphView(QFrame):
         self._reconstruir_aristas_activas()
         self._recalcular_scene_rect()
         self._actualizar_ficha()
+        if self._modo_zen:
+            self._ficha_flotante_zen = True
+            self.panel_ficha.setParent(self)
+            self.panel_ficha.show()
+            self._posicionar_zen_ui()
 
     def _seleccionar_personaje(self, id_personaje: str):
         self.personaje_seleccionado_id = id_personaje
@@ -1779,6 +1910,11 @@ class CharacterGraphView(QFrame):
                     )
                     arista.update()
         self._actualizar_ficha()
+        if self._modo_zen:
+            self._ficha_flotante_zen = True
+            self.panel_ficha.setParent(self)
+            self.panel_ficha.show()
+            self._posicionar_zen_ui()
 
     def _on_nodo_movido(self, id_personaje: str, x: float, y: float):
         self.grafo.actualizar_personaje(id_personaje, x=x, y=y)
@@ -1959,13 +2095,13 @@ class CharacterGraphView(QFrame):
                 for r in rasgos_lista[:8]:
                     chip = QLabel(r)
                     chip.setObjectName("graph_ficha_chip")
+                    chip.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
                     chip.setStyleSheet(
                         f"background: {self.paleta['hover']}; color: {self.paleta['text']}; "
                         f"border: 1px solid {self.paleta['line']}; border-radius: 10px; "
                         f"padding: 2px 8px; font-size: 11px;"
                     )
                     self.layout_rasgos.addWidget(chip)
-            self.layout_rasgos.addStretch(1)
         else:
             atr = pj.get("atributos") or {}
             if cat == "Lugar":
@@ -2093,6 +2229,11 @@ class CharacterGraphView(QFrame):
             item.datos["_estado_cap"] = estado
             item.update()
             self._actualizar_ficha()
+        if self._modo_zen:
+            self._ficha_flotante_zen = True
+            self.panel_ficha.setParent(self)
+            self.panel_ficha.show()
+            self._posicionar_zen_ui()
         else:
             self.refrescar_grafo()
         self.grafo_modificado.emit()
@@ -2399,5 +2540,24 @@ class CharacterGraphView(QFrame):
             }}
             #graph_btn_editar:hover {{
                 background-color: {t['hover']};
+            }}
+            #graph_zen_bar {{
+                background-color: {t['panel']};
+                border: 1px solid {t['line']};
+                border-radius: 6px;
+            }}
+            #graph_zen_bar QPushButton {{
+                background: transparent;
+                border: 1px solid transparent;
+                border-radius: 4px;
+                padding: 2px 8px;
+                color: {t['text']};
+                font-size: 12px;
+            }}
+            #graph_zen_bar QPushButton:checked {{
+                background-color: {t['hover']};
+                border-color: {t['gold']};
+                color: {t['gold']};
+                font-weight: 600;
             }}
         """)
