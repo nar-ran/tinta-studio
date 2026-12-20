@@ -18,12 +18,17 @@ from src.ui.widgets.character_graph_view import _PersonajeDialog, _RelacionDialo
 from src.core.config import obtener_settings
 
 
-RUTA_ROSA = Path(__file__).resolve().parent.parent.parent / "Tinta Rosa.json"
+RUTA_ROSA = Path(__file__).resolve().parent / "fixtures" / "temas" / "Tinta Rosa.json"
 COLORES_PERGAMINO = {"#9A6B1E", "#E7E1D6", "#F3EFE7", "#D3CBBD", "#FDFBF7"}
 
 
 def _verificar_widget_sin_pergamino(widget, nombre: str, salida_dir: Path, excluir: set[str]):
+    widget.ensurePolished()
     widget.show()
+    widget.raise_()
+    for _ in range(3):
+        QApplication.processEvents()
+    widget.repaint()
     QApplication.processEvents()
     img = widget.grab().toImage()
     img.save(str(salida_dir / f"{nombre}.png"))

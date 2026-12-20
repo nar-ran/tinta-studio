@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-import shutil
-from pathlib import Path
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from src.ui.main_window import MainWindow
 from src.ui.widgets.character_graph_view import _PersonajeDialog, _RelacionDialog
 from src.ui.widgets.combo_capitulo import ComboCapitulo
-
-RAIZ_REPO = Path(__file__).resolve().parent.parent
-RUTA_YOONMIN = RAIZ_REPO.parent / "No te gusto - YoonMin.tinta"
+from tests.fixtures.libro_largo import crear_libro_largo_sintetico
 
 
 def test_r9_05_combo_capitulo_tildes_y_revert(qtbot):
@@ -40,9 +35,7 @@ def test_r9_05_combo_capitulo_tildes_y_revert(qtbot):
 
 
 def test_r9_05_yoonmin_relacion_reina_y_filtro_sidebar(qtbot, tmp_path):
-    assert RUTA_YOONMIN.exists(), f"No se encontró {RUTA_YOONMIN}"
-    dst = tmp_path / RUTA_YOONMIN.name
-    shutil.copy2(RUTA_YOONMIN, dst)
+    dst = crear_libro_largo_sintetico(tmp_path / "largo_b.tinta")
 
     win = MainWindow(ruta_proyecto=str(dst))
     qtbot.addWidget(win)

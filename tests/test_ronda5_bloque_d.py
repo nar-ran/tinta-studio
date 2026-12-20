@@ -22,7 +22,7 @@ from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.main_window import MainWindow
 
 
-RUTA_ROSA_REPO = Path(__file__).resolve().parent.parent.parent / "Tinta Rosa.json"
+RUTA_ROSA_REPO = Path(__file__).resolve().parent / "fixtures" / "temas" / "Tinta Rosa.json"
 
 
 @pytest.fixture

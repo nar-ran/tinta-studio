@@ -754,6 +754,7 @@ class ThemeManager(QObject):
         pal = obtener_paleta(self._tema)
         pal["paper"] = obtener_color_papel(self._papel, self._tema)
         pal["ink"] = obtener_tinta_papel(self._papel, self._tema)
+        pal["paper_ink"] = pal["ink"]
         return pal
 
     def _emitir_cambio(self) -> None:

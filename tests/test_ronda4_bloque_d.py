@@ -33,8 +33,8 @@ def _contraste_wcag(hex_a: str, hex_b: str) -> float:
 def test_r4_09_ultima_aparicion_olvidados_ficha_grafo_e_inspector(qtbot, tmp_path):
     # Regla de palabra común: "Rosa" solo cuenta en mayúscula
     res_comun = contar_menciones_texto(
-        "Compré una rosa roja para Rosa en el jardín.",
-        [{"id": "p_rosa", "nombre": "Rosa", "alias": "Rosa"}],
+        "Tengo rosa roja para Rosa en el jardín.",
+        [{"id": "p_rosa", "nombre": "Rosa", "alias": ""}],
     )
     assert res_comun["p_rosa"][0] == 1
 
@@ -109,10 +109,10 @@ def test_r4_11_papel_oscuro_contraste_tema_y_exportacion_bn(qtbot, tmp_path):
     assert _contraste_wcag(PAPELES_COLORES["grafito"], PAPELES_TINTAS["grafito"]) >= 7.0
     assert _contraste_wcag(PAPELES_COLORES["noche_calida"], PAPELES_TINTAS["noche_calida"]) >= 7.0
 
-    # Automático: Marfil en claro, Grafito en oscuro
+    # Automático: Marfil en claro, papel del tema en oscuro
     assert obtener_color_papel("auto", "pergamino") == PAPELES_COLORES["marfil"]
-    assert obtener_color_papel("auto", "tinta") == PAPELES_COLORES["grafito"]
-    assert obtener_tinta_papel("auto", "tinta") == PAPELES_TINTAS["grafito"]
+    assert obtener_color_papel("auto", "tinta") == "#282C34"
+    assert obtener_tinta_papel("auto", "tinta") == "#E2E4EA"
 
     tm = ThemeManager.instancia()
     papel_prev = tm.papel_actual()

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,10 +16,10 @@ from src.ui.main_window import MainWindow
 from src.ui.widgets.character_graph_view import NodoPersonajeItem
 from src.ui.widgets.editor_canvas import ANCHO_HOJA_CONTINUA
 from src.ui.widgets.sidebar_manuscript import ChapterDelegate
+from tests.fixtures.libro_largo import crear_libro_largo_sintetico
 
 RAIZ_REPO = Path(__file__).resolve().parent.parent
-RUTA_YOONMIN = RAIZ_REPO.parent / "No te gusto - YoonMin.tinta"
-RUTA_ROSA_NOCHE = RAIZ_REPO.parent / "Tinta Rosa noche.json"
+RUTA_ROSA_NOCHE = RAIZ_REPO / "tests" / "fixtures" / "temas" / "Tinta Rosa noche.json"
 DIR_CAPTURAS_R9_A = RAIZ_REPO / "captures" / "r9" / "bloque_a"
 
 
@@ -76,10 +75,7 @@ def test_r9_02_cambiar_tema_mantiene_catalogos_y_delegate(qtbot, tmp_path):
     d = ChapterDelegate()
     assert d._catalogos_seccion is None
 
-    if not RUTA_YOONMIN.exists():
-        return
-    dst = tmp_path / RUTA_YOONMIN.name
-    shutil.copy2(RUTA_YOONMIN, dst)
+    dst = crear_libro_largo_sintetico(tmp_path / "largo_tema.tinta")
 
     win = MainWindow(ruta_proyecto=str(dst))
     qtbot.addWidget(win)
@@ -98,16 +94,14 @@ def test_r9_02_cambiar_tema_mantiene_catalogos_y_delegate(qtbot, tmp_path):
 
 
 def test_r9_03_ficha_y_mapa_coinciden_en_prologo(qtbot, tmp_path):
-    if not RUTA_YOONMIN.exists():
-        return
-    dst = tmp_path / RUTA_YOONMIN.name
-    shutil.copy2(RUTA_YOONMIN, dst)
+    dst = crear_libro_largo_sintetico(tmp_path / "largo_tema.tinta")
 
     win = MainWindow(ruta_proyecto=str(dst))
     qtbot.addWidget(win)
     win.show()
     win.top_bar.act_personajes.trigger()
-    QApplication.processEvents()
+    for _ in range(5):
+        QApplication.processEvents()
 
     vp = win.vista_personajes
     vp.slider_capitulo.setValue(1)  # Prólogo

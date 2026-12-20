@@ -1,0 +1,23 @@
+{
+  "id": "rosa-noche",
+  "nombre": "Rosa noche",
+  "bg": "#2B2730",
+  "panel": "#332E3A",
+  "line": "#4A4258",
+  "hover": "#3E3650",
+  "text": "#ECE4F2",
+  "muted": "#B4A8C8",
+  "dim": "#7E7192",
+  "head": "#FFF5FA",
+  "gold": "#E966A0",
+  "gold_hover": "#F182B3",
+  "gold_pressed": "#D24E8A",
+  "green": "#7FCB9B",
+  "blue": "#9575DE",
+  "red": "#FF6F7A",
+  "ink": "#2B2730",
+  "on": "#2B2730",
+  "canvas": "#221F27",
+  "paper": "#35303D",
+  "paper_ink": "#EDE6F3"
+}

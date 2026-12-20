@@ -3,6 +3,8 @@ import shutil
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
 
@@ -49,10 +51,11 @@ def test_r2_46_y_47_repara_referencias_rotas_y_formato_inconsistente(qtbot, tmp_
     assert fila_dup is None
 
 
+@pytest.mark.libro_usuario
 def test_r2_46_y_47_copia_libro_usuario_si_existe(qtbot, tmp_path):
     origen = Path(__file__).resolve().parent.parent.parent / "No te gusto - YoonMin (Extras).tinta"
     if not origen.exists():
-        return
+        pytest.skip("Libro privado de la usuaria no disponible")
     copia = tmp_path / "copia_libro.tinta"
     shutil.copy2(origen, copia)
 

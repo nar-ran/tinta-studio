@@ -2923,7 +2923,8 @@ class CharacterGraphView(QFrame):
             self.panel_ficha.show()
             self._posicionar_zen_ui()
         else:
-            self.refrescar_grafo()
+            self._reconstruir_aristas_activas()
+            self._refrescar_timeline()
         self.grafo_modificado.emit()
 
     def establecer_catalogos(self, catalogos: dict) -> None:

@@ -48,6 +48,9 @@ class ExportDialog(QDialog):
 
         self._inicializar_ui()
         self._aplicar_estilo()
+        self._aplicar_preset_exportacion("editorial")
+        self._cargar_capitulos()
+        self._actualizar_resumen_y_vista_previa()
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
     def _al_cambiar_tema(self, paleta: dict):

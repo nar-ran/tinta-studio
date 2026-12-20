@@ -74,15 +74,15 @@ def test_r2_16_y_17_encabezado_y_etiquetas_grafo(qtbot, tmp_path):
     win = MainWindow(ruta_proyecto=str(db))
     qtbot.addWidget(win)
     win.sidebar_izq.modelo.capitulo_en(0).tipo = "prologo"
-    win.sidebar_izq.modelo.capitulo_en(0).titulo = "Prologo"
+    win.sidebar_izq.modelo.capitulo_en(0).titulo = "Prólogo"
     win.sidebar_izq.modelo.notificar_cambio(0)
     win.sidebar_izq.seleccionar_fila(0)
-    win._on_capitulo_seleccionado(win.sidebar_izq.obtener_capitulo_actual())
+    win._cargar_capitulo_inmediato(win.sidebar_izq.obtener_capitulo_actual())
     assert win.editor_canvas.lbl_titulo_capitulo.text() == "PRÓLOGO"
 
     win.sidebar_izq.agregar_nuevo_capitulo()
     win.sidebar_izq.modelo.capitulo_en(1).titulo = ""
-    win._on_capitulo_seleccionado(win.sidebar_izq.obtener_capitulo_actual())
+    win._cargar_capitulo_inmediato(win.sidebar_izq.obtener_capitulo_actual())
     assert win.editor_canvas.lbl_titulo_capitulo.text() == "CAPÍTULO I"
 
     win.vista_personajes.actualizar_capitulos_info(win.sidebar_izq.obtener_todos_los_capitulos())

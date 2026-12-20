@@ -17,7 +17,7 @@ from src.core.config import obtener_settings
 
 
 RAIZ_REPO = Path(__file__).resolve().parent.parent
-RUTA_ROSA = RAIZ_REPO.parent / "Tinta Rosa.json"
+RUTA_ROSA = RAIZ_REPO / "tests" / "fixtures" / "temas" / "Tinta Rosa.json"
 DIR_CAPTURAS_R6 = RAIZ_REPO / "captures" / "r6"
 
 

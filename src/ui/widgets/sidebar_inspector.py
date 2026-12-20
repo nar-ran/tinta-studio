@@ -462,6 +462,13 @@ class SidebarInspector(QFrame):
         es_ep = (self._arcos_estructura == "episodica")
         libro_map = dict(self._arcos_data.get("libro") or {})
         cap_map = dict((self._arcos_data.get("por_capitulo") or {}).get(self._arcos_cap_id) or {})
+        firma_caps = (
+            tuple((c.get("id", ""), c.get("tipo", ""), c.get("titulo", "")) for c in capitulos),
+            len(self._catalogos_seccion or []),
+        )
+        reconstruir_combos = (not es_ep) and (firma_caps != getattr(self, "_arcos_firma_caps", None))
+        if not es_ep:
+            self._arcos_firma_caps = firma_caps
 
         for clave, _ in HITOS_ARCO:
             combo = self._arcos_combos[clave]
@@ -470,12 +477,13 @@ class SidebarInspector(QFrame):
             chk.setVisible(es_ep)
             if not es_ep:
                 with QSignalBlocker(combo):
-                    combo.clear()
-                    combo.addItem("— Sin asignar —", "")
-                    for idx, cap in enumerate(capitulos):
-                        etiq = etiqueta_capitulo_en_lista(capitulos, idx, self._catalogos_seccion)
-                        tit = (cap.get("titulo") or "").strip()
-                        combo.addItem(f"{etiq}: {tit}" if tit else etiq, cap.get("id", ""))
+                    if reconstruir_combos:
+                        combo.clear()
+                        combo.addItem("— Sin asignar —", "")
+                        for idx, cap in enumerate(capitulos):
+                            etiq = etiqueta_capitulo_en_lista(capitulos, idx, self._catalogos_seccion)
+                            tit = (cap.get("titulo") or "").strip()
+                            combo.addItem(f"{etiq}: {tit}" if tit else etiq, cap.get("id", ""))
                     sel_id = libro_map.get(clave, "")
                     idx_sel = combo.findData(sel_id)
                     combo.setCurrentIndex(idx_sel if idx_sel >= 0 else 0)

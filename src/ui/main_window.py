@@ -959,6 +959,10 @@ class MainWindow(QMainWindow):
         self.top_bar.actualizar_rehacer(False)
         self._cambios_pendientes = False
         if ruta_anterior and Path(ruta_anterior).resolve() != Path(ruta_norm):
+            if self._tarea_menciones is not None:
+                self._tarea_menciones.cancelar()
+                self._tarea_menciones = None
+            QThreadPool.globalInstance().waitForDone(500)
             consolidar_y_cerrar_wal(ruta_anterior)
         self.ruta_proyecto = ruta_norm
         self._cargar_datos_proyecto()
@@ -1040,7 +1044,11 @@ class MainWindow(QMainWindow):
     def _cerrar_manuscrito(self) -> None:
         if not self._confirmar_cambios_antes_de_cambiar():
             return
+        if self._tarea_menciones is not None:
+            self._tarea_menciones.cancelar()
+            self._tarea_menciones = None
         if self.ruta_proyecto:
+            QThreadPool.globalInstance().waitForDone(500)
             consolidar_y_cerrar_wal(self.ruta_proyecto)
         from src.ui.launcher_dialog import LauncherDialog
         lanzador = LauncherDialog(tema=ThemeManager.instancia().tema_actual())
@@ -1593,6 +1601,7 @@ class MainWindow(QMainWindow):
                 if self._guardar_en_bd(interactivo=False):
                     self._registrar_en_historial()
                     self._ejecutar_respaldo_automatico(es_cierre=True)
+                    QThreadPool.globalInstance().waitForDone(500)
                     consolidar_y_cerrar_wal(self.ruta_proyecto)
                     super().closeEvent(event)
                     return
@@ -1617,6 +1626,7 @@ class MainWindow(QMainWindow):
         self._registrar_en_historial()
         self._ejecutar_respaldo_automatico(es_cierre=True)
         if self.ruta_proyecto:
+            QThreadPool.globalInstance().waitForDone(500)
             consolidar_y_cerrar_wal(self.ruta_proyecto)
         super().closeEvent(event)
 

@@ -28,7 +28,7 @@ from src.ui.main_window import MainWindow
 from src.ui.widgets.character_graph_view import _RelacionDialog
 
 RAIZ_REPO = Path(__file__).resolve().parent.parent
-RUTA_ROSA_NOCHE = RAIZ_REPO.parent / "Tinta Rosa noche.json"
+RUTA_ROSA_NOCHE = RAIZ_REPO / "tests" / "fixtures" / "temas" / "Tinta Rosa noche.json"
 DIR_CAPTURAS_R8_A = RAIZ_REPO / "captures" / "r8" / "bloque_a"
 
 

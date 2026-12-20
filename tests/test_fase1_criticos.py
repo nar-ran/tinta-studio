@@ -166,8 +166,14 @@ def test_1_8_papelera_capitulos_pide_confirmacion_y_restaura(qtbot, tmp_path, mo
     assert len(win.sidebar_izq._papelera) == 1
 
     # Restaurar desde papelera
-    from PySide6.QtWidgets import QInputDialog
-    monkeypatch.setattr(QInputDialog, "getItem", staticmethod(lambda *a, **k: (a[3][0], True)))
+    from src.ui.dialogs.papelera_dialog import PapeleraDialog
+
+    def _mock_papelera_exec(dlg_self):
+        dlg_self.lista.setCurrentRow(0)
+        dlg_self._restaurar_actual()
+        return PapeleraDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(PapeleraDialog, "exec", _mock_papelera_exec)
     win.sidebar_izq.abrir_papelera()
     assert win.sidebar_izq.lista_capitulos.count() == 2
     assert len(win.sidebar_izq._papelera) == 0

@@ -44,10 +44,12 @@ def test_r6_09_este_capitulo_incluye_relaciones_y_fallecidos(qtbot, tmp_path):
         "Aldric conversó largamente con el príncipe en el patio."
     )
     win.sidebar_izq.agregar_nuevo_capitulo()
+    qtbot.wait(200)
     win.editor_canvas.editor_texto.setPlainText("Rhos apareció en el segundo capítulo.")
     win.sidebar_izq.lista_capitulos.setCurrentIndex(
         win.sidebar_izq.lista_capitulos.model().index(0, 0)
     )
+    qtbot.wait(200)
 
     caps = win.sidebar_izq.obtener_todos_los_capitulos()
     c1_id = caps[0]["id"]
@@ -71,9 +73,18 @@ def test_r6_09_este_capitulo_incluye_relaciones_y_fallecidos(qtbot, tmp_path):
     win2.show()
     qtbot.wait(50)
 
+    from PySide6.QtCore import QThreadPool
+    from PySide6.QtWidgets import QApplication
+
+    QThreadPool.globalInstance().waitForDone(2000)
+    for _ in range(4):
+        QApplication.processEvents()
     win2.top_bar._cambiar_modo("personajes")
+    for _ in range(4):
+        QApplication.processEvents()
     win2.vista_personajes._seleccionar_modo_vista("capitulo")
-    qtbot.wait(30)
+    for _ in range(4):
+        QApplication.processEvents()
 
     nodos = win2.vista_personajes._items_nodos
     assert nodos["p1"].isVisible() is True

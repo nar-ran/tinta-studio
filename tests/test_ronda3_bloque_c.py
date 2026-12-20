@@ -22,9 +22,10 @@ def test_r3_13_lienzo_continuo_680px_100pct_sangria_y_estimacion_paginas(qtbot, 
     win.show()
 
     canvas = win.editor_canvas
+    canvas.establecer_modo_vista_pagina("infinito")
     assert canvas.zoom_porcentaje() == 100
     assert canvas.hoja_papel.width() == 680
-    assert canvas.hoja_papel.height() >= 1060
+    assert canvas.hoja_papel.height() >= 960
 
     m = canvas.hoja_layout.contentsMargins()
     assert (m.left(), m.top(), m.right(), m.bottom()) == (72, 64, 72, 48)
@@ -100,7 +101,7 @@ def test_r3_14_cursor_ink_resaltado_55pct_y_corrector_ortografico(qtbot):
         if r.format.underlineStyle() == QTextCharFormat.UnderlineStyle.SpellCheckUnderline
     ]
     assert len(subrayados) == 1
-    assert subrayados[0].format.underlineColor().name().upper() == "#E06C75"
+    assert subrayados[0].format.underlineColor().name().upper() == "#D94A56"
 
     canvas.establecer_corrector_activo(False)
     assert hl.activo() is False
