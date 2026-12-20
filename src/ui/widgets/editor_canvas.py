@@ -185,7 +185,7 @@ class PaginatedTextEdit(QTextEdit):
     palabra_ignorada = Signal(str)
     palabra_diccionario = Signal(str)
     regla_gramatica_desactivada = Signal(str)
-    regla_gramatica_desactivada = Signal(str)
+    revisar_seleccion_gramatica_solicitada = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -212,6 +212,7 @@ class PaginatedTextEdit(QTextEdit):
         self._fuente_proyecto = "Georgia"
         self._tamano_proyecto = 13
         self._marcas_gramatica: list[dict] = []
+        self._indice_marca_gramatica: int = -1
         self._selecciones_busqueda: list[QTextEdit.ExtraSelection] = []
 
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -529,6 +530,15 @@ class PaginatedTextEdit(QTextEdit):
         marca = self._marca_gramatica_en_pos(pos)
         if marca is not None:
             acciones_gm = []
+            msg_full = (marca.get("message") or "Sugerencia gramatical").strip()
+            msg_corto = (msg_full[:57] + "…") if len(msg_full) > 60 else msg_full
+            act_tit_g = menu.addAction(msg_corto)
+            f_tit_g = act_tit_g.font()
+            f_tit_g.setBold(True)
+            act_tit_g.setFont(f_tit_g)
+            act_tit_g.setEnabled(False)
+            acciones_gm.append(act_tit_g)
+
             reemplazos = marca.get("replacements") or []
             if reemplazos:
                 for sug in reemplazos[:5]:
@@ -541,6 +551,10 @@ class PaginatedTextEdit(QTextEdit):
                 act_vacio = menu.addAction("(Sin sugerencias)")
                 act_vacio.setEnabled(False)
                 acciones_gm.append(act_vacio)
+
+            sep_gm_mid = menu.addSeparator()
+            acciones_gm.append(sep_gm_mid)
+
             act_ign_g = menu.addAction("Ignorar")
             act_ign_g.triggered.connect(lambda _=False, mk=marca: self._ignorar_marca_gramatica(mk))
             acciones_gm.append(act_ign_g)
@@ -556,6 +570,18 @@ class PaginatedTextEdit(QTextEdit):
                 for a in acciones_gm:
                     menu.insertAction(primera_gm, a)
                 menu.insertSeparator(primera_gm)
+
+        if (
+            self.textCursor().hasSelection()
+            and obtener_settings().value("herramientas/lt_activo", False, type=bool)
+        ):
+            act_rev_sel = menu.addAction("Revisar gramática de la selección (F7)")
+            act_rev_sel.triggered.connect(self.revisar_seleccion_gramatica_solicitada.emit)
+            primera_sel = menu.actions()[0] if menu.actions() else None
+            if primera_sel is not None and primera_sel is not act_rev_sel:
+                menu.removeAction(act_rev_sel)
+                menu.insertAction(primera_sel, act_rev_sel)
+                menu.insertSeparator(primera_sel)
 
         # Sugerencias ortográficas si el corrector está activo y la palabra está subrayada
         if self._highlighter_ref is not None and self._highlighter_ref.activo():
@@ -868,6 +894,44 @@ class PaginatedTextEdit(QTextEdit):
                     )
             blk = blk.next()
 
+        if self._marcas_gramatica:
+            doc_g = self.document()
+            color_azul = QColor(self.paleta.get("blue", "#2B5B84"))
+            pen_azul = QPen(color_azul, 2.0)
+            p_gm = QPainter(self.viewport())
+            p_gm.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            p_gm.setPen(pen_azul)
+            for m in self._marcas_gramatica:
+                c = m["cursor"]
+                if c.document() is not doc_g or not c.hasSelection():
+                    continue
+                c_ini = QTextCursor(doc_g)
+                c_ini.setPosition(c.selectionStart())
+                c_fin = QTextCursor(doc_g)
+                c_fin.setPosition(c.selectionEnd())
+                r_ini = self.cursorRect(c_ini)
+                r_fin = self.cursorRect(c_fin)
+                if r_ini.top() != r_fin.top():
+                    continue
+                y_base = float(r_ini.bottom())
+                x0 = float(r_ini.left())
+                x1 = float(max(x0 + 4.0, r_fin.left()))
+                if y_base < 0 or y_base > self.height():
+                    continue
+                path_onda = QPainterPath()
+                path_onda.moveTo(x0, y_base)
+                paso = 4.0
+                x_cur = x0
+                arriba = True
+                while x_cur < x1:
+                    x_sig = min(x1, x_cur + paso)
+                    y_sig = y_base - (2.0 if arriba else 0.0)
+                    path_onda.lineTo(x_sig, y_sig)
+                    x_cur = x_sig
+                    arriba = not arriba
+                p_gm.drawPath(path_onda)
+            p_gm.end()
+
         if painter is not None:
             painter.end()
 
@@ -886,6 +950,8 @@ class EditorCanvas(QFrame):
     palabra_ignorada = Signal(str)
     palabra_diccionario = Signal(str)
     regla_gramatica_desactivada = Signal(str)
+    revisar_seleccion_gramatica_solicitada = Signal()
+    revisar_seleccion_gramatica_solicitada = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -973,6 +1039,9 @@ class EditorCanvas(QFrame):
         self.editor_texto.palabra_ignorada.connect(self._al_ignorar_palabra)
         self.editor_texto.palabra_diccionario.connect(self._al_agregar_diccionario)
         self.editor_texto.regla_gramatica_desactivada.connect(self.regla_gramatica_desactivada.emit)
+        self.editor_texto.revisar_seleccion_gramatica_solicitada.connect(
+            self.revisar_seleccion_gramatica_solicitada.emit
+        )
         self.editor_texto.textChanged.connect(self._on_texto_cambiado)
         self.editor_texto.cursorPositionChanged.connect(self._on_posicion_cursor_cambiada)
         self.editor_texto.paginacion_actualizada.connect(lambda _a, _t: self._emitir_paginacion_export())
@@ -1178,6 +1247,41 @@ class EditorCanvas(QFrame):
     def limpiar_marcas_gramatica(self) -> None:
         self._marcas_gramatica_por_cap.clear()
         self.editor_texto.limpiar_marcas_gramatica()
+
+    def navegar_aviso_gramatica(self, delta: int = 1, solo_si_fuera_de_vista: bool = False) -> bool:
+        doc = self.editor_texto.document()
+        marcas = [
+            m for m in self.editor_texto._marcas_gramatica
+            if m["cursor"].document() is doc and m["cursor"].hasSelection()
+        ]
+        if not marcas:
+            return False
+        if delta == 0:
+            idx = 0
+        else:
+            actual = self.editor_texto._indice_marca_gramatica
+            if actual < 0 or actual >= len(marcas):
+                idx = 0 if delta > 0 else len(marcas) - 1
+            else:
+                idx = (actual + delta) % len(marcas)
+        self.editor_texto._indice_marca_gramatica = idx
+        cur = QTextCursor(marcas[idx]["cursor"])
+
+        if solo_si_fuera_de_vista and hasattr(self, "scroll_area"):
+            sb = self.scroll_area.verticalScrollBar()
+            r_cur = self.editor_texto.cursorRect(cur)
+            y_hoja = self.editor_texto.mapTo(self.hoja_papel, r_cur.topLeft()).y() if hasattr(self, "hoja_papel") else r_cur.top()
+            if sb.value() <= y_hoja <= sb.value() + self.scroll_area.viewport().height() - 40:
+                return True
+
+        self.editor_texto.setTextCursor(cur)
+        self.editor_texto.ensureCursorVisible()
+        if hasattr(self, "scroll_area"):
+            r_cur = self.editor_texto.cursorRect(cur)
+            y_en_scroll = self.editor_texto.mapTo(self.scroll_area.widget(), r_cur.center()).y()
+            sb = self.scroll_area.verticalScrollBar()
+            sb.setValue(max(0, y_en_scroll - self.scroll_area.viewport().height() // 3))
+        return True
 
     def _enfocar_coincidencia_actual(self):
         total = len(self._coincidencias_busqueda)

@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton
-from PySide6.QtCore import Qt, Signal, QSize
-from PySide6.QtGui import QCursor
+from PySide6.QtCore import Qt, Signal, QSize, QUrl
+from PySide6.QtGui import QCursor, QDesktopServices
 from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import ThemeManager, obtener_paleta
 
@@ -10,6 +10,7 @@ class StatusBar(QFrame):
     zoom_menos = Signal()
     zoom_mas = Signal()
     zoom_ajustar = Signal()
+    siguiente_aviso_gramatica = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -113,7 +114,8 @@ class StatusBar(QFrame):
 
         self.lbl_lt_atribucion = QLabel("")
         self.lbl_lt_atribucion.setObjectName("status_bar_texto")
-        self.lbl_lt_atribucion.setOpenExternalLinks(True)
+        self.lbl_lt_atribucion.setOpenExternalLinks(False)
+        self.lbl_lt_atribucion.linkActivated.connect(self._on_lt_link_activado)
         self.lbl_lt_atribucion.hide()
         layout.addWidget(self.lbl_lt_atribucion)
 
@@ -253,12 +255,39 @@ class StatusBar(QFrame):
         if _ancho_total() > util:
             self.btn_zoom_ajustar.setVisible(False)
 
-    def mostrar_aviso_gramatica(self, mensaje: str = "", es_atribucion: bool = False):
+    def _on_lt_link_activado(self, url: str) -> None:
+        if url == "#siguiente_aviso":
+            self.siguiente_aviso_gramatica.emit()
+        elif url:
+            QDesktopServices.openUrl(QUrl(url))
+
+    def mostrar_aviso_gramatica(
+        self,
+        mensaje: str = "",
+        es_atribucion: bool = False,
+        total_avisos: int | None = None,
+        es_seleccion: bool = False,
+    ):
         if es_atribucion:
             self.lbl_aviso.hide()
-            self.lbl_lt_atribucion.setText(
-                'Revisión por <a href="https://languagetool.org">LanguageTool</a>'
-            )
+            lt_link = '<a href="https://languagetool.org">LanguageTool</a>'
+            if total_avisos is None:
+                txt = f"Revisión por {lt_link}"
+            elif es_seleccion:
+                if total_avisos == 0:
+                    txt = f"<b>Fragmento revisado: sin avisos</b> · Revisión por {lt_link}"
+                elif total_avisos == 1:
+                    txt = f'<a href="#siguiente_aviso"><b>Fragmento revisado: 1 aviso</b></a> · Revisión por {lt_link}'
+                else:
+                    txt = f'<a href="#siguiente_aviso"><b>Fragmento revisado: {total_avisos} avisos</b></a> · Revisión por {lt_link}'
+            else:
+                if total_avisos == 0:
+                    txt = f"<b>Sin avisos de gramática</b> · Revisión por {lt_link}"
+                elif total_avisos == 1:
+                    txt = f'<a href="#siguiente_aviso"><b>1 aviso de gramática</b></a> · Revisión por {lt_link}'
+                else:
+                    txt = f'<a href="#siguiente_aviso"><b>{total_avisos} avisos de gramática</b></a> · Revisión por {lt_link}'
+            self.lbl_lt_atribucion.setText(txt)
             self.lbl_lt_atribucion.show()
         elif mensaje:
             self.lbl_lt_atribucion.hide()

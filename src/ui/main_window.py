@@ -110,6 +110,7 @@ class MainWindow(QMainWindow):
         self._lt_offset_base: int = 0
         self._lt_texto_revisado: str = ""
         self._lt_cap_id: str = ""
+        self._lt_es_seleccion: bool = False
 
         self.resize(1280, 800)
         self.setMinimumSize(860, 560)
@@ -247,6 +248,10 @@ class MainWindow(QMainWindow):
         self.editor_canvas.palabra_ignorada.connect(lambda p: self._guardar_lista_corrector("spellcheck_ignoradas", p))
         self.editor_canvas.palabra_diccionario.connect(lambda p: self._guardar_lista_corrector("spellcheck_diccionario", p))
         self.editor_canvas.regla_gramatica_desactivada.connect(self._desactivar_regla_lt)
+        self.editor_canvas.revisar_seleccion_gramatica_solicitada.connect(self._revisar_gramatica_online)
+        self.barra_estado.siguiente_aviso_gramatica.connect(
+            lambda: self.editor_canvas.navegar_aviso_gramatica(1)
+        )
         self.barra_estado.zoom_menos.connect(
             lambda: self.editor_canvas.establecer_zoom(self.editor_canvas.zoom_porcentaje() - 10)
         )
@@ -298,6 +303,8 @@ class MainWindow(QMainWindow):
             ("Nuevo capítulo", QKeySequence("Ctrl+N"), self.sidebar_izq.agregar_nuevo_capitulo),
             ("Renombrar capítulo", QKeySequence("F2"), self.sidebar_izq.renombrar_capitulo_seleccionado),
             ("Ir a capítulo", QKeySequence("Ctrl+G"), self._ir_a_capitulo_atajo),
+            ("Siguiente aviso de gramática", QKeySequence("F8"), lambda: self.editor_canvas.navegar_aviso_gramatica(1)),
+            ("Aviso de gramática anterior", QKeySequence("Shift+F8"), lambda: self.editor_canvas.navegar_aviso_gramatica(-1)),
         ]
         for desc, secuencia, receptor in globales:
             accion = QAction(desc, self)
@@ -676,27 +683,42 @@ class MainWindow(QMainWindow):
             api_key=api_key,
             parent=self,
         )
+        self._lt_client.progreso.connect(self._on_lt_progreso)
         self._lt_client.terminado.connect(self._on_lt_completado)
         self._lt_client.error.connect(self._on_lt_error)
 
         self._lt_texto_revisado = texto
         self._lt_cap_id = self.editor_canvas.capitulo_actual_id() or ""
+        self._lt_es_seleccion = bool(cur.hasSelection())
         self.barra_estado.mostrar_aviso_gramatica("Revisando gramática…")
         self._lt_client.revisar_texto(
             texto=texto,
             reglas_desactivadas=set(reglas_desactivadas),
         )
 
+    def _on_lt_progreso(self, actual: int, total: int) -> None:
+        if total > 1:
+            self.barra_estado.mostrar_aviso_gramatica(f"Revisando gramática… {actual} de {total}")
+        else:
+            self.barra_estado.mostrar_aviso_gramatica("Revisando gramática…")
+
     def _on_lt_completado(self, matches: list[dict]) -> None:
         cap_id = self._lt_cap_id or (self.editor_canvas.capitulo_actual_id() or "")
-        self.editor_canvas.establecer_marcas_gramatica_en_capitulo(
+        total = self.editor_canvas.establecer_marcas_gramatica_en_capitulo(
             cap_id,
             matches,
             base_utf16=self._lt_offset_base,
             texto_revisado=self._lt_texto_revisado,
         )
         if cap_id == (self.editor_canvas.capitulo_actual_id() or ""):
-            self.barra_estado.mostrar_aviso_gramatica("", es_atribucion=True)
+            self.barra_estado.mostrar_aviso_gramatica(
+                "",
+                es_atribucion=True,
+                total_avisos=total,
+                es_seleccion=self._lt_es_seleccion,
+            )
+            if total > 0:
+                self.editor_canvas.navegar_aviso_gramatica(0, solo_si_fuera_de_vista=True)
 
     def _on_lt_error(self, mensaje: str) -> None:
         if mensaje:
