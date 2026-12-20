@@ -65,7 +65,8 @@ class _ContenedorLienzo(QWidget):
         self._hoja: QWidget | None = None
         self._editor: "PaginatedTextEdit | None" = None
         self._tema_oscuro = False
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+        self.setAutoFillBackground(False)
 
     def set_hoja(self, hoja: QWidget, editor: "PaginatedTextEdit | None" = None) -> None:
         self._hoja = hoja
@@ -128,7 +129,7 @@ class _LienzoGraphicsView(QGraphicsView):
 
     def drawBackground(self, painter: QPainter, rect: QRectF):
         pal = ThemeManager.instancia().paleta_actual()
-        painter.fillRect(rect, QColor(pal.get("bg", "#E7E1D6")))
+        painter.fillRect(rect, QColor(pal.get("canvas", pal.get("bg", "#E7E1D6"))))
 
     def wheelEvent(self, event):
         if (event.modifiers() & Qt.KeyboardModifier.ControlModifier) and self._on_zoom_delta is not None:
@@ -1727,7 +1728,6 @@ class EditorCanvas(QFrame):
         pal = dict(paleta) if paleta else ThemeManager.instancia().paleta_actual()
         paper = pal.get("paper", "#FDFBF7")
         ink = pal.get("ink", "#2C2825")
-        canvas_bg = pal.get("canvas", pal.get("bg", "#E7E1D6"))
         line_c = pal.get("line", "#D3CBBD")
         es_pag = (self.modo_vista_pagina() == "paginas")
         hoja_css = (
@@ -1738,7 +1738,7 @@ class EditorCanvas(QFrame):
         ed_bg = "transparent" if es_pag else paper
         self._contenedor_scroll.setStyleSheet(f"""
             #editor_contenedor_scroll {{
-                background-color: {canvas_bg};
+                background-color: transparent;
             }}
             #hoja_papel {{
                 {hoja_css}

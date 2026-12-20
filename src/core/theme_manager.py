@@ -1339,12 +1339,12 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
     }}
 
     #editor_scroll_area {{
-        background-color: {t['bg']};
+        background-color: {t.get('canvas', t['bg'])};
         border: none;
     }}
 
     #editor_contenedor_scroll {{
-        background-color: {t.get('canvas', t['bg'])};
+        background-color: transparent;
     }}
 
     #hoja_papel {{
