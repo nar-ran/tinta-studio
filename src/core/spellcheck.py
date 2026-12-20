@@ -5,10 +5,12 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import threading
 import unicodedata
 from pathlib import Path
 
-from PySide6.QtCore import QRegularExpression
+import shiboken6
+from PySide6.QtCore import QRegularExpression, Qt
 from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat, QTextDocument
 
 _RUTA_TESAURO = Path(__file__).resolve().parent.parent.parent / "assets" / "sinonimos_es.json"
@@ -33,20 +35,27 @@ _PALABRAS_BASE_ES: frozenset[str] = frozenset({
 _RE_ROMANO = re.compile(r"^[IVXLCDM]+$")
 _RE_URL = re.compile(r"(https?://\S+|www\.\S+)", re.IGNORECASE)
 _HUNSPELL_CACHE: dict[str, object | None] = {}
+_HUNSPELL_LOCKS: dict[str, threading.Lock] = {
+    "es": threading.Lock(),
+    "en": threading.Lock(),
+}
 
 
 def obtener_diccionario_hunspell(idioma: str = "es"):
     clave = "en" if str(idioma or "").lower().startswith("en") else "es"
-    if clave not in _HUNSPELL_CACHE:
-        ruta = _RUTA_DICC_EN if clave == "en" else _RUTA_DICC_ES
-        dicc = None
-        if ruta.with_suffix(".dic").exists() and ruta.with_suffix(".aff").exists():
-            try:
-                from spylls.hunspell import Dictionary
-                dicc = Dictionary.from_files(str(ruta))
-            except Exception:
-                dicc = None
-        _HUNSPELL_CACHE[clave] = dicc
+    if clave in _HUNSPELL_CACHE:
+        return _HUNSPELL_CACHE[clave]
+    with _HUNSPELL_LOCKS[clave]:
+        if clave not in _HUNSPELL_CACHE:
+            ruta = _RUTA_DICC_EN if clave == "en" else _RUTA_DICC_ES
+            dicc = None
+            if ruta.with_suffix(".dic").exists() and ruta.with_suffix(".aff").exists():
+                try:
+                    from spylls.hunspell import Dictionary
+                    dicc = Dictionary.from_files(str(ruta))
+                except Exception:
+                    dicc = None
+            _HUNSPELL_CACHE[clave] = dicc
     return _HUNSPELL_CACHE[clave]
 
 
@@ -174,6 +183,17 @@ class CorrectorOrtograficoHighlighter(QSyntaxHighlighter):
             self._tarea_dicc.cancelar()
             self._tarea_dicc = None
 
+    def _al_terminar_hunspell(self, dicc) -> None:
+        if not shiboken6.isValid(self):
+            return
+        tarea = self._tarea_dicc
+        self._tarea_dicc = None
+        if tarea is not None and tarea.cancelada:
+            return
+        self.corrector._hunspell = dicc
+        if self._activo:
+            self.rehighlight()
+
     def _cargar_hunspell_async(self) -> None:
         if self.corrector._hunspell is not None or self._tarea_dicc is not None:
             return
@@ -184,14 +204,7 @@ class CorrectorOrtograficoHighlighter(QSyntaxHighlighter):
         from src.core.tareas_async import TareaRunnable
 
         tarea = TareaRunnable(_obtener_diccionario_hunspell)
-
-        def _al_terminar(dicc):
-            self._tarea_dicc = None
-            self.corrector._hunspell = dicc
-            if self._activo:
-                self.rehighlight()
-
-        tarea.signals.terminado.connect(_al_terminar)
+        tarea.signals.terminado.connect(self._al_terminar_hunspell, Qt.ConnectionType.QueuedConnection)
         self._tarea_dicc = tarea
         QThreadPool.globalInstance().start(tarea)
 

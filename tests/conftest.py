@@ -2,8 +2,8 @@ import os
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+from PySide6.QtCore import QSettings, QThreadPool
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
@@ -63,3 +63,13 @@ def bloquear_dialogos_modales_sin_mock(monkeypatch):
         monkeypatch.setattr(QMessageBox, metodo, staticmethod(_prohibido(f"QMessageBox.{metodo}")))
     for metodo_fd in ("getOpenFileName", "getOpenFileNames", "getSaveFileName", "getExistingDirectory"):
         monkeypatch.setattr(QFileDialog, metodo_fd, staticmethod(_prohibido(f"QFileDialog.{metodo_fd}")))
+
+
+@pytest.fixture(autouse=True)
+def esperar_tareas_segundo_plano():
+    """Espera a que terminen las tareas de QThreadPool tras cada test (R11-01)."""
+    yield
+    QThreadPool.globalInstance().waitForDone(5000)
+    app = QApplication.instance()
+    if app is not None:
+        app.processEvents()

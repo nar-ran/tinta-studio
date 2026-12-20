@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import uuid
+import shiboken6
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QFileDialog, QMessageBox, QStackedWidget,
     QSplitter
@@ -462,10 +463,45 @@ class MainWindow(QMainWindow):
             self._firma_menciones_prefs = firma_menciones
             self._recalcular_menciones_async()
 
+    def _detener_tareas_segundo_plano(self) -> None:
+        if self._tarea_menciones is not None:
+            self._tarea_menciones.cancelar()
+            self._tarea_menciones = None
+        self._menciones_en_curso = False
+        hl = getattr(self.editor_canvas, "_highlighter", None)
+        if hl is not None and getattr(hl, "_tarea_dicc", None) is not None:
+            hl._tarea_dicc.cancelar()
+            hl._tarea_dicc = None
+        QThreadPool.globalInstance().waitForDone(5000)
+
+    def _al_terminar_menciones(self, paquete) -> None:
+        if not shiboken6.isValid(self):
+            return
+        if not isinstance(paquete, tuple) or len(paquete) != 2:
+            return
+        tid, res = paquete
+        if tid != getattr(self, "_menciones_tarea_id", 0):
+            return
+        self._menciones_en_curso = False
+        self._tarea_menciones = None
+        try:
+            settings = obtener_settings()
+            activo = settings.value("herramientas/olvidados_activo", True, type=bool)
+            umbral = int(settings.value("herramientas/olvidados_umbral", 3, type=int) or 3)
+            self.vista_personajes.establecer_menciones(res.get("por_personaje", {}), umbral_olvido=umbral)
+            alertas = self.vista_personajes.obtener_alertas_olvidados()
+            self.sidebar_der.actualizar_alertas_olvidados(alertas, habilitado=bool(activo))
+        except RuntimeError:
+            pass
+        finally:
+            ocultar_ocupado(self.vista_personajes)
+
     def _recalcular_menciones_async(self, sincrono: bool = False) -> None:
         if self._tarea_menciones is not None:
             self._tarea_menciones.cancelar()
             self._tarea_menciones = None
+        tid = getattr(self, "_menciones_tarea_id", 0) + 1
+        self._menciones_tarea_id = tid
         self._sincronizar_contenido_editor()
         caps = [dict(c) for c in self.sidebar_izq.obtener_todos_los_capitulos()]
         for c in caps:
@@ -490,29 +526,14 @@ class MainWindow(QMainWindow):
                     guardar_menciones_bd(ruta, res["nuevas_filas"])
                 except (sqlite3.Error, OSError):
                     pass
-            return res
-
-        def _on_ok(res: dict):
-            self._menciones_en_curso = False
-            self._tarea_menciones = None
-            try:
-                settings = obtener_settings()
-                activo = settings.value("herramientas/olvidados_activo", True, type=bool)
-                umbral = int(settings.value("herramientas/olvidados_umbral", 3, type=int) or 3)
-                self.vista_personajes.establecer_menciones(res.get("por_personaje", {}), umbral_olvido=umbral)
-                alertas = self.vista_personajes.obtener_alertas_olvidados()
-                self.sidebar_der.actualizar_alertas_olvidados(alertas, habilitado=bool(activo))
-            except RuntimeError:
-                pass
-            finally:
-                ocultar_ocupado(self.vista_personajes)
+            return (tid, res)
 
         if sincrono:
-            _on_ok(_tarea())
+            self._al_terminar_menciones(_tarea())
             return
 
         tarea = TareaRunnable(_tarea)
-        tarea.signals.terminado.connect(_on_ok)
+        tarea.signals.terminado.connect(self._al_terminar_menciones, Qt.ConnectionType.QueuedConnection)
         self._tarea_menciones = tarea
         QThreadPool.globalInstance().start(tarea)
 
@@ -972,10 +993,7 @@ class MainWindow(QMainWindow):
         self.top_bar.actualizar_rehacer(False)
         self._cambios_pendientes = False
         if ruta_anterior and Path(ruta_anterior).resolve() != Path(ruta_norm):
-            if self._tarea_menciones is not None:
-                self._tarea_menciones.cancelar()
-                self._tarea_menciones = None
-            QThreadPool.globalInstance().waitForDone(500)
+            self._detener_tareas_segundo_plano()
             consolidar_y_cerrar_wal(ruta_anterior)
         self.ruta_proyecto = ruta_norm
         self._cargar_datos_proyecto()
@@ -1057,11 +1075,8 @@ class MainWindow(QMainWindow):
     def _cerrar_manuscrito(self) -> None:
         if not self._confirmar_cambios_antes_de_cambiar():
             return
-        if self._tarea_menciones is not None:
-            self._tarea_menciones.cancelar()
-            self._tarea_menciones = None
+        self._detener_tareas_segundo_plano()
         if self.ruta_proyecto:
-            QThreadPool.globalInstance().waitForDone(500)
             consolidar_y_cerrar_wal(self.ruta_proyecto)
         from src.ui.launcher_dialog import LauncherDialog
         lanzador = LauncherDialog(tema=ThemeManager.instancia().tema_actual())
@@ -1614,7 +1629,7 @@ class MainWindow(QMainWindow):
                 if self._guardar_en_bd(interactivo=False):
                     self._registrar_en_historial()
                     self._ejecutar_respaldo_automatico(es_cierre=True)
-                    QThreadPool.globalInstance().waitForDone(500)
+                    self._detener_tareas_segundo_plano()
                     consolidar_y_cerrar_wal(self.ruta_proyecto)
                     super().closeEvent(event)
                     return
@@ -1638,8 +1653,8 @@ class MainWindow(QMainWindow):
 
         self._registrar_en_historial()
         self._ejecutar_respaldo_automatico(es_cierre=True)
+        self._detener_tareas_segundo_plano()
         if self.ruta_proyecto:
-            QThreadPool.globalInstance().waitForDone(500)
             consolidar_y_cerrar_wal(self.ruta_proyecto)
         super().closeEvent(event)
 

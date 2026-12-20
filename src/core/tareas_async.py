@@ -1,6 +1,9 @@
 import contextlib
+import itertools
 from typing import Any, Callable
 from PySide6.QtCore import QObject, QRunnable, Signal
+
+_CONTADOR_TAREAS = itertools.count(1)
 
 
 class _WorkerSignals(QObject):
@@ -13,6 +16,7 @@ class TareaRunnable(QRunnable):
 
     def __init__(self, fn: Callable[..., Any], *args, **kwargs):
         super().__init__()
+        self.id = next(_CONTADOR_TAREAS)
         self.fn = fn
         self.args = args
         self.kwargs = kwargs
@@ -20,11 +24,8 @@ class TareaRunnable(QRunnable):
         self.cancelada = False
 
     def cancelar(self) -> None:
+        # Solo marca cancelada sin desconectar señales desde otro hilo (evita segfaults).
         self.cancelada = True
-        with contextlib.suppress(RuntimeError):
-            self.signals.terminado.disconnect()
-        with contextlib.suppress(RuntimeError):
-            self.signals.error.disconnect()
 
     def run(self) -> None:
         if self.cancelada:

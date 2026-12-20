@@ -1,5 +1,6 @@
 from html import escape
 from typing import List
+import shiboken6
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QComboBox,
     QPushButton, QFrame, QListWidget, QListWidgetItem, QCheckBox,
@@ -578,30 +579,48 @@ class ExportDialog(QDialog):
                 **kwargs_pag,
             )
 
-        def on_cancelar():
-            tarea.cancelada = True
-            self.btn_exportar.setEnabled(True)
-
-        def on_ok(archivo_final):
-            progreso.close()
-            self.btn_exportar.setEnabled(True)
-            QMessageBox.information(
-                self,
-                "Exportación completada",
-                f"Manuscrito exportado con éxito en:\n{archivo_final}"
-            )
-            self.accept()
-
-        def on_err(msg: str):
-            progreso.close()
-            self.btn_exportar.setEnabled(True)
-            QMessageBox.critical(self, "Error al exportar", f"No se pudo generar el archivo:\n{msg}")
-
-        progreso.canceled.connect(on_cancelar)
-        tarea.signals.terminado.connect(on_ok)
-        tarea.signals.error.connect(on_err)
+        self._progreso_export = progreso
         self._tarea_export = tarea
+        progreso.canceled.connect(self._on_export_cancelado)
+        tarea.signals.terminado.connect(self._on_export_ok, Qt.ConnectionType.QueuedConnection)
+        tarea.signals.error.connect(self._on_export_err, Qt.ConnectionType.QueuedConnection)
         QThreadPool.globalInstance().start(tarea)
+
+    def _on_export_cancelado(self) -> None:
+        if getattr(self, "_tarea_export", None) is not None:
+            self._tarea_export.cancelar()
+        self.btn_exportar.setEnabled(True)
+
+    def _on_export_ok(self, archivo_final) -> None:
+        if not shiboken6.isValid(self):
+            return
+        tarea = getattr(self, "_tarea_export", None)
+        if tarea is not None and tarea.cancelada:
+            return
+        self._tarea_export = None
+        prog = getattr(self, "_progreso_export", None)
+        if prog is not None and shiboken6.isValid(prog):
+            prog.close()
+        self.btn_exportar.setEnabled(True)
+        QMessageBox.information(
+            self,
+            "Exportación completada",
+            f"Manuscrito exportado con éxito en:\n{archivo_final}"
+        )
+        self.accept()
+
+    def _on_export_err(self, msg: str) -> None:
+        if not shiboken6.isValid(self):
+            return
+        tarea = getattr(self, "_tarea_export", None)
+        if tarea is not None and tarea.cancelada:
+            return
+        self._tarea_export = None
+        prog = getattr(self, "_progreso_export", None)
+        if prog is not None and shiboken6.isValid(prog):
+            prog.close()
+        self.btn_exportar.setEnabled(True)
+        QMessageBox.critical(self, "Error al exportar", f"No se pudo generar el archivo:\n{msg}")
 
     def _aplicar_estilo(self):
         t = self.paleta

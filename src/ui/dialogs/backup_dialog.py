@@ -1,6 +1,7 @@
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
+import shiboken6
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFrame, QLineEdit, QFileDialog, QMessageBox, QProgressDialog, QScrollArea, QWidget
@@ -281,36 +282,53 @@ class BackupDialog(QDialog):
         ruta_proy = str(self.ruta_proyecto)
         carpeta_dest = str(self.carpeta_destino)
         tarea = TareaRunnable(crear_respaldo, ruta_proy, carpeta_dest)
-
-        def on_cancelar():
-            tarea.cancelada = True
-            self.btn_crear_respaldo.setEnabled(True)
-
-        def on_ok(info: dict):
-            progreso.close()
-            self.btn_crear_respaldo.setEnabled(True)
-            self._actualizar_estado_respaldo()
-            self.lbl_exito.setText(f"¡Copia de seguridad guardada con éxito! ({info['nombre']})")
-            self.banner_exito.show()
-            QMessageBox.information(
-                self,
-                "Respaldo completado",
-                f"¡Copia de seguridad guardada con éxito!\n\n"
-                f"Archivo: {info['nombre']}\n"
-                f"Peso: {info['tamano_texto']}\n"
-                f"Ubicación: {info['ruta_zip']}"
-            )
-
-        def on_err(msg: str):
-            progreso.close()
-            self.btn_crear_respaldo.setEnabled(True)
-            QMessageBox.warning(self, "Error al crear respaldo", f"No se pudo crear el respaldo:\n{msg}")
-
-        progreso.canceled.connect(on_cancelar)
-        tarea.signals.terminado.connect(on_ok)
-        tarea.signals.error.connect(on_err)
+        self._progreso_respaldo = progreso
         self._tarea_actual = tarea
+        progreso.canceled.connect(self._on_respaldo_cancelado)
+        tarea.signals.terminado.connect(self._on_respaldo_ok, Qt.ConnectionType.QueuedConnection)
+        tarea.signals.error.connect(self._on_respaldo_err, Qt.ConnectionType.QueuedConnection)
         QThreadPool.globalInstance().start(tarea)
+
+    def _on_respaldo_cancelado(self) -> None:
+        if getattr(self, "_tarea_actual", None) is not None:
+            self._tarea_actual.cancelar()
+        self.btn_crear_respaldo.setEnabled(True)
+
+    def _on_respaldo_ok(self, info: dict) -> None:
+        if not shiboken6.isValid(self):
+            return
+        tarea = getattr(self, "_tarea_actual", None)
+        if tarea is not None and tarea.cancelada:
+            return
+        self._tarea_actual = None
+        prog = getattr(self, "_progreso_respaldo", None)
+        if prog is not None and shiboken6.isValid(prog):
+            prog.close()
+        self.btn_crear_respaldo.setEnabled(True)
+        self._actualizar_estado_respaldo()
+        self.lbl_exito.setText(f"¡Copia de seguridad guardada con éxito! ({info['nombre']})")
+        self.banner_exito.show()
+        QMessageBox.information(
+            self,
+            "Respaldo completado",
+            f"¡Copia de seguridad guardada con éxito!\n\n"
+            f"Archivo: {info['nombre']}\n"
+            f"Peso: {info['tamano_texto']}\n"
+            f"Ubicación: {info['ruta_zip']}"
+        )
+
+    def _on_respaldo_err(self, msg: str) -> None:
+        if not shiboken6.isValid(self):
+            return
+        tarea = getattr(self, "_tarea_actual", None)
+        if tarea is not None and tarea.cancelada:
+            return
+        self._tarea_actual = None
+        prog = getattr(self, "_progreso_respaldo", None)
+        if prog is not None and shiboken6.isValid(prog):
+            prog.close()
+        self.btn_crear_respaldo.setEnabled(True)
+        QMessageBox.warning(self, "Error al crear respaldo", f"No se pudo crear el respaldo:\n{msg}")
 
     def obtener_carpeta_destino(self) -> str:
         return self.carpeta_destino

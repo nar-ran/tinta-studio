@@ -1,6 +1,7 @@
 from pathlib import Path
 import shutil
 from typing import Optional
+import shiboken6
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QSlider, QTextEdit, QListWidget, QListWidgetItem, QFileDialog,
@@ -950,66 +951,91 @@ class OCRDialog(QDialog):
             region,
         )
 
-        def on_ok(res: dict):
-            progreso.close()
-            self.btn_reconocer.setEnabled(True)
-            self.btn_reconocer_zona.setEnabled(bool(self._zona_seleccionada))
-
-            nuevo_txt = res.get("texto", "").strip()
-            if anexar and self.txt_resultado.toPlainText().strip():
-                if nuevo_txt:
-                    actual = self.txt_resultado.toPlainText().rstrip()
-                    self.txt_resultado.setPlainText(f"{actual}\n\n{nuevo_txt}")
-                self._cajas_ocr.extend(res.get("cajas") or [])
-            else:
-                self.txt_resultado.setPlainText(nuevo_txt)
-                self._cajas_ocr = list(res.get("cajas") or [])
-
-            self.lbl_preview.establecer_cajas(self._cajas_ocr)
-            self._aplicar_formato_papel_ocr()
-            self.lbl_confianza.setText(f"Confianza media: {res.get('confianza', 0)} %")
-            if not anexar:
-                self.lista_bajas.clear()
-
-            t = ThemeManager.instancia().paleta_actual()
-            detalle = res.get("bajas_detalle") or []
-            if not detalle:
-                for raw in res.get("bajas", []):
-                    partes = str(raw).rsplit("(", 1)
-                    pal = partes[0].strip()
-                    pct = 65.0
-                    if len(partes) == 2:
-                        try:
-                            pct = float(partes[1].rstrip("%) "))
-                        except ValueError:
-                            pct = 65.0
-                    detalle.append({"palabra": pal, "conf": pct, "alternativas": []})
-
-            combinado = (self._palabras_dudosas + detalle) if anexar else detalle
-            self._resaltar_dudosas_en_texto(combinado)
-            for item_d in detalle:
-                pal = str(item_d.get("palabra", "")).strip()
-                conf = float(item_d.get("conf", 70))
-                alts = item_d.get("alternativas") or []
-                alt_txt = f"  →  {', '.join(alts)}" if alts else ""
-                txt = f"{pal}{alt_txt}  ({int(round(conf))} %)"
-                li = QListWidgetItem(txt)
-                li.setData(Qt.ItemDataRole.UserRole, pal)
-                color_ic = t["red"] if conf < 60 else t["gold"]
-                li.setIcon(obtener_icono("ph.warning", color=color_ic, tamano=14))
-                self.lista_bajas.addItem(li)
-
-        def on_err(msg: str):
-            progreso.close()
-            self.btn_reconocer.setEnabled(True)
-            self.btn_reconocer_zona.setEnabled(bool(self._zona_seleccionada))
-            QMessageBox.information(self, "OCR local", msg)
-
-        progreso.canceled.connect(lambda: setattr(tarea, "cancelada", True))
-        tarea.signals.terminado.connect(on_ok)
-        tarea.signals.error.connect(on_err)
+        self._progreso_ocr = progreso
+        self._ocr_anexar = anexar
         self._tarea_ocr = tarea
+        progreso.canceled.connect(self._on_ocr_cancelado)
+        tarea.signals.terminado.connect(self._on_ocr_ok, Qt.ConnectionType.QueuedConnection)
+        tarea.signals.error.connect(self._on_ocr_err, Qt.ConnectionType.QueuedConnection)
         QThreadPool.globalInstance().start(tarea)
+
+    def _on_ocr_cancelado(self) -> None:
+        if getattr(self, "_tarea_ocr", None) is not None:
+            self._tarea_ocr.cancelar()
+        self.btn_reconocer.setEnabled(True)
+        self.btn_reconocer_zona.setEnabled(bool(self._zona_seleccionada))
+
+    def _on_ocr_ok(self, res: dict) -> None:
+        if not shiboken6.isValid(self):
+            return
+        tarea = getattr(self, "_tarea_ocr", None)
+        if tarea is not None and tarea.cancelada:
+            return
+        self._tarea_ocr = None
+        prog = getattr(self, "_progreso_ocr", None)
+        if prog is not None and shiboken6.isValid(prog):
+            prog.close()
+        self.btn_reconocer.setEnabled(True)
+        self.btn_reconocer_zona.setEnabled(bool(self._zona_seleccionada))
+
+        anexar = bool(getattr(self, "_ocr_anexar", False))
+        nuevo_txt = res.get("texto", "").strip()
+        if anexar and self.txt_resultado.toPlainText().strip():
+            if nuevo_txt:
+                actual = self.txt_resultado.toPlainText().rstrip()
+                self.txt_resultado.setPlainText(f"{actual}\n\n{nuevo_txt}")
+            self._cajas_ocr.extend(res.get("cajas") or [])
+        else:
+            self.txt_resultado.setPlainText(nuevo_txt)
+            self._cajas_ocr = list(res.get("cajas") or [])
+
+        self.lbl_preview.establecer_cajas(self._cajas_ocr)
+        self._aplicar_formato_papel_ocr()
+        self.lbl_confianza.setText(f"Confianza media: {res.get('confianza', 0)} %")
+        if not anexar:
+            self.lista_bajas.clear()
+
+        t = ThemeManager.instancia().paleta_actual()
+        detalle = res.get("bajas_detalle") or []
+        if not detalle:
+            for raw in res.get("bajas", []):
+                partes = str(raw).rsplit("(", 1)
+                pal = partes[0].strip()
+                pct = 65.0
+                if len(partes) == 2:
+                    try:
+                        pct = float(partes[1].rstrip("%) "))
+                    except ValueError:
+                        pct = 65.0
+                detalle.append({"palabra": pal, "conf": pct, "alternativas": []})
+
+        combinado = (self._palabras_dudosas + detalle) if anexar else detalle
+        self._resaltar_dudosas_en_texto(combinado)
+        for item_d in detalle:
+            pal = str(item_d.get("palabra", "")).strip()
+            conf = float(item_d.get("conf", 70))
+            alts = item_d.get("alternativas") or []
+            alt_txt = f"  →  {', '.join(alts)}" if alts else ""
+            txt = f"{pal}{alt_txt}  ({int(round(conf))} %)"
+            li = QListWidgetItem(txt)
+            li.setData(Qt.ItemDataRole.UserRole, pal)
+            color_ic = t["red"] if conf < 60 else t["gold"]
+            li.setIcon(obtener_icono("ph.warning", color=color_ic, tamano=14))
+            self.lista_bajas.addItem(li)
+
+    def _on_ocr_err(self, msg: str) -> None:
+        if not shiboken6.isValid(self):
+            return
+        tarea = getattr(self, "_tarea_ocr", None)
+        if tarea is not None and tarea.cancelada:
+            return
+        self._tarea_ocr = None
+        prog = getattr(self, "_progreso_ocr", None)
+        if prog is not None and shiboken6.isValid(prog):
+            prog.close()
+        self.btn_reconocer.setEnabled(True)
+        self.btn_reconocer_zona.setEnabled(bool(self._zona_seleccionada))
+        QMessageBox.information(self, "OCR local", msg)
 
     def _insertar(self):
         texto = self.txt_resultado.toPlainText().strip()
