@@ -208,8 +208,8 @@ class PreferencesDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("PreferencesDialog")
         self.setWindowTitle("Preferencias")
-        self.resize(1000, 640)
-        self.setMinimumSize(880, 560)
+        self.resize(1120, 660)
+        self.setMinimumSize(960, 580)
         self.ruta_proyecto = ruta_proyecto
         self.carpeta_respaldos = carpeta_respaldos or (
             str(obtener_carpeta_respaldos_defecto(ruta_proyecto)) if ruta_proyecto else ""
@@ -278,7 +278,7 @@ class PreferencesDialog(QDialog):
 
         nav = QFrame()
         nav.setObjectName("pref_nav")
-        nav.setFixedWidth(210)
+        nav.setFixedWidth(250)
         nav_lay = QVBoxLayout(nav)
         nav_lay.setContentsMargins(8, 12, 8, 12)
         nav_lay.setSpacing(2)
@@ -289,6 +289,7 @@ class PreferencesDialog(QDialog):
         secciones = [
             ("Apariencia", "ph.palette"),
             ("Herramientas literarias", "ri.quill-pen-line"),
+            ("Plantilla de proyecto", "ph.books"),
             ("Seguridad y respaldo", "ph.shield-check"),
             ("Atajos de teclado", "ph.keyboard"),
         ]
@@ -308,11 +309,13 @@ class PreferencesDialog(QDialog):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self._crear_tab_apariencia())
         self.stack.addWidget(self._crear_tab_inspector())
+        self.stack.addWidget(self._crear_tab_plantilla())
         self.stack.addWidget(self._crear_tab_seguridad())
         self.stack.addWidget(self._crear_tab_atajos())
         scroll.setWidget(self.stack)
@@ -665,22 +668,6 @@ class PreferencesDialog(QDialog):
         self.input_muletillas.setPlaceholderText(", ".join(MULETILLAS_DEFECTO))
         layout.addWidget(self.input_muletillas)
 
-        lbl_cat = QLabel("CATÁLOGOS PREDETERMINADOS PARA PROYECTOS NUEVOS")
-        lbl_cat.setObjectName("pref_sec_titulo")
-        layout.addWidget(lbl_cat)
-
-        self.catalogo_pred_editor = CatalogoEditorWidget(catalogos=obtener_catalogos_predeterminados())
-        self.catalogo_pred_editor.setMinimumHeight(230)
-        layout.addWidget(self.catalogo_pred_editor)
-
-        fila_cp = QHBoxLayout()
-        self.btn_copiar_cat_proyecto = QPushButton("Usar los catálogos de este proyecto como predeterminados")
-        self.btn_copiar_cat_proyecto.setEnabled(bool(self.ruta_proyecto))
-        self.btn_copiar_cat_proyecto.clicked.connect(self._copiar_catalogos_del_proyecto)
-        fila_cp.addWidget(self.btn_copiar_cat_proyecto)
-        fila_cp.addStretch(1)
-        layout.addLayout(fila_cp)
-
         pie = QHBoxLayout()
         pie.setSpacing(6)
         ic_esc = QLabel()
@@ -692,6 +679,37 @@ class PreferencesDialog(QDialog):
         pie.addStretch(1)
         layout.addLayout(pie)
         layout.addStretch(1)
+        return w
+
+    def _crear_tab_plantilla(self) -> QWidget:
+        w = QWidget()
+        layout = QVBoxLayout(w)
+        layout.setContentsMargins(26, 22, 26, 22)
+        layout.setSpacing(12)
+
+        lbl_tit = QLabel("PLANTILLA DE PROYECTO")
+        lbl_tit.setObjectName("pref_sec_titulo")
+        layout.addWidget(lbl_tit)
+
+        lbl_sub = QLabel(
+            "Roles, vínculos y tipos de sección con los que nacen tus libros nuevos. "
+            "Cada libro puede cambiarlos en Propiedades del proyecto."
+        )
+        lbl_sub.setObjectName("pref_subtitulo")
+        lbl_sub.setWordWrap(True)
+        layout.addWidget(lbl_sub)
+
+        self.catalogo_pred_editor = CatalogoEditorWidget(catalogos=obtener_catalogos_predeterminados())
+        self.catalogo_pred_editor.setMinimumHeight(320)
+        layout.addWidget(self.catalogo_pred_editor, 1)
+
+        fila_cp = QHBoxLayout()
+        self.btn_copiar_cat_proyecto = QPushButton("Usar los catálogos de este proyecto como predeterminados")
+        self.btn_copiar_cat_proyecto.setVisible(bool(self.ruta_proyecto))
+        self.btn_copiar_cat_proyecto.clicked.connect(self._copiar_catalogos_del_proyecto)
+        fila_cp.addWidget(self.btn_copiar_cat_proyecto)
+        fila_cp.addStretch(1)
+        layout.addLayout(fila_cp)
         return w
 
     def _copiar_catalogos_del_proyecto(self):

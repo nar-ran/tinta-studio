@@ -121,6 +121,7 @@ class ProjectPropertiesDialog(QDialog):
             catalogos=datos.get("catalogos"),
             on_renombrar=self._registrar_renombre,
             on_antes_borrar=self._resolver_borrado,
+            conteo_uso_fn=conteo_uso_fn,
         )
         self.tabs.addTab(self.catalogo_editor, "Catálogos")
         raiz.addWidget(self.tabs, 1)
