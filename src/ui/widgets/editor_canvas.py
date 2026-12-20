@@ -7,13 +7,14 @@ from PySide6.QtWidgets import (
     QWidget, QFileDialog, QMessageBox, QInputDialog,
     QGraphicsView, QGraphicsScene
 )
-from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QSettings, QEvent, QRectF, QPointF
+from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QEvent, QRect, QRectF, QPointF
 from PySide6.QtGui import (
-    QFont, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
+    QFont, QFontMetrics, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
     QPainter, QPainterPath, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor,
     QTextImageFormat, QPalette, QTransform
 )
 
+from src.core.config import obtener_settings
 from src.core.theme_manager import obtener_paleta, ThemeManager
 from src.core.texto import contar_palabras
 from src.core.pagina import FORMATOS_BASE, MARGENES_BASE, mm_a_px
@@ -165,6 +166,13 @@ def _serializar_doc_sin_margenes(doc: QTextDocument) -> str:
     fmt.setLeftMargin(0.0)
     fmt.setRightMargin(0.0)
     clon.rootFrame().setFrameFormat(fmt)
+    if doc.property("_tinta_top_offset"):
+        blk = clon.firstBlock()
+        if blk.isValid():
+            cur = QTextCursor(blk)
+            bfmt = blk.blockFormat()
+            bfmt.setTopMargin(0.0)
+            cur.setBlockFormat(bfmt)
     return _limpiar_tabla_raiz_html(clon.toHtml())
 
 
@@ -194,9 +202,9 @@ class PaginatedTextEdit(QTextEdit):
         self._on_altura_cambiada = None
         self._marcadores_pagina: list[tuple[int, int]] = []
         self._modo_vista_pagina: str = str(
-            QSettings("Tinta Studio", "TintaStudio").value("editor/modo_vista_pagina", "paginas") or "paginas"
+            obtener_settings().value("editor/modo_vista_pagina", "paginas") or "paginas"
         )
-        self.comillas_automaticas = QSettings("Tinta Studio", "TintaStudio").value(
+        self.comillas_automaticas = obtener_settings().value(
             "editor/comillas_automaticas", True, type=bool
         )
         self._fuente_proyecto = "Georgia"
@@ -231,6 +239,8 @@ class PaginatedTextEdit(QTextEdit):
 
     def _aplicar_margenes(self):
         sup, inf, izq, der = self.margenes_px
+        if self._modo_vista_pagina == "paginas" and self._titulo_capitulo:
+            sup = max(float(sup), 40.0 + float(self._altura_titulo_paginas()) + 34.0)
         doc = self.document()
         if doc.documentMargin() != 0:
             doc.setDocumentMargin(0)
@@ -251,6 +261,20 @@ class PaginatedTextEdit(QTextEdit):
         finally:
             if not tenia_undo and estaba_habilitado:
                 doc.setUndoRedoEnabled(True)
+
+    def _altura_titulo_paginas(self) -> int:
+        if not self._titulo_capitulo:
+            return 0
+        fm = QFontMetrics(_fuente_titulo_capitulo())
+        rect = fm.boundingRect(
+            QRect(0, 0, int(ANCHO_HOJA_CONTINUA - 144), 2000),
+            Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignCenter,
+            self._titulo_capitulo,
+        )
+        return max(26, rect.height())
+
+    def _aplicar_desplazamiento_titulo(self) -> None:
+        self._aplicar_margenes()
 
     def setDocument(self, doc: QTextDocument):
         doc_anterior = self.document()
@@ -311,7 +335,7 @@ class PaginatedTextEdit(QTextEdit):
             self.paste()
         finally:
             self._pegar_sin_formato = False
-        self.comillas_automaticas = QSettings("Tinta Studio", "TintaStudio").value(
+        self.comillas_automaticas = obtener_settings().value(
             "editor/comillas_automaticas", True, type=bool
         )
 
@@ -502,6 +526,7 @@ class PaginatedTextEdit(QTextEdit):
             return
         self._ajustando_tamano = True
         try:
+            self._aplicar_margenes()
             if self.document().pageSize() != QSizeF(self.page_w, self.page_h):
                 self.document().setPageSize(QSizeF(self.page_w, self.page_h))
             if self._modo_vista_pagina == "paginas":
@@ -529,6 +554,7 @@ class PaginatedTextEdit(QTextEdit):
 
     def establecer_titulo_capitulo(self, titulo: str) -> None:
         self._titulo_capitulo = str(titulo or "")
+        self._aplicar_desplazamiento_titulo()
         self.viewport().update()
 
     def establecer_marcadores_pagina(self, marcadores: list[tuple[int, int]]) -> None:
@@ -538,6 +564,7 @@ class PaginatedTextEdit(QTextEdit):
     def establecer_modo_vista_pagina(self, modo: str) -> None:
         self._modo_vista_pagina = "infinito" if str(modo or "").lower() == "infinito" else "paginas"
         self._aplicar_color_cursor()
+        self._aplicar_desplazamiento_titulo()
         self.viewport().update()
 
     def _emitir_paginacion(self):
@@ -580,11 +607,12 @@ class PaginatedTextEdit(QTextEdit):
                 vp_painter.drawPath(path)
 
                 if k == 0 and self._titulo_capitulo:
+                    h_tit = float(self._altura_titulo_paginas())
                     vp_painter.save()
                     vp_painter.setPen(ink_col)
                     vp_painter.setFont(f_tit)
                     vp_painter.drawText(
-                        QRectF(72.0, 22.0, float(ANCHO_HOJA_CONTINUA - 144), 36.0),
+                        QRectF(72.0, 40.0, float(ANCHO_HOJA_CONTINUA - 144), h_tit),
                         Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                         self._titulo_capitulo,
                     )
@@ -699,7 +727,7 @@ class EditorCanvas(QFrame):
         self.fuente_defecto = "Georgia"
         self.tamano_defecto = 13
         self.interlineado_defecto = 1.5
-        settings = QSettings("Tinta Studio", "TintaStudio")
+        settings = obtener_settings()
         self._zoom_auto = settings.value("editor/zoom_auto", False, type=bool)
         zoom_guardado = max(50, min(200, settings.value("editor/zoom_pct", 100, type=int)))
         self._zoom_elegido_pct = zoom_guardado
@@ -1043,7 +1071,7 @@ class EditorCanvas(QFrame):
             self._zoom_auto_por_estrechez = False
         self._zoom_factor = zoom_pct / 100.0
         if guardar:
-            settings = QSettings("Tinta Studio", "TintaStudio")
+            settings = obtener_settings()
             settings.setValue("editor/zoom_pct", zoom_pct)
             settings.setValue("editor/zoom_auto", auto)
         self.scroll_area.setTransform(QTransform.fromScale(self._zoom_factor, self._zoom_factor))
@@ -1810,15 +1838,13 @@ class EditorCanvas(QFrame):
 
     def establecer_modo_vista_pagina(self, modo: str) -> None:
         m = "infinito" if str(modo or "").lower() == "infinito" else "paginas"
-        QSettings("Tinta Studio", "TintaStudio").setValue("editor/modo_vista_pagina", m)
+        obtener_settings().setValue("editor/modo_vista_pagina", m)
         self._export_pag_cache_key = None
         self.editor_texto.establecer_modo_vista_pagina(m)
         self._actualizar_modo_vista_widgets()
         self._emitir_paginacion_export()
 
     def total_paginas(self) -> int:
-        if self.modo_vista_pagina() == "paginas":
-            return max(1, self.editor_texto.document().pageCount())
         _, total, _ = self._asegurar_doc_exportacion()
         return total
 
@@ -1832,7 +1858,7 @@ class EditorCanvas(QFrame):
 
     def establecer_corrector_activo(self, activo: bool) -> None:
         self._highlighter.establecer_activo(activo)
-        QSettings("Tinta Studio", "TintaStudio").setValue("editor/corrector_ortografico", activo)
+        obtener_settings().setValue("editor/corrector_ortografico", activo)
 
     def establecer_listas_corrector(self, ignoradas: list[str], diccionario: list[str]) -> None:
         self._highlighter.corrector.establecer_ignoradas_proyecto(ignoradas)

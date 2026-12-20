@@ -1,11 +1,12 @@
 """Pruebas de regresión Ronda 5 Bloque A (R5-01..R5-04): Hoja continua, zoom visual y paginación."""
 
 import sqlite3
-from PySide6.QtCore import QPointF, QSettings, Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QTextCursor
 
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
+from src.core.config import obtener_settings
 
 
 def _generar_capitulo_largo(palabras_objetivo: int = 2250) -> str:
@@ -19,7 +20,7 @@ def _generar_capitulo_largo(palabras_objetivo: int = 2250) -> str:
 
 
 def test_r5_01_a_04_hoja_zoom_lineas_y_paginacion_capitulo_largo(qtbot, tmp_path):
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     settings.remove("editor/zoom_pct")
     settings.remove("editor/zoom_auto")
 

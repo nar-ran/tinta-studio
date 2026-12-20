@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sqlite3
 
-from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QLabel
 
 from src.core.literary_analysis import calcular_tiempo_lectura_minutos, detectar_muletillas
@@ -12,6 +11,7 @@ from src.database.connection import crear_nuevo_proyecto
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.main_window import MainWindow
 from src.ui.widgets.character_graph_view import _PersonajeDialog
+from src.core.config import obtener_settings
 
 
 def test_r5_16_muletillas_y_tiempo_lectura_capitulo_largo(qtbot, tmp_path):
@@ -46,7 +46,7 @@ def test_r5_16_muletillas_y_tiempo_lectura_capitulo_largo(qtbot, tmp_path):
     assert encontrado
 
     # Editar lista de muletillas desde Preferencias
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     prev = settings.value("herramientas/muletillas", "")
     try:
         dlg = PreferencesDialog()
@@ -119,7 +119,7 @@ def test_r5_17_linea_de_tiempo_orden_interno_y_hitos(qtbot, tmp_path):
 
 
 def test_r5_18_checklist_arcos_libro_y_episodica(qtbot, tmp_path):
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     prev_arcos = settings.value("inspector/arcos", False, type=bool)
     try:
         settings.setValue("inspector/arcos", False)

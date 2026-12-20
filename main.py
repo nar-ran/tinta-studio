@@ -4,9 +4,10 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QLibraryInfo, QSettings, QTranslator
+from PySide6.QtCore import QLibraryInfo, QTranslator
 from PySide6.QtWidgets import QApplication, QDialog
 
+from src.core.config import obtener_settings
 from src.core.icon_manager import obtener_icono_app
 from src.core.modelo import CursorManoFilter
 from src.core.theme_manager import ThemeManager
@@ -52,7 +53,7 @@ def main():
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    idioma = str(QSettings("Tinta Studio", "TintaStudio").value("ui/idioma", "es") or "es").strip()
+    idioma = str(obtener_settings().value("ui/idioma", "es") or "es").strip()
     traductor_qt = QTranslator(app)
     ruta_trad = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
     if traductor_qt.load(f"qtbase_{idioma}", ruta_trad) or traductor_qt.load("qtbase_es", ruta_trad):

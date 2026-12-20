@@ -4,8 +4,9 @@ from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QComboBox, QFontComboBox, QMenu, QMenuBar, QButtonGroup, QToolButton, QSizePolicy
 )
-from PySide6.QtCore import Signal, Qt, QSettings, QSize, QSignalBlocker, QTimer
+from PySide6.QtCore import Signal, Qt, QSize, QSignalBlocker, QTimer
 from PySide6.QtGui import QCursor, QAction, QActionGroup, QFont, QKeySequence
+from src.core.config import obtener_settings
 from src.core.icon_manager import obtener_icono
 from src.core.theme_manager import obtener_paleta, ThemeManager
 from src.ui.widgets.overflow_bar import BarraConOverflow
@@ -480,7 +481,7 @@ class TopBar(QFrame):
         menu.addSeparator()
 
         modo_pag_guardado = str(
-            QSettings("Tinta Studio", "TintaStudio").value("editor/modo_vista_pagina", "paginas") or "paginas"
+            obtener_settings().value("editor/modo_vista_pagina", "paginas") or "paginas"
         )
         self._grupo_vista_pagina = QActionGroup(self)
         self._grupo_vista_pagina.setExclusive(True)

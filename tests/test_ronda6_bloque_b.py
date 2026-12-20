@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
 import src.core.theme_manager as tm_mod
@@ -18,6 +17,7 @@ from src.core.theme_manager import (
 )
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
+from src.core.config import obtener_settings
 
 
 RUTA_ROSA = Path(__file__).resolve().parent.parent.parent / "Tinta Rosa.json"
@@ -49,7 +49,7 @@ def test_r6_05_papel_por_defecto_auto_y_validacion_json(tmp_path, monkeypatch):
     assert norm2["paper_ink"] == norm2["ink"]
 
     # 3. "auto" es la opción por defecto en ThemeManager cuando no hay clave previa
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     prev_papel = settings.value("papel", None)
     try:
         settings.remove("papel")

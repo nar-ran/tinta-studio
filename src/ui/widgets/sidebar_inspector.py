@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from PySide6.QtCore import QPoint, QRect, QSettings, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QPainter, QTextBlockFormat, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.core.config import obtener_settings
 from src.core.literary_analysis import (
     MULETILLAS_DEFECTO,
     analizar_ritmo_detallado,
@@ -547,7 +548,7 @@ class SidebarInspector(QFrame):
         self.input_notas.setFixedHeight(max(88, min(220, doc_h)))
 
     def cargar_visibilidad_desde_settings(self):
-        settings = QSettings("Tinta Studio", "TintaStudio")
+        settings = obtener_settings()
         self._sinonimos_habilitados = settings.value("inspector/sinonimos", True, type=bool)
         self.aplicar_visibilidad_secciones({
             "ritmo": settings.value("inspector/ritmo", True, type=bool),
@@ -750,7 +751,7 @@ class SidebarInspector(QFrame):
                     w.deleteLater()
 
             reps = detectar_repeticiones_cercanas(texto, top_n=12, nombres_personajes=nombres_personajes)
-            settings = QSettings("Tinta Studio", "TintaStudio")
+            settings = obtener_settings()
             raw_mul = str(settings.value("herramientas/muletillas", "") or "").strip()
             lista_mul = [m.strip() for m in raw_mul.split(",") if m.strip()] if raw_mul else MULETILLAS_DEFECTO
             muls = detectar_muletillas(texto, lista_muletillas=lista_mul, top_n=6)

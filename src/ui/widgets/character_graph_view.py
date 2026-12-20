@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QCheckBox, QButtonGroup, QSizePolicy, QStyle, QStyleOptionSlider,
     QCompleter, QToolTip
 )
-from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QSettings, QEvent, QStringListModel
+from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QEvent, QStringListModel
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
     QCursor, QPolygonF, QPainterPath, QIcon, QPixmap
@@ -21,6 +21,7 @@ from src.core.catalogos import (
     catalogos_por_defecto_fabrica,
     resolver_color_rol,
 )
+from src.core.config import obtener_settings
 from src.core.icon_manager import obtener_icono
 from src.core.menciones_service import alias_por_defecto, resumir_apariciones_personaje
 from src.core.narrative_graph import (
@@ -1830,14 +1831,14 @@ class CharacterGraphView(QFrame):
         self.splitter_grafo.addWidget(self.panel_ficha)
         self.splitter_grafo.setStretchFactor(0, 1)
         self.splitter_grafo.setStretchFactor(1, 0)
-        settings = QSettings("Tinta Studio", "TintaStudio")
+        settings = obtener_settings()
         tam_grafo = settings.value("ui/splitter_grafo")
         if isinstance(tam_grafo, list) and len(tam_grafo) == 2:
             self.splitter_grafo.setSizes([int(x) for x in tam_grafo])
         else:
             self.splitter_grafo.setSizes([820, 268])
         self.splitter_grafo.splitterMoved.connect(
-            lambda: QSettings("Tinta Studio", "TintaStudio").setValue("ui/splitter_grafo", self.splitter_grafo.sizes())
+            lambda: obtener_settings().setValue("ui/splitter_grafo", self.splitter_grafo.sizes())
         )
         self.stack_grafo_tl = QStackedWidget()
         self.stack_grafo_tl.addWidget(self.splitter_grafo)
@@ -2312,6 +2313,23 @@ class CharacterGraphView(QFrame):
                 return True
         return False
 
+    def _primera_aparicion_efectiva(self, n: dict) -> tuple[int, int | None, int]:
+        pos_campo = self.grafo.pos_capitulo(n.get("primera_aparicion", 1))
+        nid = n.get("id")
+        pres_manual = n.get("presencia_manual") or {}
+        incluir = {str(x) for x in (pres_manual.get("incluir") or [])}
+        excluir = {str(x) for x in (pres_manual.get("excluir") or [])}
+        m_pj = self._menciones_por_pj.get(nid, {}) if nid else {}
+        pos_detect: int | None = None
+        for idx, cap in enumerate(self.capitulos_info or []):
+            cid = str(cap.get("id", "") or "")
+            cant = int((m_pj.get(cid) or {}).get("cantidad", 0))
+            if (cant > 0 or cid in incluir) and (cid not in excluir):
+                pos_detect = idx + 1
+                break
+        pos_ef = min(pos_campo, pos_detect) if pos_detect is not None else pos_campo
+        return pos_campo, pos_detect, pos_ef
+
     def _evaluar_visibilidad_nodo(self, n: dict, res_m: dict) -> tuple[bool, bool]:
         """Devuelve (visible, atenuado_acumulado) según categoría, filtro mundo y modo de vista."""
         cat = n.get("categoria") or "Personaje"
@@ -2341,7 +2359,8 @@ class CharacterGraphView(QFrame):
             if nid and self._tiene_relacion_en_capitulo(nid, self.capitulo_activo):
                 return True, False
             return False, False
-        visible_cap = self.grafo.pos_capitulo(n.get("primera_aparicion", 1)) <= self.capitulo_activo
+        _, _, pos_ef = self._primera_aparicion_efectiva(n)
+        visible_cap = pos_ef <= self.capitulo_activo
         if not visible_cap:
             return False, False
         return True, (not presente)
@@ -2542,7 +2561,11 @@ class CharacterGraphView(QFrame):
         for clave_slot, btn in self.btns_vital.items():
             btn.setText(self._mapa_estados_actual[clave_slot])
 
+        pos_campo, pos_detect, pos_ef = self._primera_aparicion_efectiva(pj)
         estado_vital, cap_cambio = self.grafo.obtener_estado_en_capitulo(pj["id"], self.capitulo_activo)
+        if estado_vital is None and self.capitulo_activo >= pos_ef:
+            estado_vital = pj.get("estado_vital") or estados_cat[0]
+            cap_cambio = pos_ef
         if estado_vital is None:
             for btn in self.btns_vital.values():
                 btn.setAutoExclusive(False)
@@ -2578,8 +2601,25 @@ class CharacterGraphView(QFrame):
         if res_m["primera_idx"] is not None:
             self.lbl_ficha_aparicion.setText(self._etiq_cap(res_m["primera_idx"]))
         else:
-            cap_ap = self.grafo.pos_capitulo(pj.get("primera_aparicion", 1))
-            self.lbl_ficha_aparicion.setText(self._etiq_cap(cap_ap - 1))
+            self.lbl_ficha_aparicion.setText(self._etiq_cap(pos_campo - 1))
+
+        if pos_detect is not None and pos_detect < pos_campo:
+            btn_usar = QPushButton(
+                f"Se le nombra antes, en {self._etiq_cap(pos_detect - 1)} · Usar como primera aparición"
+            )
+            btn_usar.setObjectName("btn_usar_primera_ap")
+            btn_usar.setFlat(True)
+            btn_usar.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            btn_usar.setStyleSheet(
+                f"text-align: left; border: none; padding: 0; background: transparent; "
+                f"color: {self.paleta['dim']}; font-size: 11px; text-decoration: underline;"
+            )
+            btn_usar.clicked.connect(
+                lambda _=False, pid=pj["id"], p_nueva=pos_detect: self._usar_deteccion_como_primera_aparicion(
+                    pid, p_nueva
+                )
+            )
+            self.layout_apariciones.addWidget(btn_usar)
 
         u_idx = res_m["ultima_idx"]
         if u_idx is None:
@@ -2806,6 +2846,11 @@ class CharacterGraphView(QFrame):
                         }
                     fila.clicked.connect(lambda _checked=False, d=rel_data: self._editar_relacion_dialogo(d))
                     self.layout_relaciones.addWidget(fila)
+
+    def _usar_deteccion_como_primera_aparicion(self, pid: str, pos_nueva: int) -> None:
+        self.grafo.actualizar_personaje(pid, primera_aparicion=self.grafo.id_capitulo_en_pos(pos_nueva))
+        self.refrescar_grafo()
+        self.grafo_modificado.emit()
 
     def _al_cambiar_recurrente_ficha(self, checked: bool):
         if not self.personaje_seleccionado_id:

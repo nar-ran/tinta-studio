@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -12,6 +12,7 @@ import src.ui.widgets.editor_canvas as ec_mod
 from src.core.theme_manager import ThemeManager
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
+from src.core.config import obtener_settings
 
 DIR_CAPTURAS_R7_A = Path(__file__).resolve().parent.parent / "captures" / "r7" / "bloque_a"
 
@@ -32,7 +33,7 @@ def _texto_multipagina() -> str:
 def test_r7_01_seleccion_raton_y_menu_en_modo_paginas(qtbot, tmp_path):
     assert not hasattr(ec_mod, "_VistaPaginadaWidget")
 
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     prev_modo = settings.value("editor/modo_vista_pagina", "paginas")
     prev_corr = settings.value("editor/corrector_ortografico", False, type=bool)
     tm = ThemeManager.instancia()

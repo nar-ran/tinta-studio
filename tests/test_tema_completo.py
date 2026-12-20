@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
 import src.core.theme_manager as tm_mod
@@ -16,6 +15,7 @@ from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.launcher_dialog import LauncherDialog
 from src.ui.main_window import MainWindow
 from src.ui.widgets.character_graph_view import _PersonajeDialog, _RelacionDialog
+from src.core.config import obtener_settings
 
 
 RUTA_ROSA = Path(__file__).resolve().parent.parent.parent / "Tinta Rosa.json"
@@ -148,4 +148,4 @@ def test_r6_06_a_08_recorrido_completo_rosa_y_tinta(qtbot, tmp_path, monkeypatch
             TEMAS_USUARIO.discard(tid)
         tm.establecer_tema(tema_prev if tema_prev in TEMAS else "pergamino")
         tm.establecer_papel(papel_prev)
-        QSettings("Tinta Studio", "TintaStudio").setValue("papel", papel_prev)
+        obtener_settings().setValue("papel", papel_prev)

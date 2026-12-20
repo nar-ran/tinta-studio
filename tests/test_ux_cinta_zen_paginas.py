@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings
 from PySide6.QtGui import QPalette
 
 from src.core.theme_manager import PAPELES_COLORES, ThemeManager
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
+from src.core.config import obtener_settings
 
 
 def test_cinta_margen_inferior_zen_en_personajes_y_modo_paginas(qtbot, tmp_path):
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     prev_modo = settings.value("editor/modo_vista_pagina", "paginas")
     try:
         settings.setValue("editor/modo_vista_pagina", "paginas")

@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 
 from docx import Document
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
@@ -20,6 +20,7 @@ from src.database.repository import asegurar_migrado_bd, cargar_catalogos_bd, gu
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.dialogs.project_properties_dialog import ProjectPropertiesDialog
 from src.ui.main_window import MainWindow
+from src.core.config import obtener_settings
 
 DIR_CAPTURAS_R7_E = Path(__file__).resolve().parent.parent / "captures" / "r7" / "bloque_e"
 
@@ -50,7 +51,7 @@ def test_r7_07_migracion_v11_y_ida_y_vuelta(tmp_path):
 
 
 def test_r7_07_rol_mentor_seccion_interludio_y_preferencias(qtbot, tmp_path):
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     prev_cat = settings.value("catalogos/predeterminados_json", "")
     tm = ThemeManager.instancia()
     prev_tema = tm.tema_actual()

@@ -1,6 +1,5 @@
 """Pruebas de regresión Ronda 4 Bloque A (R4-01..R4-05)."""
 
-from PySide6.QtCore import QSettings
 from PySide6.QtGui import QColor
 
 from src.core.spellcheck import CorrectorOrtograficoES
@@ -8,6 +7,7 @@ from src.core.theme_manager import TEMAS, ThemeManager, obtener_paleta
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.main_window import MainWindow
+from src.core.config import obtener_settings
 
 
 def _luminancia(c: QColor) -> float:
@@ -94,7 +94,7 @@ def test_r4_02_sombra_hoja_gaussiana_sin_escalones_ni_linea_dura(qtbot, tmp_path
 
 
 def test_r4_03_y_05_inspector_sin_desborde_pastillas_y_topbar(qtbot, tmp_path):
-    QSettings("Tinta Studio", "TintaStudio").setValue("inspector/sinonimos", True)
+    obtener_settings().setValue("inspector/sinonimos", True)
     db = tmp_path / "inspector_r4.tinta"
     crear_nuevo_proyecto(db, "Inspector")
     win = MainWindow(ruta_proyecto=str(db))
@@ -156,7 +156,7 @@ def test_r4_04_corrector_hunspell_apagado_por_defecto_y_menu_contextual(qtbot, t
     marcadas = [p for p in palabras if not corr.es_valida(p)]
     assert len(marcadas) / len(palabras) < 0.02
 
-    QSettings("Tinta Studio", "TintaStudio").remove("editor/corrector_ortografico")
+    obtener_settings().remove("editor/corrector_ortografico")
     db = tmp_path / "ort_r4.tinta"
     crear_nuevo_proyecto(db, "Ortografía")
     win = MainWindow(ruta_proyecto=str(db))

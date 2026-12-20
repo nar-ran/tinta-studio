@@ -1,16 +1,16 @@
 """Pruebas de regresión Ronda 3 Bloque C (R3-13..R3-14): lienzo continuo y corrector."""
 
-from PySide6.QtCore import QSettings
 from PySide6.QtGui import QPalette, QTextCharFormat, QTextFormat
 
 from src.core.theme_manager import obtener_paleta
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
 from src.ui.widgets.editor_canvas import EditorCanvas
+from src.core.config import obtener_settings
 
 
 def test_r3_13_lienzo_continuo_680px_100pct_sangria_y_estimacion_paginas(qtbot, tmp_path):
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     settings.remove("editor/zoom_pct")
     settings.remove("editor/zoom_auto")
 

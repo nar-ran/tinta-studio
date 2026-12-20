@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
 from src.core.theme_manager import ThemeManager
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
+from src.core.config import obtener_settings
 
 DIR_CAPTURAS_R7_C = Path(__file__).resolve().parent.parent / "captures" / "r7" / "bloque_c"
 
@@ -38,7 +39,7 @@ def _verificar_sin_solapes(barra: QWidget, contexto: str) -> None:
 
 
 def test_r7_03_ventanas_pequenas_overflow_paneles_y_autozoom(qtbot, tmp_path):
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     prev_zoom = settings.value("editor/zoom_pct", 100, type=int)
     prev_auto = settings.value("editor/zoom_auto", False, type=bool)
     tm = ThemeManager.instancia()

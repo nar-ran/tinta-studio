@@ -2,7 +2,6 @@ from datetime import date
 import os
 import sqlite3
 
-from PySide6.QtCore import QSettings
 
 from src.core.backup_service import listar_respaldos
 from src.core.literary_analysis import (
@@ -13,6 +12,7 @@ from src.core.literary_analysis import (
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.main_window import MainWindow
+from src.core.config import obtener_settings
 
 
 def test_r2_29_selector_idioma_deshabilitado_con_proximamente(qtbot):
@@ -34,7 +34,7 @@ def test_r2_30_respaldo_automatico_al_cerrar_y_rotacion_de_copias(qtbot, tmp_pat
         z.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
         os.utime(z, (1700000000 + i * 10, 1700000000 + i * 10))
 
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     prev_modo = settings.value("seguridad/respaldo_auto", "nunca")
     prev_copias = settings.value("seguridad/copias_conservar", 10)
     try:

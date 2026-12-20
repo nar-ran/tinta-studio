@@ -5,8 +5,7 @@ from __future__ import annotations
 import copy
 import json
 
-from PySide6.QtCore import QSettings
-
+from src.core.config import obtener_settings
 from src.core.narrative_graph import RELACIONES_POR_CATEGORIA, ROLES_COLOR
 
 COLORES_TEMA_ROL: tuple[tuple[str, str], ...] = (
@@ -80,7 +79,7 @@ def normalizar_catalogos(raw: dict | None) -> dict[str, list[dict]]:
 
 
 def obtener_catalogos_predeterminados() -> dict[str, list[dict]]:
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     raw_txt = str(settings.value("catalogos/predeterminados_json", "") or "").strip()
     if not raw_txt:
         return catalogos_por_defecto_fabrica()
@@ -93,7 +92,7 @@ def obtener_catalogos_predeterminados() -> dict[str, list[dict]]:
 
 def guardar_catalogos_predeterminados(catalogos: dict[str, list[dict]]) -> None:
     norm = normalizar_catalogos(catalogos)
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     settings.setValue("catalogos/predeterminados_json", json.dumps(norm, ensure_ascii=False))
 
 

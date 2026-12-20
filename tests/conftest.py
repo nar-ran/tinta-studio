@@ -1,16 +1,40 @@
 import os
 from pathlib import Path
+
 import pytest
+from PySide6.QtCore import QSettings
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+_GUARDIA_VALOR_ORIGINAL: object = None
+
+
+def pytest_sessionstart(session):
+    """Lee la configuración real de la usuaria antes de correr la suite (R9-04 guardia)."""
+    global _GUARDIA_VALOR_ORIGINAL
+    nativo = QSettings(QSettings.Format.NativeFormat, QSettings.Scope.UserScope, "Tinta Studio", "TintaStudio")
+    _GUARDIA_VALOR_ORIGINAL = nativo.value("tema", None)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Verifica que ningún test haya alterado la configuración real de la usuaria."""
+    nativo = QSettings(QSettings.Format.NativeFormat, QSettings.Scope.UserScope, "Tinta Studio", "TintaStudio")
+    actual = nativo.value("tema", None)
+    assert actual == _GUARDIA_VALOR_ORIGINAL, (
+        f"La suite modificó el tema real en el registro: {_GUARDIA_VALOR_ORIGINAL!r} -> {actual!r}"
+    )
 
 
 @pytest.fixture(autouse=True)
 def aislar_home_usuario(tmp_path, monkeypatch):
-    """Redirige Path.home() y rutas de configuración a una carpeta temporal en todos los tests."""
+    """Redirige Path.home(), TINTA_CONFIG_DIR y ThemeManager a carpetas temporales."""
     home_falso = tmp_path / "home"
     home_falso.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home_falso))
+
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("TINTA_CONFIG_DIR", str(cfg_dir))
 
     import src.core.history_manager as hm
     monkeypatch.setattr(hm, "RUTA_HISTORIAL", home_falso / ".tinta_studio" / "recientes.json")
@@ -18,4 +42,7 @@ def aislar_home_usuario(tmp_path, monkeypatch):
     import src.core.pagina as pg
     monkeypatch.setattr(pg, "RUTA_FORMATOS_USUARIO", home_falso / ".tinta_studio" / "formatos_pagina.json")
 
-    return home_falso
+    import src.core.theme_manager as tm_mod
+    tm_mod.ThemeManager._instancia = None
+    yield home_falso
+    tm_mod.ThemeManager._instancia = None

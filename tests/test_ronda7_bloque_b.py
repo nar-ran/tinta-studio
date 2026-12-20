@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication
 
 from src.core.theme_manager import ThemeManager
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
+from src.core.config import obtener_settings
 
 DIR_CAPTURAS_R7_B = Path(__file__).resolve().parent.parent / "captures" / "r7" / "bloque_b"
 
@@ -20,7 +20,7 @@ def _dist_color(c1: QColor, c2: QColor) -> int:
 
 
 def test_r7_02_fondo_unico_canvas_sin_marco_alrededor_de_hoja(qtbot, tmp_path):
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     prev_modo = settings.value("editor/modo_vista_pagina", "paginas")
     tm = ThemeManager.instancia()
     prev_tema = tm.tema_actual()

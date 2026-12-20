@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from PySide6.QtCore import QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton, QButtonGroup, QComboBox, QDialog, QFileDialog,
@@ -14,6 +14,7 @@ from src.core.backup_service import (
     obtener_carpeta_respaldos_defecto,
     obtener_ultimo_respaldo,
 )
+from src.core.config import obtener_settings
 from src.core.icon_manager import obtener_icono
 from src.core.catalogos import guardar_catalogos_predeterminados, obtener_catalogos_predeterminados
 from src.core.literary_analysis import MULETILLAS_DEFECTO
@@ -216,8 +217,10 @@ class PreferencesDialog(QDialog):
         )
         self.atajos_info = atajos_info or []
         self.antes_de_respaldar = antes_de_respaldar
-        self._settings = QSettings("Tinta Studio", "TintaStudio")
+        self._settings = obtener_settings()
         self._tm = ThemeManager.instancia()
+        self._tema_inicial = self._tm.tema_actual()
+        self._papel_inicial = self._tm.papel_actual()
         self._qss_custom = self._tm.qss_personalizado_path()
         self._herr_icon_labels: list[tuple[QLabel, str, Interruptor]] = []
 
@@ -541,6 +544,9 @@ class PreferencesDialog(QDialog):
                 idx_p = self.combo_papel.findData(papel_def)
                 if idx_p >= 0:
                     self.combo_papel.setCurrentIndex(idx_p)
+            self._tm.establecer_tema(clave)
+            if papel_def:
+                self._tm.establecer_papel(papel_def)
 
     def _sincronizar_tarjetas_tema(self):
         clave = self.combo_tema.currentData()
@@ -921,6 +927,16 @@ class PreferencesDialog(QDialog):
             )
         self._reconstruir_tarjetas_tema()
         self._seleccionar_tema_tarjeta(norm["id"])
+        self._tema_inicial = norm["id"]
+        self._papel_inicial = self._tm.papel_actual()
+        self._tm.establecer_tema(norm["id"])
+
+    def reject(self):
+        if self._tm.tema_actual() != self._tema_inicial:
+            self._tm.establecer_tema(self._tema_inicial)
+        if self._tm.papel_actual() != self._papel_inicial:
+            self._tm.establecer_papel(self._papel_inicial)
+        super().reject()
 
     def _exportar_tema_actual(self):
         clave = self.combo_tema.currentData() or self._tm.tema_actual()

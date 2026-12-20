@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 import sqlite3
 
-from PySide6.QtCore import QSettings
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication
 
@@ -14,6 +13,7 @@ from src.core.theme_manager import TEMAS, TEMAS_USUARIO, ThemeManager
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
 from src.ui.widgets.editor_canvas import ANCHO_HOJA_CONTINUA, GAP_PAGINAS_PX
+from src.core.config import obtener_settings
 
 
 RAIZ_REPO = Path(__file__).resolve().parent.parent
@@ -41,7 +41,7 @@ def _es_color_cercano(c: QColor, hex_ref: str, tol: int = 12) -> bool:
 
 
 def test_r6_bloque_a_pixeles_margenes_titulo_cortes_y_scroll(qtbot, tmp_path, monkeypatch):
-    settings = QSettings("Tinta Studio", "TintaStudio")
+    settings = obtener_settings()
     prev_modo = settings.value("editor/modo_vista_pagina", "paginas")
     prev_zoom = settings.value("editor/zoom_pct", 100)
     prev_auto = settings.value("editor/zoom_auto", False)

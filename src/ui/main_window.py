@@ -11,8 +11,9 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QFileDialog, QMessageBox, QStackedWidget,
     QSplitter
 )
-from PySide6.QtCore import Qt, QTimer, QSettings, QThreadPool
+from PySide6.QtCore import Qt, QTimer, QThreadPool
 from PySide6.QtGui import QTextDocument, QKeySequence, QAction
+from src.core.config import obtener_settings
 
 from src.core.icon_manager import obtener_icono_app
 from src.core.literary_analysis import franja_horaria_actual
@@ -77,7 +78,7 @@ class MainWindow(QMainWindow):
         self._atajos_info: list[tuple[str, str]] = []
         self.servicio_proyecto = ProyectoService(self)
 
-        settings = QSettings("Tinta Studio", "TintaStudio")
+        settings = obtener_settings()
         auto_ms = int(settings.value("seguridad/autoguardado_ms", 3000))
 
         self._timer_autoguardado = QTimer(self)
@@ -142,14 +143,14 @@ class MainWindow(QMainWindow):
         self.splitter_cuerpo.setStretchFactor(1, 1)
         self.splitter_cuerpo.setStretchFactor(2, 0)
 
-        settings = QSettings("Tinta Studio", "TintaStudio")
+        settings = obtener_settings()
         tams = settings.value("ui/splitter_cuerpo")
         if isinstance(tams, list) and len(tams) == 3:
             self.splitter_cuerpo.setSizes([int(x) for x in tams])
         else:
             self.splitter_cuerpo.setSizes([220, 810, 250])
         self.splitter_cuerpo.splitterMoved.connect(
-            lambda: QSettings("Tinta Studio", "TintaStudio").setValue("ui/splitter_cuerpo", self.splitter_cuerpo.sizes())
+            lambda: obtener_settings().setValue("ui/splitter_cuerpo", self.splitter_cuerpo.sizes())
         )
 
         layout_cuerpo.addWidget(self.splitter_cuerpo)
@@ -464,7 +465,7 @@ class MainWindow(QMainWindow):
 
         def _on_ok(res: dict):
             try:
-                settings = QSettings("Tinta Studio", "TintaStudio")
+                settings = obtener_settings()
                 activo = settings.value("herramientas/olvidados_activo", True, type=bool)
                 umbral = int(settings.value("herramientas/olvidados_umbral", 3, type=int) or 3)
                 self.vista_personajes.establecer_menciones(res.get("por_personaje", {}), umbral_olvido=umbral)
@@ -518,7 +519,7 @@ class MainWindow(QMainWindow):
         except (sqlite3.Error, OSError, ValueError):
             ign, dic = [], []
         self.editor_canvas.establecer_listas_corrector(ign, dic)
-        if QSettings("Tinta Studio", "TintaStudio").value("editor/corrector_ortografico", False, type=bool):
+        if obtener_settings().value("editor/corrector_ortografico", False, type=bool):
             self._verificar_diccionario_corrector()
 
     def _guardar_lista_corrector(self, clave: str, palabra: str) -> None:
@@ -1566,7 +1567,7 @@ class MainWindow(QMainWindow):
     def _ejecutar_respaldo_automatico(self, es_cierre: bool) -> None:
         if not self.ruta_proyecto or not Path(self.ruta_proyecto).exists():
             return
-        settings = QSettings("Tinta Studio", "TintaStudio")
+        settings = obtener_settings()
         modo = str(settings.value("seguridad/respaldo_auto", "nunca"))
         copias = int(settings.value("seguridad/copias_conservar", 10))
         try:

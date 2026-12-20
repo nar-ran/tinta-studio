@@ -8,13 +8,21 @@ import re
 import unicodedata
 from pathlib import Path
 from typing import Dict, Any, Optional
-from PySide6.QtCore import QObject, QSettings, Signal
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication
 
+from src.core.config import obtener_settings
+
 RUTA_CHEVRON = (Path(__file__).resolve().parent.parent.parent / "assets" / "icons" / "chevron-down.svg").as_posix()
 _DIR_SVG_CACHE = Path.home() / ".tinta_studio" / "cache_icons"
-DIR_TEMAS_USUARIO = Path.home() / ".tinta_studio" / "temas"
+DIR_TEMAS_USUARIO: Optional[Path] = None
+
+
+def dir_temas_usuario() -> Path:
+    if DIR_TEMAS_USUARIO is not None:
+        return DIR_TEMAS_USUARIO
+    return Path.home() / ".tinta_studio" / "temas"
 
 CLAVES_COLOR_TEMA = (
     "bg", "panel", "line", "hover", "text", "muted", "dim", "head",
@@ -630,9 +638,10 @@ def validar_tema_dict(datos: Any) -> tuple[Optional[Dict[str, Any]], list[str], 
 def cargar_temas_usuario() -> list[str]:
     """Carga los temas .json desde ~/.tinta_studio/temas/ en TEMAS."""
     cargados: list[str] = []
-    if not DIR_TEMAS_USUARIO.exists():
+    carpeta = dir_temas_usuario()
+    if not carpeta.exists():
         return cargados
-    for ruta in sorted(DIR_TEMAS_USUARIO.glob("*.json")):
+    for ruta in sorted(carpeta.glob("*.json")):
         try:
             datos = json.loads(ruta.read_text(encoding="utf-8"))
         except Exception:
@@ -659,8 +668,9 @@ def instalar_tema_archivo(ruta_json: str | Path) -> tuple[Optional[Dict[str, Any
         return None, errores, advertencias
 
     tid = norm["id"]
-    DIR_TEMAS_USUARIO.mkdir(parents=True, exist_ok=True)
-    destino = DIR_TEMAS_USUARIO / f"{tid}.json"
+    carpeta = dir_temas_usuario()
+    carpeta.mkdir(parents=True, exist_ok=True)
+    destino = carpeta / f"{tid}.json"
     destino.write_text(json.dumps(norm, indent=2, ensure_ascii=False), encoding="utf-8")
     TEMAS[tid] = norm
     TEMAS_USUARIO.add(tid)
@@ -671,7 +681,7 @@ def eliminar_tema_usuario(tema_id: str) -> bool:
     """Elimina un tema instalado por el usuario y vuelve a Pergamino si estaba activo."""
     if tema_id in TEMAS_INCLUIDOS or tema_id not in TEMAS_USUARIO:
         return False
-    archivo = DIR_TEMAS_USUARIO / f"{tema_id}.json"
+    archivo = dir_temas_usuario() / f"{tema_id}.json"
     if archivo.exists():
         archivo.unlink()
     TEMAS.pop(tema_id, None)
@@ -705,7 +715,7 @@ class ThemeManager(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         cargar_temas_usuario()
-        self._settings = QSettings("Tinta Studio", "TintaStudio")
+        self._settings = obtener_settings()
         # DECISIÓN: R2-45 — Se mantiene "pergamino" como tema por defecto al arrancar en lugar de oscuro (#181A1F).
         guardado = str(self._settings.value("tema", "pergamino"))
         self._tema = guardado if guardado in TEMAS else "pergamino"

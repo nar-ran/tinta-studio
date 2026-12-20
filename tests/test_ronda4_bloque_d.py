@@ -2,7 +2,6 @@
 
 import sqlite3
 from docx import Document
-from PySide6.QtCore import QSettings
 from PySide6.QtGui import QColor, QPalette
 
 from src.core.export_docx import exportar_a_docx
@@ -18,6 +17,7 @@ from src.core.theme_manager import (
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.main_window import MainWindow
+from src.core.config import obtener_settings
 
 
 def _contraste_wcag(hex_a: str, hex_b: str) -> float:
@@ -100,9 +100,9 @@ def test_r4_10_preferencias_herramientas_literarias_olvidados(qtbot, tmp_path):
 
     dlg.spin_olvidados.setValue(5)
     dlg._aplicar()
-    assert int(QSettings("Tinta Studio", "TintaStudio").value("herramientas/olvidados_umbral", 3, type=int)) == 5
+    assert int(obtener_settings().value("herramientas/olvidados_umbral", 3, type=int)) == 5
     # Restaurar umbral por defecto
-    QSettings("Tinta Studio", "TintaStudio").setValue("herramientas/olvidados_umbral", 3)
+    obtener_settings().setValue("herramientas/olvidados_umbral", 3)
 
 
 def test_r4_11_papel_oscuro_contraste_tema_y_exportacion_bn(qtbot, tmp_path):
