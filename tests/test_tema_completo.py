@@ -26,7 +26,8 @@ def _verificar_widget_sin_pergamino(widget, nombre: str, salida_dir: Path, exclu
     widget.ensurePolished()
     widget.show()
     widget.raise_()
-    for _ in range(3):
+    for _ in range(5):
+        QApplication.sendPostedEvents(widget, 0)
         QApplication.processEvents()
     widget.repaint()
     QApplication.processEvents()
