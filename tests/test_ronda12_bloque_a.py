@@ -143,6 +143,10 @@ def test_r12_03_sin_cambios_pendientes_al_abrir_con_corrector(qtbot, tmp_path):
     win = MainWindow(ruta_proyecto=str(ruta))
     qtbot.addWidget(win)
     win.show()
-    QTest.qWait(350)
+    qtbot.waitUntil(
+        lambda: win.editor_canvas._highlighter.corrector._hunspell is not None,
+        timeout=4000,
+    )
+    QApplication.processEvents()
     assert win._cambios_pendientes is False
     win.close()
