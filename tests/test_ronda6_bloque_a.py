@@ -100,7 +100,7 @@ def test_r6_bloque_a_pixeles_margenes_titulo_cortes_y_scroll(qtbot, tmp_path, mo
         QApplication.processEvents()
         total_pags = ec.total_paginas()
         assert total_pags >= 2
-        vp = ec.vista_paginada
+        vp = ec.editor_texto
         h_pag = ec._alto_pagina_actual
         assert vp.height() == total_pags * h_pag + (total_pags - 1) * GAP_PAGINAS_PX
 

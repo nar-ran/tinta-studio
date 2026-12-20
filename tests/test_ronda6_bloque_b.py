@@ -87,19 +87,19 @@ def test_r6_05_papel_cambia_con_tema_en_vivo_y_tres_colores_distintos(qtbot, tmp
         QApplication.processEvents()
 
         # Capturar píxel del margen izquierdo del papel en Pergamino
-        px_perg = win.editor_canvas.vista_paginada.grab().toImage().pixelColor(20, 100).name().upper()
+        px_perg = win.editor_canvas.editor_texto.grab().toImage().pixelColor(20, 100).name().upper()
 
         # Cambiar a Tinta con el capítulo abierto -> el papel cambia en <= 1 refresco
         tm.establecer_tema("tinta")
         QApplication.processEvents()
-        px_tinta = win.editor_canvas.vista_paginada.grab().toImage().pixelColor(20, 100).name().upper()
+        px_tinta = win.editor_canvas.editor_texto.grab().toImage().pixelColor(20, 100).name().upper()
         assert px_tinta != px_perg
         assert px_tinta == TEMAS["tinta"]["paper"]
 
         # Cambiar a Rosa -> tercer color distinto (#FFF9F6)
         tm.establecer_tema("rosa")
         QApplication.processEvents()
-        px_rosa = win.editor_canvas.vista_paginada.grab().toImage().pixelColor(20, 100).name().upper()
+        px_rosa = win.editor_canvas.editor_texto.grab().toImage().pixelColor(20, 100).name().upper()
         assert len({px_perg, px_tinta, px_rosa}) == 3
         assert obtener_color_papel("auto", "rosa") == "#FFF9F6"
 

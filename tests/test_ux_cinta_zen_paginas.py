@@ -59,8 +59,9 @@ def test_cinta_margen_inferior_zen_en_personajes_y_modo_paginas(qtbot, tmp_path)
         win.editor_canvas.editor_texto.setPlainText(texto_largo)
         assert win.editor_canvas.total_paginas() >= 2
         assert win.editor_canvas.modo_vista_pagina() == "paginas"
-        assert win.editor_canvas.vista_paginada.isVisible()
-        assert not win.editor_canvas.hoja_papel.isVisible()
+        assert not hasattr(win.editor_canvas, "vista_paginada")
+        assert win.editor_canvas.editor_texto.isVisible()
+        assert not win.editor_canvas.lbl_titulo_capitulo.isVisible()
 
         # Ningún bloque tiene márgenes artificiales
         blk = win.editor_canvas.editor_texto.document().begin()
@@ -72,7 +73,7 @@ def test_cinta_margen_inferior_zen_en_personajes_y_modo_paginas(qtbot, tmp_path)
         assert win.editor_canvas.modo_vista_pagina() == "infinito"
         assert settings.value("editor/modo_vista_pagina") == "infinito"
         assert win.editor_canvas.hoja_papel.isVisible()
-        assert not win.editor_canvas.vista_paginada.isVisible()
+        assert win.editor_canvas.lbl_titulo_capitulo.isVisible()
 
         win.top_bar.act_vista_paginas.trigger()
         assert win.editor_canvas.modo_vista_pagina() == "paginas"
