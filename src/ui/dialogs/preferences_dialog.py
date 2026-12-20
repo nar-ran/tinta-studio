@@ -257,21 +257,22 @@ class PreferencesDialog(QDialog):
         h_lay.addWidget(lbl_tit)
         h_lay.addStretch(1)
 
-        lbl_globo = QLabel()
-        lbl_globo.setPixmap(obtener_icono("ph.globe", color=t["muted"], tamano=14).pixmap(14, 14))
-        h_lay.addWidget(lbl_globo)
-
-        lbl_idi = QLabel("Idioma de la interfaz")
-        lbl_idi.setObjectName("pref_header_idioma_lbl")
-        h_lay.addWidget(lbl_idi)
-
-        self.combo_idioma = QComboBox()
-        self.combo_idioma.setFixedHeight(28)
-        self.combo_idioma.addItem("Español (España / Latam)", "es")
-        self.combo_idioma.addItem("English (Próximamente)", "en")
-        self.combo_idioma.setEnabled(False)
-        self.combo_idioma.setToolTip("Próximamente")
-        h_lay.addWidget(self.combo_idioma)
+        # Idioma de la interfaz: comentado temporalmente (por el momento solo tiene soporte para español)
+        # lbl_globo = QLabel()
+        # lbl_globo.setPixmap(obtener_icono("ph.globe", color=t["muted"], tamano=14).pixmap(14, 14))
+        # h_lay.addWidget(lbl_globo)
+        #
+        # lbl_idi = QLabel("Idioma de la interfaz")
+        # lbl_idi.setObjectName("pref_header_idioma_lbl")
+        # h_lay.addWidget(lbl_idi)
+        #
+        # self.combo_idioma = QComboBox()
+        # self.combo_idioma.setFixedHeight(28)
+        # self.combo_idioma.addItem("Español (España / Latam)", "es")
+        # self.combo_idioma.addItem("English (Próximamente)", "en")
+        # self.combo_idioma.setEnabled(False)
+        # self.combo_idioma.setToolTip("Próximamente")
+        # h_lay.addWidget(self.combo_idioma)
         raiz.addWidget(header)
 
         # Cuerpo: Navegación lateral (210 px) + Stack de contenido
@@ -862,9 +863,10 @@ class PreferencesDialog(QDialog):
         return w
 
     def _cargar_valores(self):
-        idx_i = self.combo_idioma.findData(self._tm.idioma_actual())
-        if idx_i >= 0:
-            self.combo_idioma.setCurrentIndex(idx_i)
+        if hasattr(self, "combo_idioma"):
+            idx_i = self.combo_idioma.findData(self._tm.idioma_actual())
+            if idx_i >= 0:
+                self.combo_idioma.setCurrentIndex(idx_i)
         idx_t = self.combo_tema.findData(self._tm.tema_actual())
         if idx_t >= 0:
             self.combo_tema.setCurrentIndex(idx_t)
@@ -999,7 +1001,7 @@ class PreferencesDialog(QDialog):
             QMessageBox.warning(self, "Respaldo", f"No se pudo crear el respaldo:\n{exc}")
 
     def _aplicar(self):
-        idioma = self.combo_idioma.currentData()
+        idioma = self.combo_idioma.currentData() if hasattr(self, "combo_idioma") else self._tm.idioma_actual()
         tema = self.combo_tema.currentData()
         papel = self.combo_papel.currentData()
 

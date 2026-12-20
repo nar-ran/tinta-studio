@@ -16,10 +16,12 @@ from src.core.config import obtener_settings
 
 
 def test_r2_29_selector_idioma_deshabilitado_con_proximamente(qtbot):
+    from PySide6.QtWidgets import QLabel
+
     prefs = PreferencesDialog()
     qtbot.addWidget(prefs)
-    assert prefs.combo_idioma.isEnabled() is False
-    assert "Próximamente" in prefs.combo_idioma.toolTip()
+    assert not hasattr(prefs, "combo_idioma")
+    assert prefs.findChild(QLabel, "pref_header_idioma_lbl") is None
     prefs.close()
 
 

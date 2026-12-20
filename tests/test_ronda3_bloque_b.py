@@ -25,7 +25,7 @@ def test_r3_06_estructura_pantalla_05_header_sidebar_y_footer(qtbot):
     header = prefs.findChild(QFrame, "pref_header")
     assert header is not None
     assert header.height() == 44
-    assert not prefs.combo_idioma.isEnabled()
+    assert not hasattr(prefs, "combo_idioma")
 
     nav = prefs.findChild(QFrame, "pref_nav")
     assert nav is not None

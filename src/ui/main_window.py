@@ -851,11 +851,10 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Manual de usuario", f"No se encontró el manual en:\n{ruta_manual}")
 
     def _mostrar_acerca_de(self):
-        QMessageBox.about(
-            self,
-            "Acerca de Tinta Studio",
-            "Tinta Studio\n\nEntorno de escritura literaria y mapeo narrativo."
-        )
+        from src.ui.dialogs.about_dialog import AboutDialog
+
+        dlg = AboutDialog(parent=self)
+        dlg.exec()
 
     def _marcar_sin_guardar(self):
         self._cambios_pendientes = True
