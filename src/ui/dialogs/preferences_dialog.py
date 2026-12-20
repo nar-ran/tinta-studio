@@ -505,6 +505,17 @@ class PreferencesDialog(QDialog):
         sec_papel.addWidget(lbl_nota)
         layout.addLayout(sec_papel)
 
+        sec_fl = QVBoxLayout()
+        sec_fl.setSpacing(6)
+        lbl_fl = QLabel("FUENTE PARA LIBROS NUEVOS")
+        lbl_fl.setObjectName("pref_sec_titulo")
+        sec_fl.addWidget(lbl_fl)
+        from PySide6.QtWidgets import QFontComboBox
+
+        self.combo_fuente_libro = QFontComboBox()
+        sec_fl.addWidget(self.combo_fuente_libro)
+        layout.addLayout(sec_fl)
+
         # Sección plegada Avanzado · QSS adicional al final de la pestaña (R7-11)
         sec_qss = QVBoxLayout()
         sec_qss.setSpacing(6)
@@ -1019,6 +1030,10 @@ class PreferencesDialog(QDialog):
         if idx_p >= 0:
             self.combo_papel.setCurrentIndex(idx_p)
         self._sincronizar_muestras_papel()
+        if hasattr(self, "combo_fuente_libro"):
+            from src.core.theme_manager import fuente_libro_predeterminada
+
+            self.combo_fuente_libro.setCurrentFont(QFont(fuente_libro_predeterminada()))
         self.lbl_qss.setText(
             f"QSS adicional: {Path(self._qss_custom).name}" if self._qss_custom else "QSS adicional: Ninguno"
         )
@@ -1200,6 +1215,8 @@ class PreferencesDialog(QDialog):
         tema = self.combo_tema.currentData()
         papel = self.combo_papel.currentData()
 
+        if hasattr(self, "combo_fuente_libro"):
+            self._settings.setValue("editor/fuente_libro_nuevo", self.combo_fuente_libro.currentFont().family())
         self._settings.setValue("inspector/ritmo", self.chk_ritmo.isChecked())
         self._settings.setValue("inspector/repeticiones", self.chk_repeticiones.isChecked())
         self._settings.setValue("inspector/sinonimos", self.chk_sinonimos.isChecked())

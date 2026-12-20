@@ -265,7 +265,8 @@ class ChapterDelegate(QStyledItemDelegate):
         painter.setBrush(QColor(color_est))
         painter.drawEllipse(card_rect.right() - 15, card_rect.top() + 9, 7, 7)
 
-        font_title = QFont("Georgia", 10)
+        font_title = QFont(fuente_interfaz(), 10)
+        font_title.setWeight(QFont.Weight.DemiBold)
         painter.setFont(font_title)
         color_title = self.paleta["head"] if is_selected else self.paleta["text"]
         painter.setPen(QColor(color_title))

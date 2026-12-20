@@ -305,8 +305,10 @@ def exportar_a_docx(
     margen_izq_cm: Optional[float] = None,
     margen_der_cm: Optional[float] = None,
 ) -> Path:
+    from src.core.theme_manager import fuente_libro_predeterminada
+
     doc = Document()
-    fuente_base = tipografia or "Georgia"
+    fuente_base = tipografia or fuente_libro_predeterminada()
     lh_base = interlineado or 1.5
     mapa_recursos: Dict[str, bytes] = {
         r["id"]: bytes(r["datos"])

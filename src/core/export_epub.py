@@ -116,10 +116,13 @@ def exportar_a_epub(
         salida = salida.with_suffix(".epub")
     salida.parent.mkdir(parents=True, exist_ok=True)
 
+    from src.core.theme_manager import fuente_libro_predeterminada
+
     uid = f"urn:uuid:{uuid.uuid4()}"
     autor = seudonimo.strip() or "Autor"
     lang_code = (idioma or "es").split("_")[0].split("-")[0].lower() or "es"
-    fuente_css = f"'{tipografia}', serif" if tipografia else "'Georgia', serif"
+    fuente_def = fuente_libro_predeterminada()
+    fuente_css = f"'{tipografia}', sans-serif" if tipografia else f"'{fuente_def}', sans-serif"
     lh_css = interlineado or 1.5
     modificado_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 

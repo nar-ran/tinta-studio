@@ -15,7 +15,7 @@ from PySide6.QtGui import (
 )
 
 from src.core.config import obtener_settings
-from src.core.theme_manager import obtener_paleta, ThemeManager
+from src.core.theme_manager import obtener_paleta, ThemeManager, fuente_libro_predeterminada
 from src.core.texto import contar_palabras
 from src.core.pagina import FORMATOS_BASE, MARGENES_BASE, mm_a_px
 from src.core.spellcheck import CorrectorOrtograficoHighlighter
@@ -28,8 +28,8 @@ ALTO_MIN_HOJA_CONTINUA = 1100
 GAP_PAGINAS_PX = 24
 
 
-def _fuente_titulo_capitulo() -> QFont:
-    f = QFont("Georgia")
+def _fuente_titulo_capitulo(fuente: str = "") -> QFont:
+    f = QFont(fuente or fuente_libro_predeterminada())
     f.setPixelSize(20)
     f.setWeight(QFont.Weight.Normal)
     f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 3.2)
@@ -209,7 +209,7 @@ class PaginatedTextEdit(QTextEdit):
         self.comillas_automaticas = obtener_settings().value(
             "editor/comillas_automaticas", True, type=bool
         )
-        self._fuente_proyecto = "Georgia"
+        self._fuente_proyecto = fuente_libro_predeterminada()
         self._tamano_proyecto = 13
         self._marcas_gramatica: list[dict] = []
         self._indice_marca_gramatica: int = -1
@@ -271,7 +271,7 @@ class PaginatedTextEdit(QTextEdit):
     def _altura_titulo_paginas(self) -> int:
         if not self._titulo_capitulo:
             return 0
-        fm = QFontMetrics(_fuente_titulo_capitulo())
+        fm = QFontMetrics(_fuente_titulo_capitulo(self._fuente_proyecto))
         rect = fm.boundingRect(
             QRect(0, 0, int(ANCHO_HOJA_CONTINUA - 144), 2000),
             Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignCenter,
@@ -375,8 +375,6 @@ class PaginatedTextEdit(QTextEdit):
                     if frag.isValid():
                         cf_orig = frag.charFormat()
                         cf_limpio = QTextCharFormat()
-                        cf_limpio.setFontFamily(self._fuente_proyecto)
-                        cf_limpio.setFontPointSize(self._tamano_proyecto)
                         if cf_orig.fontWeight() >= QFont.Weight.Bold:
                             cf_limpio.setFontWeight(QFont.Weight.Bold)
                         cf_limpio.setFontItalic(cf_orig.fontItalic())
@@ -661,7 +659,6 @@ class PaginatedTextEdit(QTextEdit):
             cur.insertBlock(bf)
 
             cf = QTextCharFormat()
-            cf.setFontFamily(self._fuente_proyecto)
             cf.setFontPointSize(9)
             cf.setFontItalic(True)
             c_pie = QColor(self.paleta.get("ink", "#2C2825"))
@@ -782,7 +779,7 @@ class PaginatedTextEdit(QTextEdit):
             total_pags = max(1, self.document().pageCount())
             h_pag = self._alto_pagina_px
             paso = h_pag + GAP_PAGINAS_PX
-            f_tit = _fuente_titulo_capitulo()
+            f_tit = _fuente_titulo_capitulo(self._fuente_proyecto)
             f_num = QFont("Segoe UI")
             f_num.setPixelSize(10)
 
@@ -956,7 +953,7 @@ class EditorCanvas(QFrame):
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
         self.tema = tema
-        self.fuente_defecto = "Georgia"
+        self.fuente_defecto = fuente_libro_predeterminada()
         self.tamano_defecto = 13
         self.interlineado_defecto = 1.5
         settings = obtener_settings()
@@ -1618,7 +1615,7 @@ class EditorCanvas(QFrame):
         self.editor_texto.setFocus()
 
     def aplicar_tipografia_defecto(self, fuente: str, tamano: int, interlineado: float):
-        self.fuente_defecto = fuente or "Georgia"
+        self.fuente_defecto = fuente or fuente_libro_predeterminada()
         self.tamano_defecto = int(tamano) if tamano else 13
         self.interlineado_defecto = float(interlineado) if interlineado else 1.5
         self.editor_texto._fuente_proyecto = self.fuente_defecto
@@ -1628,6 +1625,58 @@ class EditorCanvas(QFrame):
         self.editor_texto.document().setDefaultFont(qfont)
         for doc in self._documentos_cache.values():
             doc.setDefaultFont(qfont)
+        if hasattr(self, "lbl_titulo_capitulo"):
+            self.lbl_titulo_capitulo.setFont(_fuente_titulo_capitulo(self.fuente_defecto))
+        self._aplicar_estilo_lienzo()
+
+    @staticmethod
+    def doc_tiene_fuentes_fijas(doc: QTextDocument, fuente_libro: str = "") -> bool:
+        blk = doc.begin()
+        while blk.isValid():
+            it = blk.begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                if frag.isValid() and frag.text().strip():
+                    cf = frag.charFormat()
+                    if cf.hasProperty(QTextFormat.Property.FontFamilies) or cf.hasProperty(
+                        QTextFormat.Property.FontFamily
+                    ):
+                        fam = cf.fontFamilies()[0] if cf.fontFamilies() else cf.fontFamily()
+                        if fam and (not fuente_libro or str(fam) != fuente_libro):
+                            return True
+                it += 1
+            blk = blk.next()
+        return False
+
+    @staticmethod
+    def limpiar_fuentes_fijas_en_doc(doc: QTextDocument) -> bool:
+        modificado = False
+        cur = QTextCursor(doc)
+        cur.beginEditBlock()
+        try:
+            blk = doc.begin()
+            while blk.isValid():
+                it = blk.begin()
+                while not it.atEnd():
+                    frag = it.fragment()
+                    if frag.isValid():
+                        cf = frag.charFormat()
+                        if cf.hasProperty(QTextFormat.Property.FontFamilies) or cf.hasProperty(
+                            QTextFormat.Property.FontFamily
+                        ):
+                            cf_limpio = QTextCharFormat(cf)
+                            cf_limpio.clearProperty(QTextFormat.Property.FontFamilies)
+                            cf_limpio.clearProperty(QTextFormat.Property.FontFamily)
+                            c_frag = QTextCursor(doc)
+                            c_frag.setPosition(frag.position())
+                            c_frag.setPosition(frag.position() + frag.length(), QTextCursor.MoveMode.KeepAnchor)
+                            c_frag.setCharFormat(cf_limpio)
+                            modificado = True
+                    it += 1
+                blk = blk.next()
+        finally:
+            cur.endEditBlock()
+        return modificado
 
     def _sangria_libro_px(self) -> float:
         return round(2.0 * self.tamano_defecto * 1.333)
@@ -2225,7 +2274,7 @@ class EditorCanvas(QFrame):
                 {hoja_css}
             }}
             #editor_titulo_capitulo {{
-                font-family: 'Georgia', serif;
+                font-family: '{self.fuente_defecto}';
                 font-size: 20px;
                 font-weight: 400;
                 color: {ink};

@@ -315,7 +315,9 @@ class AboutDialog(QDialog):
         col_info.setSpacing(4)
 
         self.lbl_nombre = QLabel(APP_NOMBRE)
-        self.lbl_nombre.setStyleSheet("font-family: 'Georgia', serif; font-size: 20px; font-weight: 700;")
+        from src.core.theme_manager import fuente_interfaz
+
+        self.lbl_nombre.setStyleSheet(f"font-family: '{fuente_interfaz()}'; font-size: 20px; font-weight: 700;")
         col_info.addWidget(self.lbl_nombre)
 
         self.lbl_version = QLabel(f"Versión {obtener_version_app()}")

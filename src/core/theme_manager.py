@@ -381,6 +381,21 @@ def fuente_interfaz() -> str:
     except RuntimeError:
         return "sans-serif"
 
+
+def fuente_libro_predeterminada() -> str:
+    """Devuelve la fuente predeterminada para libros nuevos (Calibri o la de interfaz)."""
+    from src.core.config import obtener_settings
+
+    guardada = str(obtener_settings().value("editor/fuente_libro_nuevo", "") or "").strip()
+    if guardada:
+        return guardada
+    try:
+        if "Calibri" in QFontDatabase.families():
+            return "Calibri"
+    except RuntimeError:
+        pass
+    return fuente_interfaz()
+
 TEMAS: Dict[str, Dict[str, Any]] = {
     "tinta": {
         "id": "tinta",
@@ -835,15 +850,15 @@ def obtener_estilo_lanzador(nombre_tema: str = "pergamino") -> str:
     }}
 
     #label_logo {{
-        font-family: 'Georgia', serif;
+        font-family: '{fuente_interfaz()}';
         font-size: 24px;
-        font-weight: 400;
+        font-weight: 600;
         letter-spacing: 4px;
         color: {t['head']};
     }}
 
     #label_lema {{
-        font-family: 'Georgia', serif;
+        font-family: '{fuente_interfaz()}';
         font-style: italic;
         font-size: 13px;
         color: {t['muted']};
@@ -883,8 +898,9 @@ def obtener_estilo_lanzador(nombre_tema: str = "pergamino") -> str:
     }}
 
     QLineEdit#input_titulo {{
-        font-family: 'Georgia', serif;
+        font-family: '{fuente_interfaz()}';
         font-size: 14px;
+        font-weight: 600;
     }}
 
     QLineEdit#input_ruta {{
@@ -1027,7 +1043,7 @@ def obtener_estilo_tarjeta(nombre_tema: str = "pergamino") -> Dict[str, str]:
             }}
         """,
         "icono": f"font-size: 20px; color: {t['gold']};",
-        "titulo": f"font-family: 'Georgia', serif; font-size: 15px; font-weight: 400; color: {t['head']};",
+        "titulo": f"font-family: '{fuente_interfaz()}'; font-size: 15px; font-weight: 600; color: {t['head']};",
         "info": f"font-size: 11.5px; color: {t['muted']};",
         "fecha": f"font-size: 11px; color: {t['dim']};",
         "barra_progreso": f"""
@@ -1412,7 +1428,7 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
     }}
 
     #editor_titulo_capitulo {{
-        font-family: 'Georgia', serif;
+        font-family: '{fuente_libro_predeterminada()}';
         font-size: 20px;
         font-weight: 400;
         color: {ink};
@@ -1463,8 +1479,9 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
     }}
 
     #inspector_conteo_grande {{
-        font-family: 'Georgia', serif;
+        font-family: '{fuente_interfaz()}';
         font-size: 26px;
+        font-weight: 600;
         color: {t['head']};
     }}
 
@@ -1560,7 +1577,7 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         border: 1px solid {t['line']};
         border-radius: 12px;
         padding: 3px 9px;
-        font-family: 'Georgia', serif;
+        font-family: '{fuente_interfaz()}';
         font-size: 13px;
         color: {t['text']};
     }}
@@ -1574,7 +1591,7 @@ def obtener_estilo_ventana_principal(nombre_tema: str = "pergamino", nombre_pape
         background-color: {t['bg']};
         border: 1px solid {t['line']};
         border-radius: 4px;
-        font-family: 'Georgia', serif;
+        font-family: '{fuente_interfaz()}';
         font-style: italic;
         font-size: 13px;
         color: {t['text']};
@@ -1873,7 +1890,7 @@ def obtener_estilo_dialogos(nombre_tema: str = "pergamino") -> str:
         background-color: {obtener_color_papel(ThemeManager.instancia().papel_actual(), ThemeManager.instancia().tema_actual())};
         border: 1px solid {t['line']};
         border-radius: 4px;
-        font-family: 'Georgia', serif;
+        font-family: '{fuente_libro_predeterminada()}';
         font-size: 15px;
         color: {obtener_paleta('pergamino')['ink']};
         padding: 12px 14px;

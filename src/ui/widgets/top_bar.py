@@ -715,10 +715,13 @@ class TopBar(QFrame):
 
         frame.agregar_separador(self._crear_separador_frame())
 
+        from src.core.theme_manager import fuente_libro_predeterminada
+
         self.combo_fuente = QFontComboBox()
         self.combo_fuente.setObjectName("combo_fuente")
         self.combo_fuente.setFixedSize(180, 28)
-        self.combo_fuente.setCurrentFont(QFont("Georgia"))
+        self.combo_fuente.insertItem(0, "Fuente del libro…")
+        self.combo_fuente.setCurrentFont(QFont(fuente_libro_predeterminada()))
         self.combo_fuente.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.combo_fuente.currentTextChanged.connect(self._al_cambiar_fuente)
         frame.agregar_widget(self.combo_fuente, prioridad_ocultar=0)
@@ -803,7 +806,9 @@ class TopBar(QFrame):
         self.btn_separador.setFixedHeight(30)
         self.btn_separador.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.btn_separador.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_separador.setStyleSheet("font-family: 'Georgia', serif; font-size: 14px; letter-spacing: 3px;")
+        from src.core.theme_manager import fuente_libro_predeterminada
+
+        self.btn_separador.setStyleSheet(f"font-family: '{fuente_libro_predeterminada()}'; font-size: 14px; letter-spacing: 3px;")
         self.btn_separador.setToolTip("Separador de escena (Ctrl+Shift+8)")
         self.btn_separador.clicked.connect(self.insertar_separador.emit)
         frame.agregar_widget(self.btn_separador, prioridad_ocultar=7, etiqueta_menu="Separador (* * *)")
@@ -814,7 +819,9 @@ class TopBar(QFrame):
         self.btn_raya.setMinimumWidth(34)
         self.btn_raya.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.btn_raya.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_raya.setStyleSheet("font-family: 'Georgia', serif; font-size: 15px; padding: 0 8px;")
+        from src.core.theme_manager import fuente_libro_predeterminada
+
+        self.btn_raya.setStyleSheet(f"font-family: '{fuente_libro_predeterminada()}'; font-size: 15px; padding: 0 8px;")
         self.btn_raya.setToolTip("Raya de diálogo (Alt+-)")
         self.btn_raya.clicked.connect(self.insertar_raya.emit)
         frame.agregar_widget(self.btn_raya, prioridad_ocultar=5, grupo="pagina_insercion", etiqueta_menu="Raya de diálogo (—)")
@@ -926,7 +933,9 @@ class TopBar(QFrame):
 
     def _etiqueta_fuente(self, fuente: str) -> str:
         from PySide6.QtGui import QFontDatabase
-        f = (fuente or "Georgia").strip()
+        from src.core.theme_manager import fuente_libro_predeterminada
+
+        f = (fuente or fuente_libro_predeterminada()).strip()
         if f and f not in QFontDatabase.families():
             return f"{f} (no instalada)"
         return f
@@ -942,6 +951,9 @@ class TopBar(QFrame):
             self.combo_fuente.lineEdit().setCursorPosition(0)
 
     def _al_cambiar_fuente(self, texto: str):
+        if texto.strip() == "Fuente del libro…":
+            self.propiedades_solicitadas.emit()
+            return
         limpio = (texto or "").replace(" (no instalada)", "").strip()
         if limpio and not limpio.endswith("…"):
             self.combo_fuente.setToolTip(self._etiqueta_fuente(limpio))
@@ -972,12 +984,15 @@ class TopBar(QFrame):
             QSignalBlocker(self.combo_interlineado),
         ]
         try:
-            idx_f = self.combo_fuente.findText(fuente or "Georgia", Qt.MatchFlag.MatchExactly)
+            from src.core.theme_manager import fuente_libro_predeterminada
+
+            f_def = fuente or fuente_libro_predeterminada()
+            idx_f = self.combo_fuente.findText(f_def, Qt.MatchFlag.MatchExactly)
             if idx_f >= 0:
                 self.combo_fuente.setCurrentIndex(idx_f)
-                self.combo_fuente.setToolTip(fuente or "Georgia")
+                self.combo_fuente.setToolTip(f_def)
             else:
-                self._aplicar_texto_fuente(fuente or "Georgia")
+                self._aplicar_texto_fuente(f_def)
             idx_t = self.combo_tamano.findText(f"{int(tamano or 13)} pt")
             if idx_t >= 0:
                 self.combo_tamano.setCurrentIndex(idx_t)
@@ -1035,7 +1050,9 @@ class TopBar(QFrame):
                 with QSignalBlocker(act_al):
                     act_al.setChecked(act_al is act_objetivo)
 
-            fuente = datos.get("fuente", "Georgia")
+            from src.core.theme_manager import fuente_libro_predeterminada
+
+            fuente = datos.get("fuente") or fuente_libro_predeterminada()
             if not fuente:
                 self.combo_fuente.setCurrentIndex(-1)
                 self.combo_fuente.setEditText("")

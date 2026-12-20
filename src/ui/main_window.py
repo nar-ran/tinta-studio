@@ -28,7 +28,11 @@ from src.core.menciones_service import calcular_menciones_proyecto
 from src.core.modelo import ProyectoService
 from src.core.spellcheck import diccionario_hunspell_disponible
 from src.core.tareas_async import TareaRunnable
-from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager
+from src.core.theme_manager import (
+    fuente_libro_predeterminada,
+    obtener_estilo_ventana_principal,
+    ThemeManager,
+)
 from src.core.history_manager import (
     cargar_historial,
     guardar_lista_completa,
@@ -74,7 +78,7 @@ class MainWindow(QMainWindow):
         self._bloqueo_edicion_capitulo = False
         self.carpeta_respaldos = None
         self.carga_exitosa = True
-        self._fuente_defecto = "Georgia"
+        self._fuente_defecto = fuente_libro_predeterminada()
         self._tamano_defecto = 13
         self._interlineado_defecto = 1.5
         self._recursos_proyecto: list[dict] = []
@@ -259,6 +263,7 @@ class MainWindow(QMainWindow):
             lambda: self.editor_canvas.establecer_zoom(self.editor_canvas.zoom_porcentaje() + 10)
         )
         self.barra_estado.zoom_ajustar.connect(self.editor_canvas.ajustar_al_ancho)
+        self.barra_estado.fuente_clickeada.connect(self._abrir_propiedades_proyecto)
         self.barra_estado.actualizar_zoom(self.editor_canvas.zoom_porcentaje())
 
         self.top_bar.deshacer.connect(self.editor_canvas.deshacer)
@@ -991,7 +996,79 @@ class MainWindow(QMainWindow):
         self._recursos_proyecto.append({"id": rec_id, "nombre": nombre, "mime": mime, "datos": datos})
         self._marcar_sin_guardar()
 
+    def _limpiar_fuentes_fijas_libro(self, nueva_fuente: str, preguntar: bool = True) -> None:
+        from PySide6.QtGui import QTextDocument
+        from src.ui.widgets.editor_canvas import EditorCanvas, limpiar_html_capitulo_para_guardar
+
+        caps_modelo = self.sidebar_izq.capitulos_modelo()
+        caps_con_fijas: list[tuple[object, QTextDocument, bool]] = []
+        for cap in caps_modelo:
+            doc = self.editor_canvas._documentos_cache.get(cap.id)
+            es_cache = doc is not None
+            if doc is None:
+                doc = QTextDocument(self)
+                if cap.contenido and ("<" in cap.contenido and ">" in cap.contenido):
+                    doc.setHtml(cap.contenido)
+                else:
+                    doc.setPlainText(cap.contenido or "")
+            if EditorCanvas.doc_tiene_fuentes_fijas(doc, nueva_fuente):
+                caps_con_fijas.append((cap, doc, es_cache))
+
+        if not caps_con_fijas:
+            return
+
+        if preguntar:
+            box = QMessageBox(self)
+            box.setWindowTitle("Fuente del libro")
+            box.setText(
+                f"Hay texto con otra fuente aplicada a mano en {len(caps_con_fijas)} capítulo(s). "
+                f"¿Quieres usar «{nueva_fuente}» también ahí?"
+            )
+            btn_todo = box.addButton("Aplicar a todo el libro", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Mantener esos fragmentos", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(btn_todo)
+            box.exec()
+            if box.clickedButton() is not btn_todo:
+                return
+
+        for cap, doc, es_cache in caps_con_fijas:
+            if EditorCanvas.limpiar_fuentes_fijas_en_doc(doc):
+                cap._sucio = True
+                if not es_cache:
+                    from PySide6.QtGui import QFont
+
+                    doc.setDefaultFont(QFont(nueva_fuente, self._tamano_defecto))
+                    cap.contenido = limpiar_html_capitulo_para_guardar(doc)
+
     def _on_fuente_cambiada(self, fuente: str):
+        editor = self.editor_canvas.editor_texto
+        cur = editor.textCursor()
+        max_pos = max(0, editor.document().characterCount() - 1)
+        if cur.hasSelection() and cur.selectionStart() == 0 and cur.selectionEnd() >= max_pos and max_pos > 0:
+            settings = obtener_settings()
+            accion = str(settings.value("editor/fuente_sel_todo_accion", "") or "")
+            if accion not in ("todo", "capitulo"):
+                from PySide6.QtWidgets import QCheckBox
+
+                box = QMessageBox(self)
+                box.setWindowTitle("Fuente del libro")
+                box.setText(f"¿Cambiar la fuente de todo el libro a {fuente}?")
+                btn_todo = box.addButton("Todo el libro", QMessageBox.ButtonRole.AcceptRole)
+                box.addButton("Solo este capítulo", QMessageBox.ButtonRole.RejectRole)
+                box.setDefaultButton(btn_todo)
+                chk = QCheckBox("No volver a preguntar")
+                box.setCheckBox(chk)
+                box.exec()
+                accion = "todo" if box.clickedButton() is btn_todo else "capitulo"
+                if chk.isChecked():
+                    settings.setValue("editor/fuente_sel_todo_accion", accion)
+            if accion == "todo":
+                self._fuente_defecto = fuente
+                self._limpiar_fuentes_fijas_libro(fuente, preguntar=False)
+                self._aplicar_tipografia_proyecto(self._fuente_defecto, self._tamano_defecto, self._interlineado_defecto)
+                self._marcar_sin_guardar()
+                return
+
         self.editor_canvas.aplicar_fuente(fuente)
         self.barra_estado.actualizar_tipografia(fuente=fuente)
         self._marcar_sin_guardar()
@@ -1471,12 +1548,15 @@ class MainWindow(QMainWindow):
                 nuevos.get("renombres_catalogo", []),
                 nuevos.get("reemplazos_catalogo", []),
             )
+            fuente_anterior = self._fuente_defecto
             self.autor_proyecto = nuevos["autor"]
             self.meta_proyecto = nuevos["meta"]
             self._fuente_defecto = nuevos["fuente"]
             self._tamano_defecto = nuevos["tamano_fuente"]
             self._interlineado_defecto = nuevos["interlineado"]
             self._estructura_libro = nuevos.get("estructura_libro", "continua")
+            if self._fuente_defecto != fuente_anterior:
+                self._limpiar_fuentes_fijas_libro(self._fuente_defecto, preguntar=True)
             if proy is not None:
                 proy.titulo = nuevos["titulo"]
                 proy.autor = nuevos["autor"]
@@ -1555,6 +1635,7 @@ class MainWindow(QMainWindow):
             recursos=self._recursos_proyecto,
             config_pagina=self.editor_canvas.config_pagina,
             tema=self.tema,
+            fuente_libro=self._fuente_defecto,
             parent=self
         )
         dlg.exec()

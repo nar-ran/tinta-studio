@@ -1050,7 +1050,7 @@ class NodoPersonajeItem(QGraphicsItem):
         painter.setPen(pen_borde)
         _dibujar_forma(circ_rect, forma)
 
-        # Círculo interior de 28 px con fondo <bg> para la inicial (Georgia 13 px, peso 500)
+        # Círculo interior de 28 px con fondo <bg> para la inicial (13 px, peso 600)
         nombre = str(self.datos.get("nombre") or "?")
         nc = str(
             self.datos.get("nombre_corto")
@@ -1065,16 +1065,18 @@ class NodoPersonajeItem(QGraphicsItem):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(rect_in)
 
+        from src.core.theme_manager import fuente_interfaz
+
         painter.setPen(color_rol)
-        font_in = QFont("Georgia")
+        font_in = QFont(fuente_interfaz())
         font_in.setPixelSize(13)
-        font_in.setWeight(QFont.Weight.Medium)
+        font_in.setWeight(QFont.Weight.DemiBold)
         painter.setFont(font_in)
         painter.drawText(rect_in, Qt.AlignmentFlag.AlignCenter, inicial)
 
-        # Nombre completo (o corto si existe) centrado debajo en hasta 2 líneas, Georgia 11 px
+        # Nombre completo (o corto si existe) centrado debajo en hasta 2 líneas
         painter.setPen(QColor(self.paleta["head"]))
-        font_nom = QFont("Georgia")
+        font_nom = QFont(fuente_interfaz())
         font_nom.setPixelSize(11)
         painter.setFont(font_nom)
         fm = QFontMetrics(font_nom)
@@ -2415,9 +2417,11 @@ class CharacterGraphView(QFrame):
 
         todos_pjs = self.grafo.obtener_todos_los_personajes()
         if not todos_pjs:
+            from src.core.theme_manager import fuente_interfaz
+
             vacio_item = self.scene.addText(
                 "Aún no hay personajes. Crea el primero con «Personaje»",
-                QFont("Georgia", 11),
+                QFont(fuente_interfaz(), 11),
             )
             vacio_item.setDefaultTextColor(QColor(self.paleta["muted"]))
             rect_txt = vacio_item.boundingRect()
@@ -3164,6 +3168,8 @@ class CharacterGraphView(QFrame):
         self.view.viewport().update()
 
     def _aplicar_estilo(self):
+        from src.core.theme_manager import fuente_interfaz
+
         t = self.paleta
         self.setStyleSheet(f"""
             #character_graph_view {{
@@ -3287,13 +3293,15 @@ class CharacterGraphView(QFrame):
                 letter-spacing: 1px;
             }}
             #graph_tl_titulo {{
-                font-family: 'Georgia', serif;
+                font-family: '{fuente_interfaz()}';
                 font-size: 13.5px;
+                font-weight: 600;
                 color: {t['head']};
             }}
             #graph_ficha_nombre {{
-                font-family: 'Georgia', serif;
+                font-family: '{fuente_interfaz()}';
                 font-size: 20px;
+                font-weight: 600;
                 color: {t['head']};
             }}
             #graph_ficha_valor {{
@@ -3301,7 +3309,7 @@ class CharacterGraphView(QFrame):
                 color: {t['text']};
             }}
             #graph_ficha_valor_serif {{
-                font-family: 'Georgia', serif;
+                font-family: '{fuente_interfaz()}';
                 font-size: 13px;
                 color: {t['text']};
             }}

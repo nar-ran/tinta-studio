@@ -677,8 +677,10 @@ class SidebarInspector(QFrame):
         punto.setStyleSheet(f"background-color: {color_hex}; border-radius: 3px;")
         lay.addWidget(punto)
 
+        from src.core.theme_manager import fuente_interfaz
+
         lbl_izq = QLabel(texto_izq)
-        lbl_izq.setStyleSheet("font-family: 'Georgia', serif; font-size: 13px; background: transparent;")
+        lbl_izq.setStyleSheet(f"font-family: '{fuente_interfaz()}'; font-size: 13px; background: transparent;")
         lay.addWidget(lbl_izq, 1)
 
         if texto_der:

@@ -28,11 +28,15 @@ class ExportDialog(QDialog):
         recursos: list | None = None,
         config_pagina: dict | None = None,
         tema: str | None = None,
+        fuente_libro: str = "",
         parent=None
     ):
         super().__init__(parent)
         self.setObjectName("ExportDialog")
         self.titulo_obra = titulo_obra or "Manuscrito"
+        from src.core.theme_manager import fuente_libro_predeterminada
+
+        self.fuente_libro = (fuente_libro or "").strip() or fuente_libro_predeterminada()
         self.capitulos = capitulos or []
         self.autor_defecto = autor_defecto
         self.interlineado_proyecto = float(interlineado_proyecto or 1.5)
@@ -158,7 +162,7 @@ class ExportDialog(QDialog):
         lbl_tip.setObjectName("export_label")
         self.combo_tipografia = QComboBox()
         self.combo_tipografia.setFixedHeight(30)
-        self.combo_tipografia.addItem("Estilos del manuscrito (tal como está escrito)", None)
+        self.combo_tipografia.addItem("Igual que el libro (tal como está escrito)", None)
         self.combo_tipografia.addItem("Times New Roman (12 pt)", "Times New Roman")
         self.combo_tipografia.addItem("Courier New (12 pt)", "Courier New")
         self.combo_tipografia.currentIndexChanged.connect(self._actualizar_resumen_y_vista_previa)
@@ -437,7 +441,7 @@ class ExportDialog(QDialog):
         seleccionados = self.obtener_capitulos_seleccionados()
         self.lbl_resumen_caps.setText(f"{len(seleccionados)} de {total} seleccionados")
 
-        fuente = self.combo_tipografia.currentData() or "Georgia"
+        fuente = self.combo_tipografia.currentData() or self.fuente_libro
         lh = self.combo_interlineado.currentData() or self.interlineado_proyecto
         sangria = self.combo_sangria.currentData()
         sangria_px = 18 if (sangria is None or sangria > 0) else 0

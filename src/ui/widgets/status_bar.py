@@ -2,7 +2,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton
 from PySide6.QtCore import Qt, Signal, QSize, QUrl
 from PySide6.QtGui import QCursor, QDesktopServices
 from src.core.icon_manager import obtener_icono
-from src.core.theme_manager import ThemeManager, obtener_paleta
+from src.core.theme_manager import ThemeManager, obtener_paleta, fuente_libro_predeterminada
 
 
 class StatusBar(QFrame):
@@ -11,6 +11,7 @@ class StatusBar(QFrame):
     zoom_mas = Signal()
     zoom_ajustar = Signal()
     siguiente_aviso_gramatica = Signal()
+    fuente_clickeada = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -26,9 +27,9 @@ class StatusBar(QFrame):
         layout.setSpacing(0)
 
         self.capitulo_nombre = "Cap. I"
-        self.fuente_actual = "Georgia"
+        self.fuente_actual = fuente_libro_predeterminada()
         self.tamano_actual = 13
-        self.lh_actual = 2.0
+        self.lh_actual = 1.5
 
         self.lbl_capitulo = QLabel("Cap. I · 0 palabras")
         self.lbl_capitulo.setObjectName("status_bar_texto")
@@ -44,8 +45,12 @@ class StatusBar(QFrame):
         self._sep_fuente = self._crear_separador()
         layout.addWidget(self._sep_fuente)
 
-        self.lbl_fuente = QLabel("Fuente: Georgia 13 pt")
-        self.lbl_fuente.setObjectName("status_bar_texto")
+        self.lbl_fuente = QToolButton()
+        self.lbl_fuente.setObjectName("status_bar_zoom_btn")
+        self.lbl_fuente.setText(f"Fuente: {self.fuente_actual} {self.tamano_actual} pt")
+        self.lbl_fuente.setToolTip("Cambiar fuente del libro (Propiedades)")
+        self.lbl_fuente.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.lbl_fuente.clicked.connect(self.fuente_clickeada.emit)
         layout.addWidget(self.lbl_fuente)
 
         self._sep_interlineado = self._crear_separador()

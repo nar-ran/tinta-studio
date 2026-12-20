@@ -14,7 +14,7 @@ from src.database.repository import validar_archivo_tinta
 from src.core.modelo import CursorManoFilter
 from src.core.texto import nombre_archivo_seguro
 from src.core.theme_manager import (
-    obtener_estilo_lanzador, obtener_estilo_tarjeta, obtener_paleta, TEMAS, ThemeManager
+    fuente_interfaz, obtener_estilo_lanzador, obtener_estilo_tarjeta, obtener_paleta, TEMAS, ThemeManager
 )
 from src.core.history_manager import (
     cargar_historial, registrar_proyecto, quitar_de_historial,
@@ -43,7 +43,7 @@ class EstadoVacioWidget(QWidget):
 
         lbl_titulo = QLabel("Sin manuscritos recientes")
         lbl_titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl_titulo.setStyleSheet(f"font-family: 'Georgia', serif; font-size: 13.5px; font-weight: 600; color: {t['head']};")
+        lbl_titulo.setStyleSheet(f"font-family: '{fuente_interfaz()}'; font-size: 13.5px; font-weight: 600; color: {t['head']};")
         layout.addWidget(lbl_titulo)
 
         lbl_desc = QLabel("Tus obras creadas o abiertas aparecerán aquí.\nComienza una nueva a la derecha.")

@@ -47,12 +47,14 @@ def crear_nuevo_proyecto(ruta_archivo: Path, titulo_novela: str, autor: str = 'A
             (id_primer_capitulo,),
         )
 
+        from src.core.theme_manager import fuente_libro_predeterminada
+
         cursor.executemany(
             """
             INSERT INTO configuracion(clave, valor) VALUES(?,?)
             """,
             [
-                ('fuente', 'Georgia'),
+                ('fuente', fuente_libro_predeterminada()),
                 ('tamano_fuente', '13'),
                 ('interlineado', '1.5'),
                 ('ultimo_capitulo_abierto', id_primer_capitulo),
