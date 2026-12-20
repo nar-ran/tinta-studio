@@ -610,7 +610,7 @@ class SidebarInspector(QFrame):
             item = self.flow_sinonimos.takeAt(0)
             if item and item.widget():
                 w = item.widget()
-                w.setParent(None)
+                w.hide()
                 w.deleteLater()
 
     def actualizar_sinonimos_palabra(self, palabra: str):
@@ -729,7 +729,7 @@ class SidebarInspector(QFrame):
                 item = self.layout_parrafos_sobrecargados.takeAt(0)
                 if item.widget():
                     w = item.widget()
-                    w.setParent(None)
+                    w.hide()
                     w.deleteLater()
             for ov in det["parrafos_sobrecargados"]:
                 par_n = ov["parrafo"]
@@ -747,7 +747,7 @@ class SidebarInspector(QFrame):
                 item = self.layout_repeticiones.takeAt(0)
                 if item.widget():
                     w = item.widget()
-                    w.setParent(None)
+                    w.hide()
                     w.deleteLater()
 
             reps = detectar_repeticiones_cercanas(texto, top_n=12, nombres_personajes=nombres_personajes)
@@ -810,7 +810,7 @@ class SidebarInspector(QFrame):
             item = self.layout_olvidados.takeAt(0)
             if item.widget():
                 w = item.widget()
-                w.setParent(None)
+                w.hide()
                 w.deleteLater()
         if not habilitado or not alertas:
             return

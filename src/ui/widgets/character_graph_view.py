@@ -513,7 +513,7 @@ class _RelacionDialog(QDialog):
         self.relacion = relacion
         self.eliminar_solicitado = False
         self.setWindowTitle("Editar relación" if relacion else "Nueva relación")
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(500)
         self.setModal(True)
 
         # Excluir hitos: sus participantes se gestionan en el propio hito.
@@ -578,14 +578,20 @@ class _RelacionDialog(QDialog):
 
         form = QFormLayout()
         form.setSpacing(8)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         self.combo_origen = QComboBox()
         self.combo_destino = QComboBox()
+        for cb in (self.combo_origen, self.combo_destino):
+            cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(18)
         form.addRow("Desde:", self.combo_origen)
         form.addRow("Hacia:", self.combo_destino)
 
         self.combo_tipo = QComboBox()
         self.combo_tipo.setEditable(True)
+        self.combo_tipo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_tipo.setMinimumContentsLength(18)
         self.combo_tipo.currentTextChanged.connect(lambda _: self._actualizar_descripcion_tipo())
         form.addRow("Tipo de vínculo:", self.combo_tipo)
 
@@ -597,6 +603,8 @@ class _RelacionDialog(QDialog):
 
         limite_cap = max(1, max_cap)
         self.combo_capitulo = ComboCapitulo()
+        self.combo_capitulo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_capitulo.setMinimumContentsLength(18)
         val_cap = int(relacion.get("capitulo", capitulo_actual)) if relacion else int(capitulo_actual)
         _poblar_combo_capitulos(
             self.combo_capitulo,
@@ -2149,7 +2157,7 @@ class CharacterGraphView(QFrame):
             item = self.fila_romanos.takeAt(0)
             if item.widget():
                 w = item.widget()
-                w.setParent(None)
+                w.hide()
                 w.deleteLater()
         max_cap = max(1, max_cap)
         ancho_disp = max(280, self.slider_capitulo.width() if hasattr(self, "slider_capitulo") and self.slider_capitulo.width() > 60 else 720)
@@ -2532,14 +2540,14 @@ class CharacterGraphView(QFrame):
             child = self.layout_relaciones.takeAt(0)
             if child.widget():
                 w = child.widget()
-                w.setParent(None)
+                w.hide()
                 w.deleteLater()
 
         while self.layout_atributos_cat.count():
             child = self.layout_atributos_cat.takeAt(0)
             if child.widget():
                 w = child.widget()
-                w.setParent(None)
+                w.hide()
                 w.deleteLater()
 
         pj = self.grafo.obtener_personaje(self.personaje_seleccionado_id) if self.personaje_seleccionado_id else None
@@ -2605,7 +2613,7 @@ class CharacterGraphView(QFrame):
             child = self.layout_apariciones.takeAt(0)
             if child.widget():
                 w = child.widget()
-                w.setParent(None)
+                w.hide()
                 w.deleteLater()
 
         res_m = self._resumen_personaje(pj, estado_vital or pj.get("estado_vital") or estados_cat[0])
@@ -2720,7 +2728,7 @@ class CharacterGraphView(QFrame):
             child = self.layout_rasgos.takeAt(0)
             if child.widget():
                 w = child.widget()
-                w.setParent(None)
+                w.hide()
                 w.deleteLater()
 
         self.lbl_ficha_rasgos_titulo.setVisible(es_personaje)
@@ -2935,7 +2943,7 @@ class CharacterGraphView(QFrame):
             item = self.leyenda_roles_layout.takeAt(0)
             if item.widget():
                 w = item.widget()
-                w.setParent(None)
+                w.hide()
                 w.deleteLater()
         self._aros_leyenda.clear()
         for r in self._catalogos.get("rol", []):

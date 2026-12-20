@@ -146,7 +146,6 @@ class TimelineView(QWidget):
             if it.widget():
                 w = it.widget()
                 w.hide()
-                w.setParent(None)
                 w.deleteLater()
 
         if not self._capitulos:

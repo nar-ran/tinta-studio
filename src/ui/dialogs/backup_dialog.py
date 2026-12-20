@@ -216,7 +216,6 @@ class BackupDialog(QDialog):
             if it.widget():
                 w = it.widget()
                 w.hide()
-                w.setParent(None)
                 w.deleteLater()
         respaldos = listar_respaldos(self.ruta_proyecto, self.carpeta_destino)
         if not respaldos:

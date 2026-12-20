@@ -390,7 +390,7 @@ class PreferencesDialog(QDialog):
         hdr_tema.addWidget(self.btn_importar_tema)
         sec_tema.addLayout(hdr_tema)
 
-        self.combo_tema = QComboBox()
+        self.combo_tema = QComboBox(w)
         self.combo_tema.hide()
 
         self.grid_temas = QGridLayout()
@@ -410,7 +410,7 @@ class PreferencesDialog(QDialog):
         lbl_papel.setObjectName("pref_sec_titulo")
         sec_papel.addWidget(lbl_papel)
 
-        self.combo_papel = QComboBox()
+        self.combo_papel = QComboBox(w)
         nombres_papel = {
             "marfil": "Marfil",
             "blanco": "Blanco",
@@ -510,7 +510,7 @@ class PreferencesDialog(QDialog):
             it = self.grid_temas.takeAt(0)
             if it.widget():
                 w = it.widget()
-                w.setParent(None)
+                w.hide()
                 w.deleteLater()
         self._tarjetas_tema.clear()
         for idx, (clave, datos) in enumerate(TEMAS.items()):
