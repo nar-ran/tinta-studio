@@ -50,6 +50,14 @@ def test_r7_01_seleccion_raton_y_menu_en_modo_paginas(qtbot, tmp_path):
 
         ec = win.editor_canvas
         assert ec.modo_vista_pagina() == "paginas"
+        # Verificar que cambiar de capítulo actualiza el título en la hoja
+        win.sidebar_izq.agregar_nuevo_capitulo()
+        QApplication.processEvents()
+        assert "CAP. II" in ec.editor_texto._titulo_capitulo
+        win.sidebar_izq.seleccionar_fila(0)
+        QApplication.processEvents()
+        assert "CAP. I" in ec.editor_texto._titulo_capitulo
+
         ec.establecer_corrector_activo(True)
         ec.editor_texto.setPlainText(_texto_multipagina())
         QApplication.processEvents()

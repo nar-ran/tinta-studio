@@ -1548,6 +1548,7 @@ class EditorCanvas(QFrame):
                         datos,
                     )
         self.lbl_titulo_capitulo.setText(titulo)
+        self.editor_texto.establecer_titulo_capitulo(titulo)
         self._capitulo_actual_id = cap_id
 
         bloqueo = QSignalBlocker(self.editor_texto)
