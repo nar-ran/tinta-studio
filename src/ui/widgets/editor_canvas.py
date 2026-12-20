@@ -570,6 +570,51 @@ class PaginatedTextEdit(QTextEdit):
             vp_painter.end()
 
         super().paintEvent(event)
+        if self.document().isEmpty():
+            r_cur = self.cursorRect()
+            p_ph = QPainter(self.viewport())
+            f_ph = QFont(self._fuente_proyecto, self._tamano_proyecto)
+            f_ph.setItalic(True)
+            p_ph.setFont(f_ph)
+            dim_c = QColor(self.paleta.get("dim", "#A1978A"))
+            paper_c = QColor(self.paleta.get("paper", "#FDFBF7"))
+            ph_c = QColor(
+                round(dim_c.red() * 0.7 + paper_c.red() * 0.3),
+                round(dim_c.green() * 0.7 + paper_c.green() * 0.3),
+                round(dim_c.blue() * 0.7 + paper_c.blue() * 0.3),
+            )
+            p_ph.setPen(ph_c)
+            x_ph = max(72 if self._modo_vista_pagina == "paginas" else 0, r_cur.left())
+            y_ph = r_cur.top()
+            p_ph.drawText(
+                QRectF(float(x_ph), float(y_ph), float(max(200, self.page_w - x_ph - 24)), float(max(24, r_cur.height() + 8))),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                "Comienza a escribir aquí tu historia...",
+            )
+            p_ph.end()
+
+        if self.document().isEmpty():
+            r_cur = self.cursorRect()
+            p_ph = QPainter(self.viewport())
+            f_ph = QFont(self._fuente_proyecto, self._tamano_proyecto)
+            f_ph.setItalic(True)
+            p_ph.setFont(f_ph)
+            dim_c = QColor(self.paleta.get("dim", "#A1978A"))
+            paper_c = QColor(self.paleta.get("paper", "#FDFBF7"))
+            ph_c = QColor(
+                round(dim_c.red() * 0.7 + paper_c.red() * 0.3),
+                round(dim_c.green() * 0.7 + paper_c.green() * 0.3),
+                round(dim_c.blue() * 0.7 + paper_c.blue() * 0.3),
+            )
+            p_ph.setPen(ph_c)
+            x_ph = max(72 if self._modo_vista_pagina == "paginas" else 0, r_cur.left())
+            y_ph = r_cur.top()
+            p_ph.drawText(
+                QRectF(float(x_ph), float(y_ph), float(max(200, self.page_w - x_ph - 24)), float(max(24, r_cur.height() + 8))),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                "Comienza a escribir aquí tu historia...",
+            )
+            p_ph.end()
         doc = self.document()
         layout = doc.documentLayout()
         dim_color = QColor(self.paleta["dim"])
@@ -687,7 +732,6 @@ class EditorCanvas(QFrame):
         self.editor_texto.establecer_titulo_capitulo(self.lbl_titulo_capitulo.text())
         self._contenedor_scroll.set_hoja(self.hoja_papel, self.editor_texto)
         self.editor_texto.setObjectName("editor_texto")
-        self.editor_texto.setPlaceholderText("Comienza a escribir aquí tu historia...")
         self.editor_texto.setAcceptRichText(True)
         self.editor_texto.setFont(QFont(self.fuente_defecto, self.tamano_defecto))
         self.editor_texto.document().setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
@@ -1583,6 +1627,9 @@ class EditorCanvas(QFrame):
         self.conteo_palabras_actualizado.emit(contar_palabras(self.editor_texto.toPlainText()))
         if self.search_overlay.isVisible():
             self._actualizar_busqueda()
+        if hasattr(self, "scroll_area") and self.scroll_area.verticalScrollBar():
+            self.scroll_area.verticalScrollBar().setValue(0)
+            QTimer.singleShot(0, lambda: self.scroll_area.verticalScrollBar().setValue(0))
 
     def establecer_contenido(self, contenido: str):
         from PySide6.QtCore import QSignalBlocker
@@ -1598,6 +1645,9 @@ class EditorCanvas(QFrame):
         self.conteo_palabras_actualizado.emit(contar_palabras(self.editor_texto.toPlainText()))
         if self.search_overlay.isVisible():
             self._actualizar_busqueda()
+        if hasattr(self, "scroll_area") and self.scroll_area.verticalScrollBar():
+            self.scroll_area.verticalScrollBar().setValue(0)
+            QTimer.singleShot(0, lambda: self.scroll_area.verticalScrollBar().setValue(0))
 
     def establecer_titulo_capitulo(self, titulo: str) -> None:
         self.lbl_titulo_capitulo.setText(titulo)

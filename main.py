@@ -4,6 +4,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import sys
 
+from PySide6.QtCore import QLibraryInfo, QSettings, QTranslator
 from PySide6.QtWidgets import QApplication, QDialog
 
 from src.core.icon_manager import obtener_icono_app
@@ -51,6 +52,11 @@ def main():
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    idioma = str(QSettings("Tinta Studio", "TintaStudio").value("ui/idioma", "es") or "es").strip()
+    traductor_qt = QTranslator(app)
+    ruta_trad = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if traductor_qt.load(f"qtbase_{idioma}", ruta_trad) or traductor_qt.load("qtbase_es", ruta_trad):
+        app.installTranslator(traductor_qt)
     app.setWindowIcon(obtener_icono_app())
     filtro_cursor = CursorManoFilter(app)
     app.installEventFilter(filtro_cursor)

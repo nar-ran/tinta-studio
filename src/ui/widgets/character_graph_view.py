@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QGraphicsView, QGraphicsScene, QGraphicsItem, QSlider,
     QScrollArea, QWidget, QDialog, QFormLayout, QLineEdit,
-    QComboBox, QSpinBox, QTextEdit, QMessageBox, QSplitter,
+    QComboBox, QTextEdit, QMessageBox, QSplitter,
     QStackedWidget, QCheckBox, QButtonGroup, QSizePolicy, QStyle, QStyleOptionSlider
 )
 from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QSettings, QEvent
@@ -419,7 +419,7 @@ class _RelacionDialog(QDialog):
         self.eliminar_solicitado = False
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
         self.setWindowTitle("Editar relación" if relacion else "Nueva relación")
-        self.setFixedWidth(360)
+        self.setMinimumWidth(400)
         self.setModal(True)
 
         layout = QVBoxLayout(self)
@@ -465,10 +465,14 @@ class _RelacionDialog(QDialog):
         _poblar_combo_capitulos(self.combo_capitulo, capitulos_info, limite_cap, val_cap)
         form.addRow("Surge en capítulo:", self.combo_capitulo)
 
-        self.spin_fuerza = QSpinBox()
-        self.spin_fuerza.setRange(1, 5)
-        self.spin_fuerza.setValue(int(relacion.get("fuerza", 3)) if relacion else 3)
-        form.addRow("Fuerza (1–5):", self.spin_fuerza)
+        self.combo_fuerza = QComboBox()
+        for f_val in range(1, 6):
+            self.combo_fuerza.addItem(str(f_val), f_val)
+        val_f = max(1, min(5, int(relacion.get("fuerza", 3)) if relacion else 3))
+        idx_f = self.combo_fuerza.findData(val_f)
+        if idx_f >= 0:
+            self.combo_fuerza.setCurrentIndex(idx_f)
+        form.addRow("Fuerza (1–5):", self.combo_fuerza)
 
         layout.addLayout(form)
 
@@ -534,7 +538,7 @@ class _RelacionDialog(QDialog):
             "destino": self.combo_destino.currentData(),
             "tipo": self.combo_tipo.currentText().strip(),
             "capitulo": int(self.combo_capitulo.currentData() or 1),
-            "fuerza": self.spin_fuerza.value(),
+            "fuerza": int(self.combo_fuerza.currentData() or 3),
         }
 
     def _al_cambiar_tema(self, pal: dict):
@@ -2476,7 +2480,12 @@ class CharacterGraphView(QFrame):
                 f"background: transparent; border: 2px solid {self.paleta[color_key]}; border-radius: 5px;"
             )
         self._aplicar_estilo()
-        self.refrescar_grafo()
+        for item in self._items_nodos.values():
+            item.paleta = dict(paleta)
+            item.update()
+        for arista in self._items_aristas:
+            arista.paleta = dict(paleta)
+            arista.update()
         self.view.viewport().update()
 
     def _aplicar_estilo(self):

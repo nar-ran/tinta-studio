@@ -141,6 +141,7 @@ class TimelineView(QWidget):
             it = self.lay_cards.takeAt(0)
             if it.widget():
                 w = it.widget()
+                w.hide()
                 w.setParent(None)
                 w.deleteLater()
 

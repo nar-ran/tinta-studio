@@ -892,19 +892,22 @@ class MainWindow(QMainWindow):
     def _confirmar_cambios_antes_de_cambiar(self) -> bool:
         if not getattr(self, "_cambios_pendientes", False):
             return True
-        resp = QMessageBox.question(
-            self,
-            "Cambios sin guardar",
-            "El manuscrito actual tiene cambios sin guardar. ¿Deseas guardarlos antes de continuar?",
-            QMessageBox.StandardButton.Save
-            | QMessageBox.StandardButton.Discard
-            | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Save,
-        )
-        if resp == QMessageBox.StandardButton.Cancel:
+        box = QMessageBox(self)
+        box.setWindowTitle("Cambios sin guardar")
+        box.setText("El manuscrito actual tiene cambios sin guardar. ¿Deseas guardarlos antes de continuar?")
+        box.setIcon(QMessageBox.Icon.Question)
+        btn_guardar = box.addButton("Guardar", QMessageBox.ButtonRole.AcceptRole)
+        btn_descartar = box.addButton("No guardar", QMessageBox.ButtonRole.DestructiveRole)
+        btn_cancelar = box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(btn_guardar)
+        box.exec()
+        clic = box.clickedButton()
+        if clic is btn_cancelar or clic is None:
             return False
-        if resp == QMessageBox.StandardButton.Save:
+        if clic is btn_guardar:
             return bool(self.guardar_proyecto())
+        if clic is btn_descartar:
+            return True
         return True
 
     def _cargar_otro_proyecto(self, ruta: str) -> bool:
@@ -997,12 +1000,12 @@ class MainWindow(QMainWindow):
         if not self._confirmar_cambios_antes_de_cambiar():
             return
         from src.ui.launcher_dialog import LauncherDialog
-        lanzador = LauncherDialog()
+        lanzador = LauncherDialog(tema=ThemeManager.instancia().tema_actual())
         self._cambios_pendientes = False
-        self.close()
-        if lanzador.exec() == lanzador.DialogCode.Accepted and lanzador.proyecto_seleccionado:
-            win = MainWindow(ruta_proyecto=lanzador.proyecto_seleccionado)
-            win.show()
+        if lanzador.exec() == lanzador.DialogCode.Accepted and lanzador.ruta_proyecto:
+            self._cargar_otro_proyecto(lanzador.ruta_proyecto)
+        else:
+            self.close()
 
     def _actualizar_estadisticas(self):
         cap = self.sidebar_izq.obtener_capitulo_actual()

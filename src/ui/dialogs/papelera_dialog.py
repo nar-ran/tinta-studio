@@ -21,7 +21,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.core.theme_manager import ThemeManager, obtener_estilo_dialogos, obtener_paleta
+from src.core.theme_manager import (
+    ThemeManager,
+    obtener_color_papel,
+    obtener_estilo_dialogos,
+    obtener_paleta,
+    obtener_tinta_papel,
+)
 
 
 class PapeleraDialog(QDialog):
@@ -145,22 +151,36 @@ class PapeleraDialog(QDialog):
         self._aplicar_estilo()
 
     def _aplicar_estilo(self):
-        paper = self._paleta.get("paper", "#FDFBF7")
-        ink = self._paleta.get("ink", "#2C2825")
+        papel_key = ThemeManager.instancia().papel_actual()
+        paper = obtener_color_papel(papel_key, self._tema)
+        paper_ink = obtener_tinta_papel(papel_key, self._tema)
         line = self._paleta.get("line", "#D3CBBD")
         self.setStyleSheet(obtener_estilo_dialogos(self._tema))
         self.preview_texto.setStyleSheet(
-            f"#papelera_preview_hoja {{ background-color: {paper}; color: {ink}; "
+            f"#papelera_preview_hoja {{ background-color: {paper}; color: {paper_ink}; "
             f"border: 1px solid {line}; border-radius: 4px; padding: 14px; }}"
         )
 
     def _repoblar(self):
         self.lista.clear()
+        muted = self._paleta.get("muted", "#73695D")
         for c in reversed(self._papelera):
             fecha = getattr(c, "_fecha_borrado", "") or ""
             etiq_f = f" · {fecha}" if fecha else ""
-            it = QListWidgetItem(f"{c.titulo} ({c.palabras} pal.{etiq_f})")
+            it = QListWidgetItem()
+            w_item = QWidget()
+            v_item = QVBoxLayout(w_item)
+            v_item.setContentsMargins(8, 6, 8, 6)
+            v_item.setSpacing(2)
+            lbl_t = QLabel(c.titulo or "Sin título")
+            lbl_t.setWordWrap(True)
+            lbl_m = QLabel(f"{c.palabras} pal.{etiq_f}")
+            lbl_m.setStyleSheet(f"color: {muted}; font-size: 11px;")
+            v_item.addWidget(lbl_t)
+            v_item.addWidget(lbl_m)
+            it.setSizeHint(w_item.sizeHint())
             self.lista.addItem(it)
+            self.lista.setItemWidget(it, w_item)
 
         hay = bool(self._papelera)
         self.lbl_vacio.setVisible(not hay)
