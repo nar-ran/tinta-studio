@@ -160,6 +160,32 @@ def restaurar_respaldo(ruta_zip: str | Path, ruta_destino: str | Path) -> Path:
     return dst_path
 
 
+def inspeccionar_respaldo_zip(ruta_zip: str | Path) -> Dict[str, int]:
+    """Devuelve {'capitulos': N, 'palabras': M} leyendo la BD .tinta dentro del respaldo .zip."""
+    ruta_zip = Path(ruta_zip)
+    if not ruta_zip.exists():
+        return {"capitulos": 0, "palabras": 0}
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with zipfile.ZipFile(ruta_zip, "r") as zf:
+                tinta_name = next((n for n in zf.namelist() if n.lower().endswith(".tinta")), None)
+                if not tinta_name:
+                    return {"capitulos": 0, "palabras": 0}
+                extraido = Path(zf.extract(tinta_name, tmpdir))
+            conn = sqlite3.connect(str(extraido))
+            filas = conn.execute(
+                "SELECT contenido FROM documento WHERE COALESCE(en_papelera, 0) = 0;"
+            ).fetchall()
+            conn.close()
+            from src.core.menciones_service import html_a_texto_plano
+            from src.core.texto import contar_palabras
+
+            palabras = sum(contar_palabras(html_a_texto_plano(f[0] or "")) for f in filas)
+            return {"capitulos": len(filas), "palabras": palabras}
+    except Exception:
+        return {"capitulos": 0, "palabras": 0}
+
+
 def depurar_respaldos(
     ruta_tinta: str | Path,
     carpeta_destino: str | Path | None,

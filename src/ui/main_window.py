@@ -171,6 +171,7 @@ class MainWindow(QMainWindow):
         self.top_bar.toggle_sidebar_izq.connect(self._toggle_sidebar_izq)
         self.top_bar.toggle_sidebar_der.connect(self._toggle_sidebar_der)
         self.top_bar.toggle_zen.connect(self._toggle_zen)
+        self.top_bar.manual_solicitado.connect(self._abrir_manual_usuario)
         self.vista_personajes.salir_zen_solicitado.connect(lambda: self._toggle_zen() if self.es_modo_zen else None)
         self.vista_personajes.catalogos_modificados.connect(self._on_catalogos_modificados_desde_grafo)
         self.top_bar.modo_cambiado.connect(self._on_modo_cambiado)
@@ -800,6 +801,17 @@ class MainWindow(QMainWindow):
         self.barra_estado.actualizar_interlineado(lh)
         self._marcar_sin_guardar()
 
+    def _abrir_manual_usuario(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        raiz = Path(__file__).resolve().parent.parent.parent
+        ruta_manual = raiz / "docs" / "manual" / "index.html"
+        if ruta_manual.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(ruta_manual)))
+        else:
+            QMessageBox.information(self, "Manual de usuario", f"No se encontró el manual en:\n{ruta_manual}")
+
     def _mostrar_acerca_de(self):
         QMessageBox.about(
             self,
@@ -1267,6 +1279,7 @@ class MainWindow(QMainWindow):
             tema=self.tema,
             parent=self
         )
+        dlg.proyecto_restaurado_solicitado.connect(self._cargar_otro_proyecto)
         dlg.exec()
         nueva_carpeta = dlg.obtener_carpeta_destino()
         if nueva_carpeta != self.carpeta_respaldos:

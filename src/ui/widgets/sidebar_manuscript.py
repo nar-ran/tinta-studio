@@ -4,7 +4,7 @@ from typing import List
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListView, QStyledItemDelegate, QStyle,
-    QAbstractItemView, QMenu, QInputDialog, QMessageBox, QLineEdit
+    QAbstractItemView, QMenu, QMessageBox, QLineEdit
 )
 from PySide6.QtCore import (
     Signal, Qt, QSize, QRect, QRectF, QAbstractListModel,
@@ -533,20 +533,9 @@ class SidebarManuscript(QFrame):
         self.papelera_cambiada.emit(len(self._papelera))
 
     def abrir_papelera(self):
-        if not self._papelera:
-            QMessageBox.information(self, "Papelera", "La papelera está vacía.")
-            return
-        opciones = []
-        for c in reversed(self._papelera):
-            fecha = getattr(c, "_fecha_borrado", "") or ""
-            etiq_fecha = f" · {fecha}" if fecha else ""
-            opciones.append(f"{c.titulo} ({c.palabras} pal.{etiq_fecha})")
-        elegido, ok = QInputDialog.getItem(
-            self, "Papelera de capítulos", "Selecciona un capítulo para restaurar:", opciones, 0, False
-        )
-        if ok and elegido:
-            idx_rev = opciones.index(elegido)
-            idx_real = len(self._papelera) - 1 - idx_rev
+        from src.ui.dialogs.papelera_dialog import PapeleraDialog
+
+        def _restaurar(idx_real: int):
             cap = self._papelera.pop(idx_real)
             cap._sucio = True
             pos_orig = getattr(cap, "_orden_original", getattr(cap, "orden", self.modelo.rowCount()))
@@ -555,6 +544,26 @@ class SidebarManuscript(QFrame):
             self._seleccionar_fila(pos)
             self.capitulos_actualizados.emit(self.obtener_todos_los_capitulos())
             self.papelera_cambiada.emit(len(self._papelera))
+
+        def _eliminar(idx_real: int):
+            self._papelera.pop(idx_real)
+            self._vaciar_papelera_pendiente = True
+            self.papelera_cambiada.emit(len(self._papelera))
+
+        def _vaciar():
+            self._papelera.clear()
+            self._vaciar_papelera_pendiente = True
+            self.papelera_cambiada.emit(0)
+
+        dlg = PapeleraDialog(
+            self._papelera,
+            tema=self.tema,
+            on_restaurar=_restaurar,
+            on_eliminar=_eliminar,
+            on_vaciar=_vaciar,
+            parent=self,
+        )
+        dlg.exec()
 
     def _on_indice_cambiado(self, current: QModelIndex, _previous: QModelIndex):
         if self._bloquear_senal_seleccion or not current.isValid():

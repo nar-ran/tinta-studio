@@ -1,15 +1,20 @@
+from datetime import datetime
+from pathlib import Path
 from typing import Callable, Optional
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame, QLineEdit, QFileDialog, QMessageBox, QProgressDialog
+    QFrame, QLineEdit, QFileDialog, QMessageBox, QProgressDialog, QScrollArea, QWidget
 )
-from PySide6.QtCore import Qt, QSize, QThreadPool
+from PySide6.QtCore import Qt, QSize, QThreadPool, Signal
 from PySide6.QtGui import QCursor
 
 from src.core.backup_service import (
     crear_respaldo,
+    inspeccionar_respaldo_zip,
+    listar_respaldos,
     obtener_carpeta_respaldos_defecto,
     obtener_ultimo_respaldo,
+    restaurar_respaldo,
 )
 from src.core.icon_manager import obtener_icono
 from src.core.tareas_async import TareaRunnable
@@ -17,6 +22,8 @@ from src.core.theme_manager import obtener_paleta, ThemeManager
 
 
 class BackupDialog(QDialog):
+    proyecto_restaurado_solicitado = Signal(str)
+
     def __init__(
         self,
         ruta_proyecto: str,
@@ -38,7 +45,7 @@ class BackupDialog(QDialog):
         )
 
         self.setWindowTitle("Seguridad y respaldos")
-        self.setFixedWidth(480)
+        self.setFixedWidth(540)
         self.setModal(True)
 
         self._inicializar_ui()
@@ -122,6 +129,22 @@ class BackupDialog(QDialog):
         fila_carpeta.addWidget(self.btn_examinar)
         layout.addLayout(fila_carpeta)
 
+        # Lista de respaldos disponibles con botón «Restaurar…»
+        lbl_lista = QLabel("Respaldos disponibles en esta carpeta")
+        lbl_lista.setObjectName("dialog_label")
+        layout.addWidget(lbl_lista)
+
+        scroll_resp = QScrollArea()
+        scroll_resp.setWidgetResizable(True)
+        scroll_resp.setFixedHeight(150)
+        scroll_resp.setFrameShape(QFrame.Shape.StyledPanel)
+        cont_resp = QWidget()
+        self.layout_lista_respaldos = QVBoxLayout(cont_resp)
+        self.layout_lista_respaldos.setContentsMargins(8, 8, 8, 8)
+        self.layout_lista_respaldos.setSpacing(6)
+        scroll_resp.setWidget(cont_resp)
+        layout.addWidget(scroll_resp)
+
         # Banner / toast de éxito (oculto hasta crear respaldo)
         self.banner_exito = QFrame()
         self.banner_exito.setObjectName("backup_banner_exito")
@@ -183,6 +206,59 @@ class BackupDialog(QDialog):
         else:
             self.lbl_ultimo_respaldo.setText("Aún no se han creado respaldos en esta carpeta.")
             self.lbl_ubicacion_zip.hide()
+        self._repoblar_lista_respaldos()
+
+    def _repoblar_lista_respaldos(self):
+        if not hasattr(self, "layout_lista_respaldos"):
+            return
+        while self.layout_lista_respaldos.count():
+            it = self.layout_lista_respaldos.takeAt(0)
+            if it.widget():
+                w = it.widget()
+                w.setParent(None)
+                w.deleteLater()
+        respaldos = listar_respaldos(self.ruta_proyecto, self.carpeta_destino)
+        if not respaldos:
+            lbl = QLabel("No hay respaldos todavía en esta carpeta.")
+            lbl.setObjectName("dialog_desc")
+            self.layout_lista_respaldos.addWidget(lbl)
+            self.layout_lista_respaldos.addStretch(1)
+            return
+        for info in respaldos[:15]:
+            stats = inspeccionar_respaldo_zip(info["ruta_zip"])
+            fila = QHBoxLayout()
+            fila.setSpacing(8)
+            lbl = QLabel(
+                f"{info['fecha_texto']} · {info['tamano_texto']} · "
+                f"{stats['capitulos']} cap. · {stats['palabras']} pal."
+            )
+            lbl.setWordWrap(True)
+            fila.addWidget(lbl, 1)
+            btn_r = QPushButton("Restaurar…")
+            btn_r.setObjectName("btn_dialog_secundario")
+            btn_r.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            btn_r.clicked.connect(lambda _=False, rz=info["ruta_zip"]: self._restaurar_zip(rz))
+            fila.addWidget(btn_r)
+            wrap = QWidget()
+            wrap.setLayout(fila)
+            self.layout_lista_respaldos.addWidget(wrap)
+        self.layout_lista_respaldos.addStretch(1)
+
+    def _restaurar_zip(self, ruta_zip: str):
+        p_orig = Path(self.ruta_proyecto)
+        fecha_tag = datetime.now().strftime("%Y-%m-%d_%H%M")
+        ruta_dest = p_orig.with_name(f"{p_orig.stem}_restaurado_{fecha_tag}.tinta")
+        restaurar_respaldo(ruta_zip, ruta_dest)
+        resp = QMessageBox.question(
+            self,
+            "Respaldo restaurado",
+            f"Copia restaurada en:\n{ruta_dest}\n\n¿Abrir el proyecto restaurado ahora?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if resp == QMessageBox.StandardButton.Yes:
+            self.proyecto_restaurado_solicitado.emit(str(ruta_dest))
+            self.accept()
 
     def _ejecutar_respaldo(self):
         if self.antes_de_respaldar:

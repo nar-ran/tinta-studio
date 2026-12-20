@@ -206,6 +206,17 @@ class LauncherDialog(QDialog):
         self.ui.btn_examinar.setText("Abrir otro archivo .tinta")
         self.ui.btn_examinar.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
+        self.btn_restaurar_respaldo = QPushButton("Restaurar desde un respaldo…")
+        self.btn_restaurar_respaldo.setObjectName("btn_restaurar_respaldo_launcher")
+        self.btn_restaurar_respaldo.setFlat(True)
+        self.btn_restaurar_respaldo.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_restaurar_respaldo.clicked.connect(self.on_restaurar_desde_respaldo)
+        lay_btn_ex = self.ui.btn_examinar.parentWidget().layout()
+        if lay_btn_ex is not None:
+            idx_ex = lay_btn_ex.indexOf(self.ui.btn_examinar)
+            if idx_ex >= 0:
+                lay_btn_ex.insertWidget(idx_ex + 1, self.btn_restaurar_respaldo)
+
         self.ui.lista_recientes.setSpacing(8)
         self.ui.lista_recientes.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
@@ -341,6 +352,28 @@ class LauncherDialog(QDialog):
         )
         if archivo:
             self._abrir_ruta_validada(archivo)
+
+    def on_restaurar_desde_respaldo(self):
+        from datetime import datetime
+        from src.core.backup_service import restaurar_respaldo
+
+        archivo_zip, _ = QFileDialog.getOpenFileName(
+            self,
+            "Seleccionar respaldo comprimido",
+            str(self._carpeta_documentos()),
+            "Respaldos Tinta Studio (*.zip)",
+        )
+        if not archivo_zip:
+            return
+        p_zip = Path(archivo_zip)
+        fecha_tag = datetime.now().strftime("%Y-%m-%d_%H%M")
+        ruta_dest = p_zip.with_name(f"{p_zip.stem}_restaurado_{fecha_tag}.tinta")
+        try:
+            restaurar_respaldo(p_zip, ruta_dest)
+        except Exception as e:
+            QMessageBox.warning(self, "Error al restaurar", f"No se pudo restaurar el respaldo:\n{e}")
+            return
+        self._abrir_ruta_validada(str(ruta_dest))
 
     def on_crear_proyecto(self):
         titulo = self.ui.input_titulo.text().strip()

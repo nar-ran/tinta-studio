@@ -395,46 +395,6 @@ class PreferencesDialog(QDialog):
         self._reconstruir_tarjetas_tema()
         sec_tema.addLayout(self.grid_temas)
 
-        # Sección plegada Avanzado · QSS adicional
-        self.btn_toggle_qss = QPushButton("▸ Avanzado · QSS adicional")
-        self.btn_toggle_qss.setObjectName("pref_btn_plegable")
-        self.btn_toggle_qss.setCheckable(True)
-        self.btn_toggle_qss.setChecked(False)
-        self.btn_toggle_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_toggle_qss.setFlat(True)
-        self.btn_toggle_qss.setStyleSheet("text-align: left; padding: 4px 0;")
-        self.btn_toggle_qss.toggled.connect(self._toggle_avanzado_qss)
-        sec_tema.addWidget(self.btn_toggle_qss)
-
-        self.panel_avanzado_qss = QFrame()
-        self.panel_avanzado_qss.setVisible(False)
-        av_lay = QVBoxLayout(self.panel_avanzado_qss)
-        av_lay.setContentsMargins(12, 6, 0, 4)
-        av_lay.setSpacing(6)
-
-        lbl_qss_exp = QLabel("Se aplica encima de cualquier tema.")
-        lbl_qss_exp.setObjectName("pref_subtitulo")
-        av_lay.addWidget(lbl_qss_exp)
-
-        fila_qss = QHBoxLayout()
-        self.lbl_qss = QLabel("QSS adicional: Ninguno")
-        self.lbl_qss.setObjectName("pref_subtitulo")
-        fila_qss.addWidget(self.lbl_qss, 1)
-
-        btn_qss = QPushButton("Elegir .qss…")
-        btn_qss.setFixedHeight(26)
-        btn_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        btn_qss.clicked.connect(self._importar_qss)
-        fila_qss.addWidget(btn_qss)
-
-        btn_limpiar_qss = QPushButton("Quitar")
-        btn_limpiar_qss.setFixedHeight(26)
-        btn_limpiar_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        btn_limpiar_qss.clicked.connect(self._limpiar_qss)
-        fila_qss.addWidget(btn_limpiar_qss)
-        av_lay.addLayout(fila_qss)
-        sec_tema.addWidget(self.panel_avanzado_qss)
-
         layout.addLayout(sec_tema)
 
         # Sección Color del papel
@@ -485,6 +445,53 @@ class PreferencesDialog(QDialog):
         lbl_nota.setWordWrap(True)
         sec_papel.addWidget(lbl_nota)
         layout.addLayout(sec_papel)
+
+        # Sección plegada Avanzado · QSS adicional al final de la pestaña (R7-11)
+        sec_qss = QVBoxLayout()
+        sec_qss.setSpacing(6)
+        self.btn_toggle_qss = QPushButton("▸ Avanzado · QSS adicional")
+        self.btn_toggle_qss.setObjectName("pref_btn_plegable")
+        self.btn_toggle_qss.setCheckable(True)
+        self.btn_toggle_qss.setChecked(False)
+        self.btn_toggle_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_toggle_qss.setFlat(True)
+        self.btn_toggle_qss.setStyleSheet("text-align: left; padding: 4px 0;")
+        self.btn_toggle_qss.toggled.connect(self._toggle_avanzado_qss)
+        sec_qss.addWidget(self.btn_toggle_qss)
+
+        lbl_qss_nota = QLabel(
+            "Solo para usuarios avanzados: una hoja de estilos Qt que se aplica encima de cualquier tema. "
+            "Para cambiar colores usa «Importar tema…»"
+        )
+        lbl_qss_nota.setObjectName("pref_subtitulo")
+        lbl_qss_nota.setWordWrap(True)
+        sec_qss.addWidget(lbl_qss_nota)
+
+        self.panel_avanzado_qss = QFrame()
+        self.panel_avanzado_qss.setVisible(False)
+        av_lay = QVBoxLayout(self.panel_avanzado_qss)
+        av_lay.setContentsMargins(12, 6, 0, 4)
+        av_lay.setSpacing(6)
+
+        fila_qss = QHBoxLayout()
+        self.lbl_qss = QLabel("QSS adicional: Ninguno")
+        self.lbl_qss.setObjectName("pref_subtitulo")
+        fila_qss.addWidget(self.lbl_qss, 1)
+
+        btn_qss = QPushButton("Elegir .qss…")
+        btn_qss.setFixedHeight(26)
+        btn_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_qss.clicked.connect(self._importar_qss)
+        fila_qss.addWidget(btn_qss)
+
+        btn_limpiar_qss = QPushButton("Quitar")
+        btn_limpiar_qss.setFixedHeight(26)
+        btn_limpiar_qss.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_limpiar_qss.clicked.connect(self._limpiar_qss)
+        fila_qss.addWidget(btn_limpiar_qss)
+        av_lay.addLayout(fila_qss)
+        sec_qss.addWidget(self.panel_avanzado_qss)
+        layout.addLayout(sec_qss)
 
         layout.addStretch(1)
         return w

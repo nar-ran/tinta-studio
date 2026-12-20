@@ -7,13 +7,15 @@ from typing import Dict, List
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
-    QSpinBox,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -21,6 +23,15 @@ from PySide6.QtWidgets import (
 from src.core.icon_manager import obtener_icono
 from src.core.texto import etiqueta_capitulo_en_lista
 from src.core.theme_manager import ThemeManager, obtener_paleta
+
+
+class _HitoCardFrame(QFrame):
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
 
 
 class TimelineView(QWidget):
@@ -52,18 +63,24 @@ class TimelineView(QWidget):
 
         barra = QFrame()
         barra.setObjectName("tl_toolbar")
-        barra.setFixedHeight(44)
         b_lay = QHBoxLayout(barra)
-        b_lay.setContentsMargins(16, 0, 16, 0)
+        b_lay.setContentsMargins(16, 8, 16, 8)
         b_lay.setSpacing(10)
 
+        col_tit = QVBoxLayout()
+        col_tit.setSpacing(2)
         lbl_tit = QLabel("Línea de tiempo")
         lbl_tit.setObjectName("tl_titulo")
-        b_lay.addWidget(lbl_tit)
+        col_tit.addWidget(lbl_tit)
 
-        lbl_sub = QLabel("Orden interno de la historia (los saltos temporales muestran su orden de lectura).")
+        lbl_sub = QLabel(
+            "Ordena los capítulos según cuándo ocurren en la historia, no según cuándo se leen. "
+            "Un hito es un suceso importante (una muerte, un pacto, un viaje) que quieres ubicar en el tiempo."
+        )
         lbl_sub.setObjectName("tl_subtitulo")
-        b_lay.addWidget(lbl_sub, 1)
+        lbl_sub.setWordWrap(True)
+        col_tit.addWidget(lbl_sub)
+        b_lay.addLayout(col_tit, 1)
 
         self.btn_nuevo_hito = QPushButton("Nuevo hito")
         self.btn_nuevo_hito.setObjectName("tl_btn_hito")
@@ -74,7 +91,24 @@ class TimelineView(QWidget):
             lambda: self.crear_hito_solicitado.emit(self._capitulos[0]["id"] if self._capitulos else "")
         )
         b_lay.addWidget(self.btn_nuevo_hito)
+
+        self.btn_ayuda_tl = QPushButton("?")
+        self.btn_ayuda_tl.setObjectName("tl_btn_ayuda")
+        self.btn_ayuda_tl.setFixedSize(26, 26)
+        self.btn_ayuda_tl.setToolTip("Ayuda sobre la Línea de tiempo")
+        self.btn_ayuda_tl.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_ayuda_tl.clicked.connect(self._mostrar_ayuda)
+        b_lay.addWidget(self.btn_ayuda_tl)
         raiz.addWidget(barra)
+
+        self.lbl_estado_vacio_hitos = QLabel(
+            "Aún no hay hitos. Usa «+ Añadir hito aquí» en el capítulo donde ocurre."
+        )
+        self.lbl_estado_vacio_hitos.setObjectName("tl_vacio_banner")
+        self.lbl_estado_vacio_hitos.setWordWrap(True)
+        self.lbl_estado_vacio_hitos.setContentsMargins(20, 8, 20, 0)
+        self.lbl_estado_vacio_hitos.hide()
+        raiz.addWidget(self.lbl_estado_vacio_hitos)
 
         self.scroll = QScrollArea()
         self.scroll.setObjectName("tl_scroll")
@@ -111,10 +145,13 @@ class TimelineView(QWidget):
                 w.deleteLater()
 
         if not self._capitulos:
+            self.lbl_estado_vacio_hitos.hide()
             lbl = QLabel("No hay capítulos en el proyecto.")
             lbl.setObjectName("tl_subtitulo")
             self.lay_cards.addWidget(lbl)
             return
+
+        self.lbl_estado_vacio_hitos.setVisible(len(self._hitos) == 0)
 
         total_caps = len(self._capitulos)
         elementos = []
@@ -136,6 +173,7 @@ class TimelineView(QWidget):
             card = QFrame()
             card.setObjectName("tl_card")
             card.setFixedWidth(260)
+            card.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
             c_lay = QVBoxLayout(card)
             c_lay.setContentsMargins(14, 12, 14, 12)
             c_lay.setSpacing(8)
@@ -169,18 +207,27 @@ class TimelineView(QWidget):
                 lambda c=cid, w=inp_fecha: self._actualizar_fecha(c, w.text())
             )
             fila_fecha.addWidget(inp_fecha, 1)
-
-            spin_ord = QSpinBox()
-            spin_ord.setRange(1, max(1, total_caps))
-            with QSignalBlocker(spin_ord):
-                spin_ord.setValue(max(1, min(total_caps, orden_int)))
-            spin_ord.setPrefix("#")
-            spin_ord.setToolTip("Orden cronológico interno")
-            spin_ord.valueChanged.connect(
-                lambda val, c=cid: self._actualizar_orden(c, val)
-            )
-            fila_fecha.addWidget(spin_ord)
             c_lay.addLayout(fila_fecha)
+
+            lbl_ord_hist = QLabel("Orden en la historia:")
+            lbl_ord_hist.setObjectName("tl_subtitulo")
+            lbl_ord_hist.setToolTip("Posición cronológica en la historia (1 = primero en ocurrir).")
+            combo_ord = QComboBox()
+            combo_ord.setToolTip("Orden en la historia")
+            for num_o in range(1, max(1, total_caps) + 1):
+                combo_ord.addItem(str(num_o), num_o)
+            with QSignalBlocker(combo_ord):
+                idx_o = combo_ord.findData(max(1, min(total_caps, orden_int)))
+                if idx_o >= 0:
+                    combo_ord.setCurrentIndex(idx_o)
+            combo_ord.currentIndexChanged.connect(
+                lambda _i, c=cid, cb=combo_ord: self._actualizar_orden(c, int(cb.currentData() or 1))
+            )
+            fila_ord = QHBoxLayout()
+            fila_ord.setSpacing(6)
+            fila_ord.addWidget(lbl_ord_hist)
+            fila_ord.addWidget(combo_ord, 1)
+            c_lay.addLayout(fila_ord)
 
             hitos_cap = hitos_por_cap.get(cid, [])
             if hitos_cap:
@@ -189,9 +236,11 @@ class TimelineView(QWidget):
                 c_lay.addWidget(lbl_h_tit)
                 for h in hitos_cap:
                     atr = h.get("atributos") or {}
-                    h_btn = QPushButton()
-                    h_btn.setObjectName("tl_hito_card")
-                    h_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+                    h_card = _HitoCardFrame()
+                    h_card.setObjectName("tl_hito_card")
+                    h_card.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+                    hl = QVBoxLayout(h_card)
+                    hl.setContentsMargins(8, 6, 8, 6)
                     part = (atr.get("participantes") or "").strip()
                     fec_h = (atr.get("fecha") or "").strip()
                     desc_h = (atr.get("descripcion") or "").strip()
@@ -202,9 +251,11 @@ class TimelineView(QWidget):
                         partes_txt.append(f"Participantes: {part}")
                     if desc_h:
                         partes_txt.append(desc_h)
-                    h_btn.setText("\n".join(partes_txt))
-                    h_btn.clicked.connect(lambda _=False, hid=h["id"]: self.editar_hito_solicitado.emit(hid))
-                    c_lay.addWidget(h_btn)
+                    lbl_h = QLabel("\n".join(partes_txt))
+                    lbl_h.setWordWrap(True)
+                    hl.addWidget(lbl_h)
+                    h_card.clicked.connect(lambda hid=h["id"]: self.editar_hito_solicitado.emit(hid))
+                    c_lay.addWidget(h_card)
 
             btn_add_h = QPushButton("+ Añadir hito aquí")
             btn_add_h.setObjectName("tl_btn_add_hito")
@@ -212,8 +263,7 @@ class TimelineView(QWidget):
             btn_add_h.clicked.connect(lambda _=False, c=cid: self.crear_hito_solicitado.emit(c))
             c_lay.addWidget(btn_add_h)
 
-            c_lay.addStretch(1)
-            self.lay_cards.addWidget(card)
+            self.lay_cards.addWidget(card, 0, Qt.AlignmentFlag.AlignTop)
 
             if pos_int < len(elementos) - 1:
                 flecha = QLabel("→")
@@ -232,6 +282,16 @@ class TimelineView(QWidget):
         self._cronologia[cap_id] = meta
         self._reconstruir()
         self.cronologia_cambiada.emit(dict(self._cronologia))
+
+    def _mostrar_ayuda(self):
+        QMessageBox.information(
+            self,
+            "Ayuda · Línea de tiempo",
+            "La Línea de tiempo ordena los capítulos según cuándo ocurren en la historia "
+            "(«Orden en la historia»), independientemente del orden de lectura.\n\n"
+            "Un hito es un suceso clave (una muerte, un pacto, un viaje) que puedes añadir en cualquier "
+            "capítulo con «+ Añadir hito aquí» y editarlo haciendo clic sobre su tarjeta.",
+        )
 
     def _al_cambiar_tema(self, paleta: dict):
         self.tema = paleta.get("id", self.tema)

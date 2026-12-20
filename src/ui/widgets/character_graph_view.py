@@ -1079,6 +1079,14 @@ class CharacterGraphView(QFrame):
             a_fut.setEnabled(False)
 
         fila_1.agregar_widget(leyenda_wrap, prioridad_ocultar=1, poblar_menu=_poblar_leyenda, al_final=True)
+
+        self.btn_ayuda_grafo = QPushButton("?")
+        self.btn_ayuda_grafo.setObjectName("graph_btn_accion")
+        self.btn_ayuda_grafo.setFixedSize(26, 26)
+        self.btn_ayuda_grafo.setToolTip("Ayuda sobre el mapa de personajes")
+        self.btn_ayuda_grafo.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_ayuda_grafo.clicked.connect(self._mostrar_ayuda_grafo)
+        fila_1.agregar_widget(self.btn_ayuda_grafo, prioridad_ocultar=0, al_final=True)
         barra_v.addWidget(self.barra_principal_grafo)
 
         self.barra_filtros_grafo = BarraConOverflow(spacing=10)
@@ -1508,6 +1516,15 @@ class CharacterGraphView(QFrame):
         super().resizeEvent(event)
         self._posicionar_zoom_box()
         self._posicionar_zen_ui()
+
+    def _mostrar_ayuda_grafo(self):
+        QMessageBox.information(
+            self,
+            "Ayuda · Mapa de personajes",
+            "Crea personajes, lugares, facciones u objetos con «Personaje» y conéctalos con «Relación».\n\n"
+            "Usa la barra inferior para avanzar capítulo a capítulo y ver cómo cambian los vínculos "
+            "y el estado vital (Vivo, Fallecido, Desaparecido) en cada momento de la novela.",
+        )
 
     def _crear_zen_barra_flotante(self):
         if hasattr(self, "_zen_barra_flotante"):

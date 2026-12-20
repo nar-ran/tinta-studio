@@ -61,6 +61,7 @@ class TopBar(QFrame):
     preferencias_solicitadas = Signal()
     atajos_solicitados = Signal()
     acerca_de_solicitado = Signal()
+    manual_solicitado = Signal()
     limpiar_formato_solicitado = Signal()
     alternar_mayusculas_solicitado = Signal()
     insertar_comillas_solicitado = Signal()
@@ -650,6 +651,9 @@ class TopBar(QFrame):
         menu.addAction(act_gramatica)
 
     def _poblar_menu_ayuda(self, menu: QMenu):
+        self.act_manual = self._crear_accion("Manual de usuario", self.manual_solicitado.emit, None, "ph.book-open")
+        menu.addAction(self.act_manual)
+
         self.act_atajos = self._crear_accion("Atajos de teclado…", self.atajos_solicitados.emit, None, "ph.keyboard")
         menu.addAction(self.act_atajos)
 
