@@ -144,3 +144,23 @@ def test_personajes_boton_mostrar_ocultar_panel_detalle(qtbot, tmp_path):
     QApplication.processEvents()
     assert vp.panel_ficha.isVisible() is True
     win.close()
+
+
+def test_personajes_leyenda_incluye_lugar_faccion_y_objeto(qtbot, tmp_path):
+    ruta = tmp_path / "leyenda_mundo.tinta"
+    crear_nuevo_proyecto(ruta, "Leyenda Mundo")
+    win = MainWindow(ruta_proyecto=str(ruta))
+    qtbot.addWidget(win)
+    win.top_bar.btn_modo_personajes.click()
+    QApplication.processEvents()
+
+    vp = win.vista_personajes
+    textos = [
+        vp.leyenda_roles_layout.itemAt(i).widget().text()
+        for i in range(vp.leyenda_roles_layout.count())
+        if vp.leyenda_roles_layout.itemAt(i).widget() is not None
+        and hasattr(vp.leyenda_roles_layout.itemAt(i).widget(), "text")
+    ]
+    for esperado in ("Protagonista", "Lugar", "Facción", "Objeto", "--- Aún no ocurre"):
+        assert esperado in textos
+    win.close()

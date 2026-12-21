@@ -1495,10 +1495,15 @@ class CharacterGraphView(QFrame):
         self._reconstruir_leyenda_roles()
 
         def _poblar_leyenda(menu):
-            sub = menu.addMenu("Leyenda de roles")
+            sub = menu.addMenu("Leyenda del mapa")
             for r in self._catalogos.get("rol", []):
                 a = sub.addAction(f"○ {r.get('nombre', '')}")
                 a.setEnabled(False)
+            sub.addSeparator()
+            for cat, sym in (("Lugar", "▢"), ("Facción", "⬡"), ("Objeto", "◇")):
+                a_cat = sub.addAction(f"{sym} {cat}")
+                a_cat.setEnabled(False)
+            sub.addSeparator()
             a_fut = sub.addAction("--- Aún no ocurre")
             a_fut.setEnabled(False)
 
@@ -1985,8 +1990,13 @@ class CharacterGraphView(QFrame):
             self,
             "Ayuda · Mapa de personajes",
             "Crea personajes, lugares, facciones u objetos con «Personaje» y conéctalos con «Relación».\n\n"
+            "• Formas en el mapa: Personaje (círculo según su rol), Lugar (cuadro azul), "
+            "Facción (hexágono rojo) y Objeto (rombo dorado). Los Hitos se gestionan en Línea de tiempo.\n"
+            "• Relaciones entre categorías: al pulsar «Relación», los tipos de vínculo se adaptan al par "
+            "que conectas (p. ej. Vive en, Pertenece a, Posee). La línea discontinua (---) indica un elemento "
+            "o vínculo que aún no ocurre en el capítulo activo.\n\n"
             "Usa la barra inferior para avanzar capítulo a capítulo y ver cómo cambian los vínculos "
-            "y el estado vital (Vivo, Fallecido, Desaparecido) en cada momento de la novela.",
+            "y el estado (Vivo/Fallecido/Desaparecido o Existe/Destruido) en cada momento de la novela.",
         )
 
     def _crear_zen_barra_flotante(self):
@@ -3012,6 +3022,23 @@ class CharacterGraphView(QFrame):
             lbl.setObjectName("graph_leyenda")
             self.leyenda_roles_layout.addWidget(aro)
             self.leyenda_roles_layout.addWidget(lbl)
+            self.leyenda_roles_layout.addSpacing(4)
+        sep_cat = QLabel("·")
+        sep_cat.setObjectName("graph_leyenda")
+        self.leyenda_roles_layout.addWidget(sep_cat)
+        for cat_nombre, color_clave in (
+            ("Lugar", "blue"),
+            ("Facción", "red"),
+            ("Objeto", "gold"),
+        ):
+            ico_lbl = QLabel()
+            ico_lbl.setFixedSize(12, 12)
+            col_cat = self.paleta.get(color_clave, "#8F6B3E")
+            ico_lbl.setPixmap(_icono_categoria_nodo(cat_nombre, col_cat, size=12).pixmap(12, 12))
+            lbl_cat = QLabel(cat_nombre)
+            lbl_cat.setObjectName("graph_leyenda")
+            self.leyenda_roles_layout.addWidget(ico_lbl)
+            self.leyenda_roles_layout.addWidget(lbl_cat)
             self.leyenda_roles_layout.addSpacing(4)
         lbl_fut = QLabel("--- Aún no ocurre")
         lbl_fut.setObjectName("graph_leyenda")
