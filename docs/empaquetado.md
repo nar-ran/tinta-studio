@@ -17,14 +17,17 @@ Este documento describe cómo generar la distribución empaquetada de **Tinta St
    ```powershell
    .\.venv-build\Scripts\python.exe -m pip install "pyinstaller>=6.11"
    ```
+4. Instalar **Inno Setup 6.3 o superior** (`https://jrsoftware.org/isdl.php`) para generar el instalador `Setup.exe`.
 
-## 2. Generación del ejecutable
+## 2. Generación del paquete y del instalador
 
 Ejecutar desde la raíz del proyecto (`tinta-studio/`):
 
 ```powershell
-.\.venv-build\Scripts\pyinstaller.exe --noconfirm tinta.spec
+.\scripts\build_windows.ps1
 ```
+
+Este script crea `.venv-build` si no existe, compila `tinta.spec` con PyInstaller (`dist/Tinta Studio/`) y genera el instalador único `dist/instalador/TintaStudio-1.0.0-Setup.exe` con Inno Setup 6 (`-SoloCarpeta` omite el instalador).
 
 > **Nota legal (Qt / PySide6 LGPL-3.0):** `tinta.spec` usa modo **carpeta** (`COLLECT`) y no `--onefile` para permitir al usuario final sustituir las bibliotecas dinámicas de Qt/PySide6 conforme a la licencia LGPL-3.0. Además incluye `LICENSE`, `licenses/` y `docs/manual/` dentro del paquete (`sys._MEIPASS`).
 >
@@ -32,13 +35,11 @@ Ejecutar desde la raíz del proyecto (`tinta-studio/`):
 >
 > **Nota para futuro MSIX (Microsoft Store):** para la revisión gramatical opcional en línea (`LanguageTool`) se deberá declarar la capacidad `internetClient` en el manifiesto MSIX.
 
-La salida queda en `dist/Tinta Studio/Tinta Studio.exe`.
-
 ## 3. Verificación en una máquina Windows sin Python
 
-Copiar la carpeta completa `dist/Tinta Studio/` a un equipo Windows sin Python instalado y comprobar:
+Instalar desde `dist/instalador/TintaStudio-1.0.0-Setup.exe` en Windows Sandbox o en un equipo Windows limpio sin Python instalado y comprobar:
 
-1. **Inicio y proyecto:** abrir `Tinta Studio.exe`, crear un manuscrito nuevo, escribir texto, guardar y reabrir el `.tinta`.
+1. **Inicio y doble clic en `.tinta`:** abrir `Tinta Studio` desde el menú Inicio y también haciendo **doble clic sobre un archivo `.tinta`** (comprobar que abre el manuscrito directamente sin pasar por el lanzador); crear un manuscrito nuevo, escribir texto, guardar y reabrirlo.
 2. **Menú contextual en español:** hacer clic derecho en el editor y verificar que las acciones nativas salen en español (*Deshacer*, *Cortar*, *Copiar*…).
 3. **Corrector ortográfico y gramatical:** activar el corrector y comprobar que subraya; activar la revisión gramatical en línea y verificar una revisión real contra LanguageTool por HTTPS desde el `.exe`.
 4. **Temas persistentes:** importar un tema `.json`, reiniciar la aplicación y comprobar que se conserva.
@@ -46,8 +47,11 @@ Copiar la carpeta completa `dist/Tinta Studio/` a un equipo Windows sin Python i
 6. **OCR:** abrir **Herramientas → Digitalizar cuaderno (OCR)** y reconocer texto en una imagen.
 7. **Manual:** abrir **Ayuda → Manual de usuario** y comprobar que se abre `docs/manual/index.html`.
 8. **Acerca de y licencias:** abrir **Ayuda → Acerca de Tinta Studio…** y **Licencias de terceros…**, comprobando versión (`1.0.0`), autora, licencia MIT y textos completos de terceros.
+9. **Desinstalación segura:** desinstalar desde **Configuración → Aplicaciones** y comprobar que los libros `.tinta`, respaldos `.zip` y `~/.tinta_studio` permanecen intactos.
 
 ## 4. Registro de tamaños finales
 
-- Carpeta `dist/Tinta Studio/`: *(pendiente de anotar tras compilar)*
-- Instalador: *(pendiente de anotar tras generar instalador)*
+Generado ejecutando `.\scripts\build_windows.ps1`:
+
+- Carpeta `dist/Tinta Studio/`: **265,37 MB**
+- Instalador `dist/instalador/TintaStudio-1.0.0-Setup.exe`: **90,67 MB**

@@ -43,6 +43,18 @@ def configurar_logging() -> None:
     raiz.addHandler(consola_handler)
 
 
+def ruta_inicial_desde_argv(argv) -> str | None:
+    """Devuelve la primera ruta existente en argv que termine en .tinta (sin distinguir mayúsculas)."""
+    for arg in list(argv)[1:]:
+        texto = str(arg or "").strip().strip('"')
+        if not texto or not texto.lower().endswith(".tinta"):
+            continue
+        p = Path(texto)
+        if p.is_file():
+            return str(p)
+    return None
+
+
 def main():
     configurar_logging()
     logging.getLogger(__name__).info("Iniciando Tinta Studio")
@@ -67,6 +79,15 @@ def main():
     tm = ThemeManager.instancia()
     tm.aplicar_a_aplicacion()
     tema_inicial = tm.tema_actual()
+
+    ruta_inicial = ruta_inicial_desde_argv(sys.argv)
+    if ruta_inicial:
+        ventana = MainWindow(ruta_proyecto=ruta_inicial, tema=tema_inicial)
+        if ventana.carga_exitosa:
+            ventana._registrar_en_historial()
+            ventana.show()
+            sys.exit(app.exec())
+        ventana.close()
 
     while True:
         lanzador = LauncherDialog(tema=tema_inicial)
