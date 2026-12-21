@@ -120,3 +120,27 @@ def test_sidebar_der_redimensionable_en_splitter(qtbot, tmp_path):
     QApplication.processEvents()
     assert win.sidebar_der.width() >= 320
     win.close()
+
+
+def test_personajes_boton_mostrar_ocultar_panel_detalle(qtbot, tmp_path):
+    ruta = tmp_path / "toggle_ficha.tinta"
+    crear_nuevo_proyecto(ruta, "Toggle Ficha")
+    win = MainWindow(ruta_proyecto=str(ruta))
+    qtbot.addWidget(win)
+    win.resize(1280, 800)
+    win.show()
+    win.top_bar.btn_modo_personajes.click()
+    QApplication.processEvents()
+
+    vp = win.vista_personajes
+    assert vp.panel_ficha.isVisible() is True
+    assert vp.btn_toggle_ficha.isChecked() is True
+
+    vp.btn_toggle_ficha.click()
+    QApplication.processEvents()
+    assert vp.panel_ficha.isVisible() is False
+
+    vp.btn_toggle_ficha.click()
+    QApplication.processEvents()
+    assert vp.panel_ficha.isVisible() is True
+    win.close()

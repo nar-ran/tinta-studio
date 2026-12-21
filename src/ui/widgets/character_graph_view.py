@@ -1568,6 +1568,18 @@ class CharacterGraphView(QFrame):
         self.btn_filtro_olvidados.setIconSize(QSize(14, 14))
         self.btn_filtro_olvidados.toggled.connect(lambda _: self._actualizar_por_capitulo())
         fila_2.agregar_widget(self.btn_filtro_olvidados, prioridad_ocultar=1, etiqueta_menu="Olvidados")
+
+        self.btn_toggle_ficha = QPushButton("Detalle")
+        self.btn_toggle_ficha.setObjectName("graph_btn_accion")
+        self.btn_toggle_ficha.setCheckable(True)
+        self.btn_toggle_ficha.setChecked(True)
+        self.btn_toggle_ficha.setFixedHeight(28)
+        self.btn_toggle_ficha.setToolTip("Mostrar u ocultar el panel de detalle")
+        self.btn_toggle_ficha.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_toggle_ficha.setIcon(obtener_icono("ri.layout-right-line", color=self.paleta["muted"], tamano=14))
+        self.btn_toggle_ficha.setIconSize(QSize(14, 14))
+        self.btn_toggle_ficha.toggled.connect(self._on_toggle_ficha)
+        fila_2.agregar_widget(self.btn_toggle_ficha, prioridad_ocultar=1, etiqueta_menu="Panel de detalle")
         fila_2.agregar_stretch(1)
 
         barra_v.addWidget(self.barra_filtros_grafo)
@@ -2058,6 +2070,12 @@ class CharacterGraphView(QFrame):
             self._ficha_flotante_zen = False
             self.barra_toolbar_grafo.show()
             self.panel_ficha.setVisible(self._ficha_pre_zen)
+        self._posicionar_zoom_box()
+
+    def _on_toggle_ficha(self, visible: bool) -> None:
+        self.panel_ficha.setVisible(bool(visible))
+        if not visible:
+            self._ficha_flotante_zen = False
         self._posicionar_zoom_box()
 
     def cerrar_ficha_flotante_zen(self) -> bool:
