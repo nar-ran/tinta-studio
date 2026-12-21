@@ -85,7 +85,20 @@ def test_r7_04_05_06_personajes_slider_zen_y_rasgos(qtbot, tmp_path):
         assert vg.zoom_box.isVisible()
 
         # Pasar el ratón por el borde superior muestra la barra mínima flotante
-        QTest.mouseMove(vg, QPoint(vg.width() // 2, 12))
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QMouseEvent
+
+        vp_view = vg.view.viewport()
+        pt_top = QPointF(vp_view.width() / 2.0, 12.0)
+        ev_move = QMouseEvent(
+            QEvent.Type.MouseMove,
+            pt_top,
+            QPointF(vp_view.mapToGlobal(pt_top.toPoint())),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QApplication.sendEvent(vp_view, ev_move)
         QApplication.processEvents()
         assert vg._zen_barra_flotante.isVisible()
         textos_zen = [b.text() for b in vg._zen_barra_flotante.findChildren(QPushButton)]

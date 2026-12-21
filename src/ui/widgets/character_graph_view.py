@@ -7,9 +7,9 @@ from PySide6.QtWidgets import (
     QScrollArea, QWidget, QDialog, QFormLayout, QLineEdit,
     QComboBox, QTextEdit, QMessageBox, QSplitter,
     QStackedWidget, QCheckBox, QButtonGroup, QSizePolicy, QStyle, QStyleOptionSlider,
-    QToolTip
+    QToolTip, QToolButton, QMenu
 )
-from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QEvent
+from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QEvent, QTimer
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
     QCursor, QPolygonF, QPainterPath, QIcon, QPixmap
@@ -1489,9 +1489,16 @@ class CharacterGraphView(QFrame):
         fila_1.agregar_stretch(1)
 
         leyenda_wrap = QWidget()
+        leyenda_wrap.setMinimumWidth(0)
+        self._leyenda_wrap = leyenda_wrap
         self.leyenda_roles_layout = QHBoxLayout(leyenda_wrap)
         self.leyenda_roles_layout.setContentsMargins(0, 0, 0, 0)
-        self.leyenda_roles_layout.setSpacing(6)
+        self.leyenda_roles_layout.setSpacing(4)
+        self._leyenda_roles_widgets: list[QWidget] = []
+        self._leyenda_roles_textos: list[QWidget] = []
+        self._leyenda_mundo_widgets: list[QWidget] = []
+        self._leyenda_fut_widget: QWidget | None = None
+        self._btn_leyenda_mas: QToolButton | None = None
         self._reconstruir_leyenda_roles()
 
         def _poblar_leyenda(menu):
@@ -1507,6 +1514,8 @@ class CharacterGraphView(QFrame):
             a_fut = sub.addAction("--- Aún no ocurre")
             a_fut.setEnabled(False)
 
+        self._poblar_leyenda_fn = _poblar_leyenda
+        fila_1._antes_recalcular = self._actualizar_leyenda_responsiva
         fila_1.agregar_widget(leyenda_wrap, prioridad_ocultar=1, poblar_menu=_poblar_leyenda, al_final=True)
 
         self.btn_ayuda_grafo = QPushButton("?")
@@ -1612,6 +1621,8 @@ class CharacterGraphView(QFrame):
             on_vista_movida=self._recalcular_scene_rect,
         )
         canvas_wrap_layout.addWidget(self.view)
+        self.view.viewport().installEventFilter(self)
+        self._grafo_movido_manualmente = False
 
         self.zoom_box = QFrame(canvas_wrap)
         self.zoom_box.setObjectName("graph_zoom_box")
@@ -2050,6 +2061,8 @@ class CharacterGraphView(QFrame):
             self.panel_ficha.raise_()
 
     def eventFilter(self, obj, event):
+        if obj is self.view.viewport() and event.type() == QEvent.Type.Resize:
+            self._posicionar_zoom_box()
         if self._modo_zen and hasattr(self, "_zen_barra_flotante") and event.type() == QEvent.Type.MouseMove:
             pt = event.position() if hasattr(event, "position") else None
             y_loc = pt.y() if pt is not None else 999
@@ -2082,11 +2095,16 @@ class CharacterGraphView(QFrame):
             self.panel_ficha.setVisible(self._ficha_pre_zen)
         self._posicionar_zoom_box()
 
+    def _reajustar_tras_toggle_ficha(self) -> None:
+        self._posicionar_zoom_box()
+        if not getattr(self, "_grafo_movido_manualmente", False):
+            self._centrar_grafo()
+
     def _on_toggle_ficha(self, visible: bool) -> None:
         self.panel_ficha.setVisible(bool(visible))
         if not visible:
             self._ficha_flotante_zen = False
-        self._posicionar_zoom_box()
+        QTimer.singleShot(0, self._reajustar_tras_toggle_ficha)
 
     def cerrar_ficha_flotante_zen(self) -> bool:
         if self._modo_zen and self._ficha_flotante_zen and self.panel_ficha.isVisible():
@@ -3006,6 +3024,11 @@ class CharacterGraphView(QFrame):
                 w.hide()
                 w.deleteLater()
         self._aros_leyenda.clear()
+        self._leyenda_roles_widgets = []
+        self._leyenda_roles_textos = []
+        self._leyenda_mundo_widgets = []
+        self._leyenda_fut_widget = None
+        self._btn_leyenda_mas = None
         for r in self._catalogos.get("rol", []):
             nombre_r = str(r.get("nombre", "")).strip()
             color_spec = str(r.get("color", "gold"))
@@ -3013,6 +3036,7 @@ class CharacterGraphView(QFrame):
                 continue
             aro = QLabel()
             aro.setFixedSize(10, 10)
+            aro.setToolTip(nombre_r)
             col_hex = resolver_color_rol(color_spec, self.paleta)
             aro.setStyleSheet(
                 f"background: transparent; border: 2px solid {col_hex}; border-radius: 5px;"
@@ -3022,10 +3046,13 @@ class CharacterGraphView(QFrame):
             lbl.setObjectName("graph_leyenda")
             self.leyenda_roles_layout.addWidget(aro)
             self.leyenda_roles_layout.addWidget(lbl)
-            self.leyenda_roles_layout.addSpacing(4)
+            self.leyenda_roles_layout.addSpacing(2)
+            self._leyenda_roles_widgets.extend([aro, lbl])
+            self._leyenda_roles_textos.append(lbl)
         sep_cat = QLabel("·")
         sep_cat.setObjectName("graph_leyenda")
         self.leyenda_roles_layout.addWidget(sep_cat)
+        self._leyenda_mundo_widgets.append(sep_cat)
         for cat_nombre, color_clave in (
             ("Lugar", "blue"),
             ("Facción", "red"),
@@ -3033,18 +3060,85 @@ class CharacterGraphView(QFrame):
         ):
             ico_lbl = QLabel()
             ico_lbl.setFixedSize(12, 12)
+            ico_lbl.setToolTip(cat_nombre)
             col_cat = self.paleta.get(color_clave, "#8F6B3E")
             ico_lbl.setPixmap(_icono_categoria_nodo(cat_nombre, col_cat, size=12).pixmap(12, 12))
             lbl_cat = QLabel(cat_nombre)
             lbl_cat.setObjectName("graph_leyenda")
             self.leyenda_roles_layout.addWidget(ico_lbl)
             self.leyenda_roles_layout.addWidget(lbl_cat)
-            self.leyenda_roles_layout.addSpacing(4)
+            self.leyenda_roles_layout.addSpacing(2)
+            self._leyenda_mundo_widgets.extend([ico_lbl, lbl_cat])
         lbl_fut = QLabel("--- Aún no ocurre")
         lbl_fut.setObjectName("graph_leyenda")
         self.leyenda_roles_layout.addWidget(lbl_fut)
+        self._leyenda_fut_widget = lbl_fut
+
+        btn_mas_ley = QToolButton()
+        btn_mas_ley.setObjectName("btn_overflow_mas")
+        btn_mas_ley.setText("⋯")
+        btn_mas_ley.setToolTip("Ver leyenda de categorías y vínculos")
+        btn_mas_ley.setFixedSize(22, 22)
+        btn_mas_ley.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_mas_ley.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu_ley = QMenu(btn_mas_ley)
+        if hasattr(self, "_poblar_leyenda_fn"):
+            menu_ley.aboutToShow.connect(lambda: (menu_ley.clear(), self._poblar_leyenda_fn(menu_ley)))
+        btn_mas_ley.setMenu(menu_ley)
+        btn_mas_ley.hide()
+        self.leyenda_roles_layout.addWidget(btn_mas_ley)
+        self._btn_leyenda_mas = btn_mas_ley
+
         if hasattr(self, "barra_principal_grafo"):
             self.barra_principal_grafo.actualizar_distribucion()
+
+    def _actualizar_leyenda_responsiva(self, ancho_util: int) -> None:
+        if ancho_util <= 0 or not hasattr(self, "_leyenda_wrap"):
+            return
+        lay_barra = self.barra_principal_grafo._layout
+        esp = max(0, lay_barra.spacing())
+        ancho_fijos = 12
+        for i in range(lay_barra.count()):
+            w = lay_barra.itemAt(i).widget()
+            if w is None or w is self._leyenda_wrap or w is self.barra_principal_grafo.btn_mas:
+                continue
+            ancho_fijos += w.sizeHint().width() + esp
+        disp = max(0, ancho_util - ancho_fijos)
+
+        def _ancho_leyenda() -> int:
+            self.leyenda_roles_layout.invalidate()
+            self.leyenda_roles_layout.activate()
+            return self.leyenda_roles_layout.sizeHint().width()
+
+        # Nivel 0: leyenda completa (roles + mundo + "--- Aún no ocurre")
+        for w in self._leyenda_roles_widgets:
+            w.setVisible(True)
+        for w in self._leyenda_mundo_widgets:
+            w.setVisible(True)
+        if self._leyenda_fut_widget is not None:
+            self._leyenda_fut_widget.setVisible(True)
+        if self._btn_leyenda_mas is not None:
+            self._btn_leyenda_mas.setVisible(False)
+        if _ancho_leyenda() <= disp:
+            return
+
+        # Nivel 0.5: roles + categorías de mundo (sin "--- Aún no ocurre")
+        if self._leyenda_fut_widget is not None:
+            self._leyenda_fut_widget.setVisible(False)
+        if self._btn_leyenda_mas is not None:
+            self._btn_leyenda_mas.setVisible(True)
+        if _ancho_leyenda() <= disp:
+            return
+
+        # Nivel 1: solo roles (categorías de mundo al menú)
+        for w in self._leyenda_mundo_widgets:
+            w.setVisible(False)
+        if _ancho_leyenda() <= disp:
+            return
+
+        # Nivel 2: solo símbolos con tooltip (sin texto de roles)
+        for w in self._leyenda_roles_textos:
+            w.setVisible(False)
 
     def _verificar_nuevo_tipo_vinculo(self, origen_id: str, destino_id: str, tipo_txt: str) -> None:
         po = self.grafo.obtener_personaje(origen_id) or {}
@@ -3265,6 +3359,12 @@ class CharacterGraphView(QFrame):
             }}
             #graph_btn_accion:hover, #graph_btn_tl:hover {{
                 background-color: {t['hover']};
+            }}
+            #graph_btn_accion:checked {{
+                background-color: {t['hover']};
+                border-color: {t['gold']};
+                color: {t['gold']};
+                font-weight: 600;
             }}
             #seg_grupo {{
                 background-color: {t['bg']};

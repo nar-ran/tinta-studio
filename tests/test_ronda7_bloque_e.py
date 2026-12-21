@@ -115,7 +115,7 @@ def test_r7_07_rol_mentor_seccion_interludio_y_preferencias(qtbot, tmp_path):
         win2.top_bar._cambiar_modo("personajes")
         QApplication.processEvents()
 
-        leyenda_txts = [lbl.text() for lbl in win2.vista_personajes.findChildren(QLabel, "graph_leyenda")]
+        leyenda_txts = [lbl.text() for lbl in win2.vista_personajes.barra_toolbar_grafo.findChildren(QLabel, "graph_leyenda")]
         assert "Mentor" in leyenda_txts
         assert win2.vista_personajes._items_nodos["p_mentor"].datos["_rol_color"] == "blue"
         assert win2.sidebar_izq.obtener_etiqueta_capitulo(0) == "Int."
