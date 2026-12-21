@@ -2,27 +2,80 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Tinta Studio — Manual de usuario</title>
-  <style>
-    body { font-family: Georgia, serif; max-width: 780px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #2C2825; background: #FDFBF7; }
-    h1 { border-bottom: 1px solid #D3CBBD; padding-bottom: 8px; }
-    ul { line-height: 2; }
-    a { color: #8F6B3E; }
-  </style>
+  <link rel="stylesheet" href="manual.css" />
 </head>
 <body>
-  <h1>Tinta Studio — Manual de usuario</h1>
-  <p>Documentación local incluida con Tinta Studio (funciona sin conexión a internet).</p>
-  <h2>Capítulos</h2>
-  <ul>
-    <li><a href="primeros_pasos.html">1. Primeros pasos</a></li>
-    <li><a href="manuscrito.html">2. Manuscrito y formato</a></li>
-    <li><a href="personajes.html">3. Personajes y mapa narrativo</a></li>
-    <li><a href="linea_tiempo.html">4. Línea de tiempo e hitos</a></li>
-    <li><a href="temas.html">5. Temas y apariencia</a></li>
-    <li><a href="respaldos.html">6. Copias de respaldo y papelera</a></li>
-    <li><a href="exportar.html">7. Exportar a Word (.docx) y ePub</a></li>
-    <li><a href="atajos.html">8. Atajos de teclado</a></li>
-  </ul>
+  <main class="pagina">
+    <div class="miga">
+      <span>Tinta Studio · Documentación local</span>
+      <span>Versión en español</span>
+    </div>
+
+    <h1>Tinta Studio — Manual de usuario</h1>
+    <p>
+      Tinta Studio es un entorno de escritura literaria diseñado para organizar manuscritos largos,
+      seguir la evolución de tus personajes y exportar tus obras en formatos editoriales estándar.
+    </p>
+    <div class="nota">
+      <strong>Privacidad y trabajo sin conexión:</strong> Tinta Studio funciona en local y no envía datos.
+      Tu novela vive en un único archivo <code>.tinta</code>. Si activas de forma opcional la revisión
+      gramatical en línea en <em>Preferencias</em>, el texto seleccionado o el capítulo activo solo se
+      envía a LanguageTool cuando pulsas «Revisar gramática».
+    </div>
+
+    <h2>Capítulos del manual</h2>
+    <div class="indice-grid">
+      <a class="tarjeta-cap" href="primeros_pasos.html">
+        <strong>1. Primeros pasos</strong>
+        <span>Pantalla inicial, creación de un libro, apertura de archivos .tinta y propiedades.</span>
+      </a>
+      <a class="tarjeta-cap" href="manuscrito.html">
+        <strong>2. Manuscrito y formato</strong>
+        <span>Capítulos, vista por páginas o continua, búsqueda, modo Zen, corrector y OCR.</span>
+      </a>
+      <a class="tarjeta-cap" href="personajes.html">
+        <strong>3. Personajes y mapa narrativo</strong>
+        <span>Nodos, relaciones, deslizador temporal, ficha lateral y detección de olvidados.</span>
+      </a>
+      <a class="tarjeta-cap" href="linea_tiempo.html">
+        <strong>4. Línea de tiempo e hitos</strong>
+        <span>Orden interno de la historia, saltos temporales y navegación directa al capítulo.</span>
+      </a>
+      <a class="tarjeta-cap" href="temas.html">
+        <strong>5. Temas y apariencia</strong>
+        <span>Temas incluidos, color de papel, importación de temas .json y personalización.</span>
+      </a>
+      <a class="tarjeta-cap" href="respaldos.html">
+        <strong>6. Copias de respaldo y papelera</strong>
+        <span>Autoguardado, respaldos automáticos en .zip, restauración y papelera de capítulos.</span>
+      </a>
+      <a class="tarjeta-cap" href="exportar.html">
+        <strong>7. Exportar a Word y ePub</strong>
+        <span>Selección de capítulos, portada editorial, tipografía, interlineado y márgenes.</span>
+      </a>
+      <a class="tarjeta-cap" href="atajos.html">
+        <strong>8. Atajos de teclado</strong>
+        <span>Referencia rápida de archivo, edición, formato, vista, capítulos y revisión.</span>
+      </a>
+      <a class="tarjeta-cap" href="faq.html">
+        <strong>9. Preguntas frecuentes</strong>
+        <span>Dónde se guardan tus libros, respaldos, temas, OCR, aviso de Windows y desinstalación.</span>
+      </a>
+    </div>
+
+    <h2 id="revision-gramatical">Revisión gramatical en línea</h2>
+    <p>
+      De forma opcional y desactivada por defecto, puedes revisar concordancia, tiempos verbales,
+      tildes diacríticas y puntuación mediante LanguageTool:
+    </p>
+    <ol>
+      <li>Abre <strong>Herramientas → Preferencias</strong> (<kbd>Ctrl+,</kbd>) y ve a la pestaña <strong>Herramientas</strong>.</li>
+      <li>Activa <strong>Revisión gramatical en línea</strong> y acepta el aviso de privacidad.</li>
+      <li>Vuelve al manuscrito y elige <strong>Herramientas → Revisar gramática</strong> (o pulsa <kbd>F7</kbd>; si seleccionas un fragmento, solo se revisa ese fragmento).</li>
+      <li>Usa <kbd>F8</kbd> / <kbd>Shift+F8</kbd> (o haz clic en el contador de avisos de la barra inferior) para saltar entre sugerencias y haz clic derecho sobre el subrayado azul para ver la explicación y aplicar cambios.</li>
+    </ol>
+  </main>
 </body>
 </html>

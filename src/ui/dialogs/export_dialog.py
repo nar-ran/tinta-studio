@@ -1,5 +1,6 @@
 from html import escape
 from typing import List
+import shiboken6
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QComboBox,
     QPushButton, QFrame, QListWidget, QListWidgetItem, QCheckBox,
@@ -27,11 +28,15 @@ class ExportDialog(QDialog):
         recursos: list | None = None,
         config_pagina: dict | None = None,
         tema: str | None = None,
+        fuente_libro: str = "",
         parent=None
     ):
         super().__init__(parent)
         self.setObjectName("ExportDialog")
         self.titulo_obra = titulo_obra or "Manuscrito"
+        from src.core.theme_manager import fuente_libro_predeterminada
+
+        self.fuente_libro = (fuente_libro or "").strip() or fuente_libro_predeterminada()
         self.capitulos = capitulos or []
         self.autor_defecto = autor_defecto
         self.interlineado_proyecto = float(interlineado_proyecto or 1.5)
@@ -48,6 +53,9 @@ class ExportDialog(QDialog):
 
         self._inicializar_ui()
         self._aplicar_estilo()
+        self._aplicar_preset_exportacion("editorial")
+        self._cargar_capitulos()
+        self._actualizar_resumen_y_vista_previa()
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
     def _al_cambiar_tema(self, paleta: dict):
@@ -154,7 +162,7 @@ class ExportDialog(QDialog):
         lbl_tip.setObjectName("export_label")
         self.combo_tipografia = QComboBox()
         self.combo_tipografia.setFixedHeight(30)
-        self.combo_tipografia.addItem("Estilos del manuscrito (tal como está escrito)", None)
+        self.combo_tipografia.addItem("Igual que el libro (tal como está escrito)", None)
         self.combo_tipografia.addItem("Times New Roman (12 pt)", "Times New Roman")
         self.combo_tipografia.addItem("Courier New (12 pt)", "Courier New")
         self.combo_tipografia.currentIndexChanged.connect(self._actualizar_resumen_y_vista_previa)
@@ -433,7 +441,7 @@ class ExportDialog(QDialog):
         seleccionados = self.obtener_capitulos_seleccionados()
         self.lbl_resumen_caps.setText(f"{len(seleccionados)} de {total} seleccionados")
 
-        fuente = self.combo_tipografia.currentData() or "Georgia"
+        fuente = self.combo_tipografia.currentData() or self.fuente_libro
         lh = self.combo_interlineado.currentData() or self.interlineado_proyecto
         sangria = self.combo_sangria.currentData()
         sangria_px = 18 if (sangria is None or sangria > 0) else 0
@@ -575,30 +583,48 @@ class ExportDialog(QDialog):
                 **kwargs_pag,
             )
 
-        def on_cancelar():
-            tarea.cancelada = True
-            self.btn_exportar.setEnabled(True)
-
-        def on_ok(archivo_final):
-            progreso.close()
-            self.btn_exportar.setEnabled(True)
-            QMessageBox.information(
-                self,
-                "Exportación completada",
-                f"Manuscrito exportado con éxito en:\n{archivo_final}"
-            )
-            self.accept()
-
-        def on_err(msg: str):
-            progreso.close()
-            self.btn_exportar.setEnabled(True)
-            QMessageBox.critical(self, "Error al exportar", f"No se pudo generar el archivo:\n{msg}")
-
-        progreso.canceled.connect(on_cancelar)
-        tarea.signals.terminado.connect(on_ok)
-        tarea.signals.error.connect(on_err)
+        self._progreso_export = progreso
         self._tarea_export = tarea
+        progreso.canceled.connect(self._on_export_cancelado)
+        tarea.signals.terminado.connect(self._on_export_ok, Qt.ConnectionType.QueuedConnection)
+        tarea.signals.error.connect(self._on_export_err, Qt.ConnectionType.QueuedConnection)
         QThreadPool.globalInstance().start(tarea)
+
+    def _on_export_cancelado(self) -> None:
+        if getattr(self, "_tarea_export", None) is not None:
+            self._tarea_export.cancelar()
+        self.btn_exportar.setEnabled(True)
+
+    def _on_export_ok(self, archivo_final) -> None:
+        if not shiboken6.isValid(self):
+            return
+        tarea = getattr(self, "_tarea_export", None)
+        if tarea is not None and tarea.cancelada:
+            return
+        self._tarea_export = None
+        prog = getattr(self, "_progreso_export", None)
+        if prog is not None and shiboken6.isValid(prog):
+            prog.close()
+        self.btn_exportar.setEnabled(True)
+        QMessageBox.information(
+            self,
+            "Exportación completada",
+            f"Manuscrito exportado con éxito en:\n{archivo_final}"
+        )
+        self.accept()
+
+    def _on_export_err(self, msg: str) -> None:
+        if not shiboken6.isValid(self):
+            return
+        tarea = getattr(self, "_tarea_export", None)
+        if tarea is not None and tarea.cancelada:
+            return
+        self._tarea_export = None
+        prog = getattr(self, "_progreso_export", None)
+        if prog is not None and shiboken6.isValid(prog):
+            prog.close()
+        self.btn_exportar.setEnabled(True)
+        QMessageBox.critical(self, "Error al exportar", f"No se pudo generar el archivo:\n{msg}")
 
     def _aplicar_estilo(self):
         t = self.paleta

@@ -16,7 +16,7 @@ def test_5_1_debounce_conteo_y_no_html_en_cada_tecla(qtbot, tmp_path):
     assert win.editor_canvas._timer_conteo.interval() == 400
 
     conteos = []
-    win.editor_canvas.conteo_palabras_actualizado.connect(conteos.append)
+    win.editor_canvas.conteo_palabras_actualizado.connect(lambda _cid, p: conteos.append(p))
     win.editor_canvas.editor_texto.insertPlainText("Palabra nueva ")
     # Aún no debe haberse emitido el conteo antes de los 400 ms
     assert len(conteos) == 0

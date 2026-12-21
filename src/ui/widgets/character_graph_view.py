@@ -7,9 +7,9 @@ from PySide6.QtWidgets import (
     QScrollArea, QWidget, QDialog, QFormLayout, QLineEdit,
     QComboBox, QTextEdit, QMessageBox, QSplitter,
     QStackedWidget, QCheckBox, QButtonGroup, QSizePolicy, QStyle, QStyleOptionSlider,
-    QToolTip
+    QToolTip, QToolButton, QMenu
 )
-from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QEvent
+from PySide6.QtCore import Signal, Qt, QRectF, QPointF, QSize, QEvent, QTimer
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QFontMetrics,
     QCursor, QPolygonF, QPainterPath, QIcon, QPixmap
@@ -54,7 +54,7 @@ def _poblar_combo_capitulos(
             etiq = etiqueta_capitulo_en_lista(caps, idx, catalogos_seccion)
             tit = (caps[idx].get("titulo") or "").strip()
             texto = (
-                f"{etiq}: {tit}"
+                f"{etiq} · {tit}"
                 if tit and _normalizar_comparacion(tit) != _normalizar_comparacion(etiq)
                 else etiq
             )
@@ -64,6 +64,9 @@ def _poblar_combo_capitulos(
     idx_sel = combo.findData(max(1, int(valor_actual)))
     if idx_sel >= 0:
         combo.setCurrentIndex(idx_sel)
+    le = combo.lineEdit()
+    if le is not None:
+        le.setCursorPosition(0)
 
 
 PARES_VINCULO: tuple[tuple[str, str, str], ...] = (
@@ -1047,7 +1050,7 @@ class NodoPersonajeItem(QGraphicsItem):
         painter.setPen(pen_borde)
         _dibujar_forma(circ_rect, forma)
 
-        # Círculo interior de 28 px con fondo <bg> para la inicial (Georgia 13 px, peso 500)
+        # Círculo interior de 28 px con fondo <bg> para la inicial (13 px, peso 600)
         nombre = str(self.datos.get("nombre") or "?")
         nc = str(
             self.datos.get("nombre_corto")
@@ -1062,16 +1065,18 @@ class NodoPersonajeItem(QGraphicsItem):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(rect_in)
 
+        from src.core.theme_manager import fuente_interfaz
+
         painter.setPen(color_rol)
-        font_in = QFont("Georgia")
+        font_in = QFont(fuente_interfaz())
         font_in.setPixelSize(13)
-        font_in.setWeight(QFont.Weight.Medium)
+        font_in.setWeight(QFont.Weight.DemiBold)
         painter.setFont(font_in)
         painter.drawText(rect_in, Qt.AlignmentFlag.AlignCenter, inicial)
 
-        # Nombre completo (o corto si existe) centrado debajo en hasta 2 líneas, Georgia 11 px
+        # Nombre completo (o corto si existe) centrado debajo en hasta 2 líneas
         painter.setPen(QColor(self.paleta["head"]))
-        font_nom = QFont("Georgia")
+        font_nom = QFont(fuente_interfaz())
         font_nom.setPixelSize(11)
         painter.setFont(font_nom)
         fm = QFontMetrics(font_nom)
@@ -1381,7 +1386,8 @@ class CharacterGraphView(QFrame):
     def establecer_menciones(self, por_personaje: dict[str, dict[str, dict]], umbral_olvido: int = 3) -> None:
         self._menciones_por_pj = dict(por_personaje or {})
         self._umbral_olvido = max(2, int(umbral_olvido or 3))
-        self._actualizar_por_capitulo()
+        if not getattr(self, "_render_pendiente", False):
+            self._actualizar_por_capitulo()
 
     def _resumen_personaje(self, pj: dict, estado_cap: str) -> dict:
         m_pj = self._menciones_por_pj.get(pj["id"], {})
@@ -1483,19 +1489,33 @@ class CharacterGraphView(QFrame):
         fila_1.agregar_stretch(1)
 
         leyenda_wrap = QWidget()
+        leyenda_wrap.setMinimumWidth(0)
+        self._leyenda_wrap = leyenda_wrap
         self.leyenda_roles_layout = QHBoxLayout(leyenda_wrap)
         self.leyenda_roles_layout.setContentsMargins(0, 0, 0, 0)
-        self.leyenda_roles_layout.setSpacing(6)
+        self.leyenda_roles_layout.setSpacing(4)
+        self._leyenda_roles_widgets: list[QWidget] = []
+        self._leyenda_roles_textos: list[QWidget] = []
+        self._leyenda_mundo_widgets: list[QWidget] = []
+        self._leyenda_fut_widget: QWidget | None = None
+        self._btn_leyenda_mas: QToolButton | None = None
         self._reconstruir_leyenda_roles()
 
         def _poblar_leyenda(menu):
-            sub = menu.addMenu("Leyenda de roles")
+            sub = menu.addMenu("Leyenda del mapa")
             for r in self._catalogos.get("rol", []):
                 a = sub.addAction(f"○ {r.get('nombre', '')}")
                 a.setEnabled(False)
+            sub.addSeparator()
+            for cat, sym in (("Lugar", "▢"), ("Facción", "⬡"), ("Objeto", "◇")):
+                a_cat = sub.addAction(f"{sym} {cat}")
+                a_cat.setEnabled(False)
+            sub.addSeparator()
             a_fut = sub.addAction("--- Aún no ocurre")
             a_fut.setEnabled(False)
 
+        self._poblar_leyenda_fn = _poblar_leyenda
+        fila_1._antes_recalcular = self._actualizar_leyenda_responsiva
         fila_1.agregar_widget(leyenda_wrap, prioridad_ocultar=1, poblar_menu=_poblar_leyenda, al_final=True)
 
         self.btn_ayuda_grafo = QPushButton("?")
@@ -1562,7 +1582,19 @@ class CharacterGraphView(QFrame):
         self.btn_filtro_olvidados.setIconSize(QSize(14, 14))
         self.btn_filtro_olvidados.toggled.connect(lambda _: self._actualizar_por_capitulo())
         fila_2.agregar_widget(self.btn_filtro_olvidados, prioridad_ocultar=1, etiqueta_menu="Olvidados")
+
+        self.btn_toggle_ficha = QPushButton("Detalle")
+        self.btn_toggle_ficha.setObjectName("graph_btn_accion")
+        self.btn_toggle_ficha.setCheckable(True)
+        self.btn_toggle_ficha.setChecked(True)
+        self.btn_toggle_ficha.setFixedHeight(28)
+        self.btn_toggle_ficha.setToolTip("Mostrar u ocultar el panel de detalle")
+        self.btn_toggle_ficha.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_toggle_ficha.setIcon(obtener_icono("ri.layout-right-line", color=self.paleta["muted"], tamano=14))
+        self.btn_toggle_ficha.setIconSize(QSize(14, 14))
+        self.btn_toggle_ficha.toggled.connect(self._on_toggle_ficha)
         fila_2.agregar_stretch(1)
+        fila_2.agregar_widget(self.btn_toggle_ficha, prioridad_ocultar=1, etiqueta_menu="Panel de detalle", al_final=True)
 
         barra_v.addWidget(self.barra_filtros_grafo)
         raiz.addWidget(barra)
@@ -1589,6 +1621,8 @@ class CharacterGraphView(QFrame):
             on_vista_movida=self._recalcular_scene_rect,
         )
         canvas_wrap_layout.addWidget(self.view)
+        self.view.viewport().installEventFilter(self)
+        self._grafo_movido_manualmente = False
 
         self.zoom_box = QFrame(canvas_wrap)
         self.zoom_box.setObjectName("graph_zoom_box")
@@ -1861,6 +1895,9 @@ class CharacterGraphView(QFrame):
         self.stack_grafo_tl.setCurrentIndex(idx)
         self.btn_subvista_mapa.setChecked(idx == 0)
         self.btn_subvista_timeline.setChecked(idx == 1)
+        if idx == 1 and getattr(self, "_timeline_pendiente", False):
+            self._timeline_pendiente = False
+            self._refrescar_timeline()
         if hasattr(self, "barra_filtros_grafo"):
             self.barra_filtros_grafo.setVisible(idx == 0)
         if idx == 1:
@@ -1871,6 +1908,10 @@ class CharacterGraphView(QFrame):
         self._refrescar_timeline()
 
     def _refrescar_timeline(self):
+        if hasattr(self, "stack_grafo_tl") and self.stack_grafo_tl.currentIndex() != 1:
+            self._timeline_pendiente = True
+            return
+        self._timeline_pendiente = False
         if hasattr(self, "timeline_view"):
             self.timeline_view.cargar_datos(
                 self.capitulos_info,
@@ -1960,8 +2001,13 @@ class CharacterGraphView(QFrame):
             self,
             "Ayuda · Mapa de personajes",
             "Crea personajes, lugares, facciones u objetos con «Personaje» y conéctalos con «Relación».\n\n"
+            "• Formas en el mapa: Personaje (círculo según su rol), Lugar (cuadro azul), "
+            "Facción (hexágono rojo) y Objeto (rombo dorado). Los Hitos se gestionan en Línea de tiempo.\n"
+            "• Relaciones entre categorías: al pulsar «Relación», los tipos de vínculo se adaptan al par "
+            "que conectas (p. ej. Vive en, Pertenece a, Posee). La línea discontinua (---) indica un elemento "
+            "o vínculo que aún no ocurre en el capítulo activo.\n\n"
             "Usa la barra inferior para avanzar capítulo a capítulo y ver cómo cambian los vínculos "
-            "y el estado vital (Vivo, Fallecido, Desaparecido) en cada momento de la novela.",
+            "y el estado (Vivo/Fallecido/Desaparecido o Existe/Destruido) en cada momento de la novela.",
         )
 
     def _crear_zen_barra_flotante(self):
@@ -2015,6 +2061,8 @@ class CharacterGraphView(QFrame):
             self.panel_ficha.raise_()
 
     def eventFilter(self, obj, event):
+        if obj is self.view.viewport() and event.type() == QEvent.Type.Resize:
+            self._posicionar_zoom_box()
         if self._modo_zen and hasattr(self, "_zen_barra_flotante") and event.type() == QEvent.Type.MouseMove:
             pt = event.position() if hasattr(event, "position") else None
             y_loc = pt.y() if pt is not None else 999
@@ -2046,6 +2094,17 @@ class CharacterGraphView(QFrame):
             self.barra_toolbar_grafo.show()
             self.panel_ficha.setVisible(self._ficha_pre_zen)
         self._posicionar_zoom_box()
+
+    def _reajustar_tras_toggle_ficha(self) -> None:
+        self._posicionar_zoom_box()
+        if not getattr(self, "_grafo_movido_manualmente", False):
+            self._centrar_grafo()
+
+    def _on_toggle_ficha(self, visible: bool) -> None:
+        self.panel_ficha.setVisible(bool(visible))
+        if not visible:
+            self._ficha_flotante_zen = False
+        QTimer.singleShot(0, self._reajustar_tras_toggle_ficha)
 
     def cerrar_ficha_flotante_zen(self) -> bool:
         if self._modo_zen and self._ficha_flotante_zen and self.panel_ficha.isVisible():
@@ -2195,7 +2254,13 @@ class CharacterGraphView(QFrame):
             if pos < len(indices) - 1:
                 self.fila_romanos.addStretch(1)
 
-    def cargar_datos(self, personajes: List[dict], relaciones: List[dict], capitulos: List[dict]):
+    def cargar_datos(
+        self,
+        personajes: List[dict],
+        relaciones: List[dict],
+        capitulos: List[dict],
+        diferir_render: bool = False,
+    ):
         self.capitulos_info = capitulos or []
         self.grafo.establecer_orden_capitulos([c["id"] for c in self.capitulos_info if c.get("id")])
         max_cap = max(1, len(self.capitulos_info))
@@ -2204,8 +2269,6 @@ class CharacterGraphView(QFrame):
         self.capitulo_activo = min(self.capitulo_activo, max_cap)
         self.slider_capitulo.setValue(self.capitulo_activo)
         self.slider_capitulo.blockSignals(False)
-        self._reconstruir_etiquetas_romanos(max_cap)
-        self._actualizar_marcas_y_buscador()
 
         self.grafo.limpiar()
         if personajes:
@@ -2221,6 +2284,13 @@ class CharacterGraphView(QFrame):
         elif not todos:
             self.personaje_seleccionado_id = None
 
+        if diferir_render:
+            self._render_pendiente = True
+            return
+
+        self._render_pendiente = False
+        self._reconstruir_etiquetas_romanos(max_cap)
+        self._actualizar_marcas_y_buscador()
         self.refrescar_grafo()
 
     def actualizar_capitulos_info(self, capitulos: List[dict]):
@@ -2315,7 +2385,10 @@ class CharacterGraphView(QFrame):
             return
         import networkx as nx
         sub = self.grafo.grafo.subgraph(visibles_ids)
-        pos = nx.spring_layout(sub, seed=42, k=1.4)
+        try:
+            pos = nx.spring_layout(sub, seed=42, k=1.4)
+        except ImportError:
+            pos = nx.circular_layout(sub)
         for nid, (nx_x, nx_y) in pos.items():
             px = 450.0 + float(nx_x) * 320.0
             py = 280.0 + float(nx_y) * 200.0
@@ -2385,6 +2458,7 @@ class CharacterGraphView(QFrame):
         return True, (not presente)
 
     def refrescar_grafo(self):
+        self._render_pendiente = False
         self._actualizar_etiqueta_capitulo()
         self.scene.clear()
         self._items_nodos.clear()
@@ -2392,9 +2466,11 @@ class CharacterGraphView(QFrame):
 
         todos_pjs = self.grafo.obtener_todos_los_personajes()
         if not todos_pjs:
+            from src.core.theme_manager import fuente_interfaz
+
             vacio_item = self.scene.addText(
                 "Aún no hay personajes. Crea el primero con «Personaje»",
-                QFont("Georgia", 11),
+                QFont(fuente_interfaz(), 11),
             )
             vacio_item.setDefaultTextColor(QColor(self.paleta["muted"]))
             rect_txt = vacio_item.boundingRect()
@@ -2923,7 +2999,8 @@ class CharacterGraphView(QFrame):
             self.panel_ficha.show()
             self._posicionar_zen_ui()
         else:
-            self.refrescar_grafo()
+            self._reconstruir_aristas_activas()
+            self._refrescar_timeline()
         self.grafo_modificado.emit()
 
     def establecer_catalogos(self, catalogos: dict) -> None:
@@ -2931,10 +3008,11 @@ class CharacterGraphView(QFrame):
 
         self._catalogos = normalizar_catalogos(catalogos)
         self._reconstruir_leyenda_roles()
-        self._reconstruir_etiquetas_romanos(self.slider_capitulo.maximum())
-        self._actualizar_marcas_y_buscador()
-        self._actualizar_etiqueta_capitulo()
-        self.refrescar_grafo()
+        if not getattr(self, "_render_pendiente", False):
+            self._reconstruir_etiquetas_romanos(self.slider_capitulo.maximum())
+            self._actualizar_marcas_y_buscador()
+            self._actualizar_etiqueta_capitulo()
+            self.refrescar_grafo()
 
     def _reconstruir_leyenda_roles(self) -> None:
         if not hasattr(self, "leyenda_roles_layout"):
@@ -2946,6 +3024,11 @@ class CharacterGraphView(QFrame):
                 w.hide()
                 w.deleteLater()
         self._aros_leyenda.clear()
+        self._leyenda_roles_widgets = []
+        self._leyenda_roles_textos = []
+        self._leyenda_mundo_widgets = []
+        self._leyenda_fut_widget = None
+        self._btn_leyenda_mas = None
         for r in self._catalogos.get("rol", []):
             nombre_r = str(r.get("nombre", "")).strip()
             color_spec = str(r.get("color", "gold"))
@@ -2953,6 +3036,7 @@ class CharacterGraphView(QFrame):
                 continue
             aro = QLabel()
             aro.setFixedSize(10, 10)
+            aro.setToolTip(nombre_r)
             col_hex = resolver_color_rol(color_spec, self.paleta)
             aro.setStyleSheet(
                 f"background: transparent; border: 2px solid {col_hex}; border-radius: 5px;"
@@ -2962,12 +3046,99 @@ class CharacterGraphView(QFrame):
             lbl.setObjectName("graph_leyenda")
             self.leyenda_roles_layout.addWidget(aro)
             self.leyenda_roles_layout.addWidget(lbl)
-            self.leyenda_roles_layout.addSpacing(4)
+            self.leyenda_roles_layout.addSpacing(2)
+            self._leyenda_roles_widgets.extend([aro, lbl])
+            self._leyenda_roles_textos.append(lbl)
+        sep_cat = QLabel("·")
+        sep_cat.setObjectName("graph_leyenda")
+        self.leyenda_roles_layout.addWidget(sep_cat)
+        self._leyenda_mundo_widgets.append(sep_cat)
+        for cat_nombre, color_clave in (
+            ("Lugar", "blue"),
+            ("Facción", "red"),
+            ("Objeto", "gold"),
+        ):
+            ico_lbl = QLabel()
+            ico_lbl.setFixedSize(12, 12)
+            ico_lbl.setToolTip(cat_nombre)
+            col_cat = self.paleta.get(color_clave, "#8F6B3E")
+            ico_lbl.setPixmap(_icono_categoria_nodo(cat_nombre, col_cat, size=12).pixmap(12, 12))
+            lbl_cat = QLabel(cat_nombre)
+            lbl_cat.setObjectName("graph_leyenda")
+            self.leyenda_roles_layout.addWidget(ico_lbl)
+            self.leyenda_roles_layout.addWidget(lbl_cat)
+            self.leyenda_roles_layout.addSpacing(2)
+            self._leyenda_mundo_widgets.extend([ico_lbl, lbl_cat])
         lbl_fut = QLabel("--- Aún no ocurre")
         lbl_fut.setObjectName("graph_leyenda")
         self.leyenda_roles_layout.addWidget(lbl_fut)
+        self._leyenda_fut_widget = lbl_fut
+
+        btn_mas_ley = QToolButton()
+        btn_mas_ley.setObjectName("btn_overflow_mas")
+        btn_mas_ley.setText("⋯")
+        btn_mas_ley.setToolTip("Ver leyenda de categorías y vínculos")
+        btn_mas_ley.setFixedSize(22, 22)
+        btn_mas_ley.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        btn_mas_ley.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu_ley = QMenu(btn_mas_ley)
+        if hasattr(self, "_poblar_leyenda_fn"):
+            menu_ley.aboutToShow.connect(lambda: (menu_ley.clear(), self._poblar_leyenda_fn(menu_ley)))
+        btn_mas_ley.setMenu(menu_ley)
+        btn_mas_ley.hide()
+        self.leyenda_roles_layout.addWidget(btn_mas_ley)
+        self._btn_leyenda_mas = btn_mas_ley
+
         if hasattr(self, "barra_principal_grafo"):
             self.barra_principal_grafo.actualizar_distribucion()
+
+    def _actualizar_leyenda_responsiva(self, ancho_util: int) -> None:
+        if ancho_util <= 0 or not hasattr(self, "_leyenda_wrap"):
+            return
+        lay_barra = self.barra_principal_grafo._layout
+        esp = max(0, lay_barra.spacing())
+        ancho_fijos = 12
+        for i in range(lay_barra.count()):
+            w = lay_barra.itemAt(i).widget()
+            if w is None or w is self._leyenda_wrap or w is self.barra_principal_grafo.btn_mas:
+                continue
+            ancho_fijos += w.sizeHint().width() + esp
+        disp = max(0, ancho_util - ancho_fijos)
+
+        def _ancho_leyenda() -> int:
+            self.leyenda_roles_layout.invalidate()
+            self.leyenda_roles_layout.activate()
+            return self.leyenda_roles_layout.sizeHint().width()
+
+        # Nivel 0: leyenda completa (roles + mundo + "--- Aún no ocurre")
+        for w in self._leyenda_roles_widgets:
+            w.setVisible(True)
+        for w in self._leyenda_mundo_widgets:
+            w.setVisible(True)
+        if self._leyenda_fut_widget is not None:
+            self._leyenda_fut_widget.setVisible(True)
+        if self._btn_leyenda_mas is not None:
+            self._btn_leyenda_mas.setVisible(False)
+        if _ancho_leyenda() <= disp:
+            return
+
+        # Nivel 0.5: roles + categorías de mundo (sin "--- Aún no ocurre")
+        if self._leyenda_fut_widget is not None:
+            self._leyenda_fut_widget.setVisible(False)
+        if self._btn_leyenda_mas is not None:
+            self._btn_leyenda_mas.setVisible(True)
+        if _ancho_leyenda() <= disp:
+            return
+
+        # Nivel 1: solo roles (categorías de mundo al menú)
+        for w in self._leyenda_mundo_widgets:
+            w.setVisible(False)
+        if _ancho_leyenda() <= disp:
+            return
+
+        # Nivel 2: solo símbolos con tooltip (sin texto de roles)
+        for w in self._leyenda_roles_textos:
+            w.setVisible(False)
 
     def _verificar_nuevo_tipo_vinculo(self, origen_id: str, destino_id: str, tipo_txt: str) -> None:
         po = self.grafo.obtener_personaje(origen_id) or {}
@@ -3068,7 +3239,7 @@ class CharacterGraphView(QFrame):
             return
         dlg = _RelacionDialog(
             todos,
-            capitulo_actual=self.capitulo_activo,
+            capitulo_actual=self.slider_capitulo.value() or self.capitulo_activo,
             max_cap=self.slider_capitulo.maximum(),
             tema=self.tema,
             parent=self,
@@ -3092,7 +3263,7 @@ class CharacterGraphView(QFrame):
             return
         dlg = _RelacionDialog(
             todos,
-            capitulo_actual=self.capitulo_activo,
+            capitulo_actual=self.slider_capitulo.value() or self.capitulo_activo,
             max_cap=self.slider_capitulo.maximum(),
             relacion=relacion,
             tema=self.tema,
@@ -3139,16 +3310,19 @@ class CharacterGraphView(QFrame):
         self.view.viewport().update()
 
     def _aplicar_estilo(self):
+        from src.core.theme_manager import fuente_interfaz
+
         t = self.paleta
-        self.setStyleSheet(f"""
+        qss = f"""
             #character_graph_view {{
                 background-color: {t['bg']};
             }}
-            #graph_toolbar, #graph_timeline, #graph_ficha {{
+            #graph_timeline, #graph_ficha {{
                 background-color: {t['panel']};
             }}
             #graph_toolbar {{
-                border-bottom: 1px solid {t['line']};
+                background-color: transparent;
+                border-bottom: none;
             }}
             #graph_timeline {{
                 border-top: 1px solid {t['line']};
@@ -3185,6 +3359,12 @@ class CharacterGraphView(QFrame):
             }}
             #graph_btn_accion:hover, #graph_btn_tl:hover {{
                 background-color: {t['hover']};
+            }}
+            #graph_btn_accion:checked {{
+                background-color: {t['hover']};
+                border-color: {t['gold']};
+                color: {t['gold']};
+                font-weight: 600;
             }}
             #seg_grupo {{
                 background-color: {t['bg']};
@@ -3262,13 +3442,15 @@ class CharacterGraphView(QFrame):
                 letter-spacing: 1px;
             }}
             #graph_tl_titulo {{
-                font-family: 'Georgia', serif;
+                font-family: '{fuente_interfaz()}';
                 font-size: 13.5px;
+                font-weight: 600;
                 color: {t['head']};
             }}
             #graph_ficha_nombre {{
-                font-family: 'Georgia', serif;
+                font-family: '{fuente_interfaz()}';
                 font-size: 20px;
+                font-weight: 600;
                 color: {t['head']};
             }}
             #graph_ficha_valor {{
@@ -3276,7 +3458,7 @@ class CharacterGraphView(QFrame):
                 color: {t['text']};
             }}
             #graph_ficha_valor_serif {{
-                font-family: 'Georgia', serif;
+                font-family: '{fuente_interfaz()}';
                 font-size: 13px;
                 color: {t['text']};
             }}
@@ -3340,4 +3522,7 @@ class CharacterGraphView(QFrame):
                 color: {t['gold']};
                 font-weight: 600;
             }}
-        """)
+        """
+        self.setStyleSheet(qss)
+        if hasattr(self, "barra_toolbar_grafo"):
+            self.barra_toolbar_grafo.setStyleSheet(qss)

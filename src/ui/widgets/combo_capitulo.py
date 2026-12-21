@@ -68,9 +68,15 @@ class ComboCapitulo(QComboBox):
 
         self.currentIndexChanged.connect(self._registrar_indice_valido)
 
+    def _fijar_cursor_inicio(self) -> None:
+        le = self.lineEdit()
+        if le is not None:
+            le.setCursorPosition(0)
+
     def _registrar_indice_valido(self, idx: int) -> None:
         if idx >= 0:
             self._ultimo_idx_valido = idx
+            self._fijar_cursor_inicio()
 
     def _al_editar_texto(self, texto: str) -> None:
         if self._sincronizando:
@@ -117,6 +123,7 @@ class ComboCapitulo(QComboBox):
                 self._proxy.establecer_filtro("")
             finally:
                 self._sincronizando = False
+            self._fijar_cursor_inicio()
             self.capitulo_elegido.emit(fila_src)
 
     def _validar_o_revertir(self) -> None:
@@ -142,6 +149,7 @@ class ComboCapitulo(QComboBox):
                 self._proxy.establecer_filtro("")
             finally:
                 self._sincronizando = False
+        self._fijar_cursor_inicio()
 
     def showPopup(self) -> None:
         self._proxy.establecer_filtro("")
@@ -157,4 +165,5 @@ class ComboCapitulo(QComboBox):
 
     def focusOutEvent(self, event) -> None:
         self._validar_o_revertir()
+        self._fijar_cursor_inicio()
         super().focusOutEvent(event)

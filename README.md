@@ -14,7 +14,9 @@ python -m venv .venv
 # Windows PowerShell:
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+pip install --no-deps "rapidocr-onnxruntime>=1.2.0"
 ```
+*(Se instala `rapidocr-onnxruntime` con `--no-deps` para evitar que arrastre `opencv-python` encima de `opencv-python-headless`.)*
 
 Para desarrollo y pruebas:
 

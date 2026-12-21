@@ -166,7 +166,7 @@ class SidebarInspector(QFrame):
         self._arcos_checks: dict[str, QCheckBox] = {}
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("sidebar_inspector")
-        self.setFixedWidth(250)
+        self.setMinimumWidth(190)
 
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
@@ -462,6 +462,13 @@ class SidebarInspector(QFrame):
         es_ep = (self._arcos_estructura == "episodica")
         libro_map = dict(self._arcos_data.get("libro") or {})
         cap_map = dict((self._arcos_data.get("por_capitulo") or {}).get(self._arcos_cap_id) or {})
+        firma_caps = (
+            tuple((c.get("id", ""), c.get("tipo", ""), c.get("titulo", "")) for c in capitulos),
+            len(self._catalogos_seccion or []),
+        )
+        reconstruir_combos = (not es_ep) and (firma_caps != getattr(self, "_arcos_firma_caps", None))
+        if not es_ep:
+            self._arcos_firma_caps = firma_caps
 
         for clave, _ in HITOS_ARCO:
             combo = self._arcos_combos[clave]
@@ -470,12 +477,13 @@ class SidebarInspector(QFrame):
             chk.setVisible(es_ep)
             if not es_ep:
                 with QSignalBlocker(combo):
-                    combo.clear()
-                    combo.addItem("— Sin asignar —", "")
-                    for idx, cap in enumerate(capitulos):
-                        etiq = etiqueta_capitulo_en_lista(capitulos, idx, self._catalogos_seccion)
-                        tit = (cap.get("titulo") or "").strip()
-                        combo.addItem(f"{etiq}: {tit}" if tit else etiq, cap.get("id", ""))
+                    if reconstruir_combos:
+                        combo.clear()
+                        combo.addItem("— Sin asignar —", "")
+                        for idx, cap in enumerate(capitulos):
+                            etiq = etiqueta_capitulo_en_lista(capitulos, idx, self._catalogos_seccion)
+                            tit = (cap.get("titulo") or "").strip()
+                            combo.addItem(f"{etiq}: {tit}" if tit else etiq, cap.get("id", ""))
                     sel_id = libro_map.get(clave, "")
                     idx_sel = combo.findData(sel_id)
                     combo.setCurrentIndex(idx_sel if idx_sel >= 0 else 0)
@@ -548,13 +556,15 @@ class SidebarInspector(QFrame):
         self.input_notas.setFixedHeight(max(88, min(220, doc_h)))
 
     def cargar_visibilidad_desde_settings(self):
+        from src.core.config import ARCOS_ACTIVO_DEFECTO
+
         settings = obtener_settings()
         self._sinonimos_habilitados = settings.value("inspector/sinonimos", True, type=bool)
         self.aplicar_visibilidad_secciones({
             "ritmo": settings.value("inspector/ritmo", True, type=bool),
             "repeticiones": settings.value("inspector/repeticiones", True, type=bool),
             "sinonimos": self._sinonimos_habilitados,
-            "arcos": settings.value("inspector/arcos", False, type=bool),
+            "arcos": settings.value("inspector/arcos", ARCOS_ACTIVO_DEFECTO, type=bool),
             "diario": settings.value("inspector/diario", True, type=bool),
             "notas": settings.value("inspector/notas", True, type=bool),
         })
@@ -669,8 +679,10 @@ class SidebarInspector(QFrame):
         punto.setStyleSheet(f"background-color: {color_hex}; border-radius: 3px;")
         lay.addWidget(punto)
 
+        from src.core.theme_manager import fuente_interfaz
+
         lbl_izq = QLabel(texto_izq)
-        lbl_izq.setStyleSheet("font-family: 'Georgia', serif; font-size: 13px; background: transparent;")
+        lbl_izq.setStyleSheet(f"font-family: '{fuente_interfaz()}'; font-size: 13px; background: transparent;")
         lay.addWidget(lbl_izq, 1)
 
         if texto_der:
@@ -681,6 +693,34 @@ class SidebarInspector(QFrame):
         btn.setMinimumHeight(26)
         btn.clicked.connect(on_click)
         return btn
+
+    def marcar_analizando(self):
+        """Limpia datos de análisis previos y muestra 'Analizando…' mientras se recalcula."""
+        if not self.bloque_ritmo.isHidden():
+            self.lbl_tiempo_lectura.setText("Analizando…")
+            self.lbl_ritmo_valor.setText("Analizando…")
+            self.lbl_ritmo_valor.setObjectName("inspector_texto_secundario")
+            self.lbl_ritmo_valor.style().unpolish(self.lbl_ritmo_valor)
+            self.lbl_ritmo_valor.style().polish(self.lbl_ritmo_valor)
+            self.barra_ritmo.setValue(0)
+            self.grafico_ritmo.actualizar([], tema=self.tema)
+            while self.layout_parrafos_sobrecargados.count():
+                item = self.layout_parrafos_sobrecargados.takeAt(0)
+                if item.widget():
+                    w = item.widget()
+                    w.hide()
+                    w.deleteLater()
+
+        if not self.bloque_repeticiones.isHidden():
+            while self.layout_repeticiones.count():
+                item = self.layout_repeticiones.takeAt(0)
+                if item.widget():
+                    w = item.widget()
+                    w.hide()
+                    w.deleteLater()
+            lbl = QLabel("Analizando…")
+            lbl.setObjectName("inspector_texto_secundario")
+            self.layout_repeticiones.addWidget(lbl)
 
     def actualizar_analisis(
         self,

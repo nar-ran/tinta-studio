@@ -1,7 +1,7 @@
 """Pruebas de regresión Ronda 3 Bloque B (R3-06..R3-12): Preferencias pantalla 05."""
 
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QFrame, QTabWidget
+from PySide6.QtWidgets import QFrame
 
 from src.core.theme_manager import ThemeManager
 from src.ui.dialogs.preferences_dialog import PreferencesDialog, _TarjetaTemaWidget
@@ -18,20 +18,20 @@ def test_r3_06_estructura_pantalla_05_header_sidebar_y_footer(qtbot):
     )
     qtbot.addWidget(prefs)
 
-    assert prefs.width() == 1000
-    assert prefs.height() == 640
-    assert prefs.findChild(QTabWidget) is None
+    assert prefs.width() == 1120
+    assert prefs.height() == 660
+    assert prefs.stack is not None
 
     header = prefs.findChild(QFrame, "pref_header")
     assert header is not None
     assert header.height() == 44
-    assert not prefs.combo_idioma.isEnabled()
+    assert not hasattr(prefs, "combo_idioma")
 
     nav = prefs.findChild(QFrame, "pref_nav")
     assert nav is not None
-    assert nav.width() == 210
-    assert len(prefs._botones_nav) == 4
-    assert prefs.stack.count() == 4
+    assert nav.width() == 250
+    assert len(prefs._botones_nav) == 5
+    assert prefs.stack.count() == 5
 
     for idx, btn in enumerate(prefs._botones_nav):
         qtbot.mouseClick(btn, Qt.MouseButton.LeftButton)
@@ -65,7 +65,7 @@ def test_r3_07_a_11_apariencia_herramientas_seguridad_y_atajos(qtbot):
     qtbot.mouseClick(prefs._botones_papel["blanco"], Qt.MouseButton.LeftButton)
     assert prefs.combo_papel.currentData() == "blanco"
 
-    interruptores = prefs.findChildren(Interruptor)
+    interruptores = [sw for sw in prefs.findChildren(Interruptor) if sw is not prefs.chk_lt_online]
     assert len(interruptores) >= 6
 
     total_sw = len(interruptores)

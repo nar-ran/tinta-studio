@@ -2,7 +2,7 @@ import sqlite3
 
 from PySide6.QtCore import QMimeData, Qt, QUrl
 from PySide6.QtGui import QImage, QTextBlockFormat, QTextCursor, QTextDocument
-from PySide6.QtWidgets import QInputDialog, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
@@ -81,7 +81,14 @@ def test_r2_03_papelera_persiste_restaura_y_vacia(qtbot, tmp_path, monkeypatch):
     assert win2.sidebar_izq.lista_capitulos.count() == 1
     assert len(win2.sidebar_izq._papelera) == 1
 
-    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (a[3][0], True))
+    from src.ui.dialogs.papelera_dialog import PapeleraDialog
+
+    def _mock_papelera_exec(dlg_self):
+        dlg_self.lista.setCurrentRow(0)
+        dlg_self._restaurar_actual()
+        return PapeleraDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(PapeleraDialog, "exec", _mock_papelera_exec)
     win2.sidebar_izq.abrir_papelera()
     assert win2.sidebar_izq.lista_capitulos.count() == 2
     assert len(win2.sidebar_izq._papelera) == 0
@@ -165,8 +172,10 @@ def test_r2_06_busqueda_todo_manuscrito_ignora_html_y_salta_de_capitulo(qtbot, t
     win.editor_canvas.editor_texto.setPlainText("En el primer capítulo no está.")
     win.sidebar_izq.agregar_nuevo_capitulo()
     win.sidebar_izq._seleccionar_fila(1)
+    qtbot.wait(200)
     win.editor_canvas.editor_texto.setPlainText("Aquí brilla un farol antiguo.")
     win.sidebar_izq._seleccionar_fila(0)
+    qtbot.wait(200)
     assert win.guardar_proyecto() is True
 
     win.editor_canvas.abrir_busqueda(con_reemplazo=False)
@@ -177,6 +186,8 @@ def test_r2_06_busqueda_todo_manuscrito_ignora_html_y_salta_de_capitulo(qtbot, t
 
     so.input_buscar.setText("farol")
     so.btn_siguiente.click()
+    qtbot.wait(200)
+    so.input_buscar.textChanged.emit("farol")
     assert win.sidebar_izq._fila_actual() == 1
     assert "Cap. II" in so.lbl_contador.text()
     win.close()
@@ -192,16 +203,17 @@ def test_r2_07_pegado_limpio_y_limpiar_formato_seleccion(qtbot, tmp_path):
     mime.setHtml('<p style="font-family:Arial;font-size:28pt;color:red">Hola <b>mundo</b></p>')
     win.editor_canvas.editor_texto.insertFromMimeData(mime)
 
+    fuente_esp = win.editor_canvas.fuente_defecto
     cursor = win.editor_canvas.editor_texto.textCursor()
     cursor.setPosition(1)
     fmt_hola = cursor.charFormat()
-    assert fmt_hola.font().family() == "Georgia"
-    assert int(round(fmt_hola.fontPointSize())) == 13
+    assert fmt_hola.font().family() == fuente_esp
+    assert fmt_hola.font().pointSize() == 13
 
     cursor.setPosition(6)
     fmt_mundo = cursor.charFormat()
     assert fmt_mundo.fontWeight() >= 700
-    assert fmt_mundo.font().family() == "Georgia"
+    assert fmt_mundo.font().family() == fuente_esp
 
     cursor.setPosition(5)
     cursor.setPosition(10, QTextCursor.MoveMode.KeepAnchor)
@@ -228,11 +240,12 @@ def test_r2_08_y_r2_09_fuente_y_tamano_seleccion_no_alteran_defecto_y_sincroniza
     win.top_bar.combo_fuente.setCurrentText("Times New Roman")
     win.top_bar.combo_tamano.setCurrentText("28 pt")
     assert win.guardar_proyecto() is True
+    fuente_esp = win.editor_canvas.fuente_defecto
     win.close()
 
     win2 = MainWindow(ruta_proyecto=str(db))
     qtbot.addWidget(win2)
-    assert win2.editor_canvas.fuente_defecto == "Georgia"
+    assert win2.editor_canvas.fuente_defecto == fuente_esp
     assert win2.editor_canvas.tamano_defecto == 13
 
     cursor2 = win2.editor_canvas.editor_texto.textCursor()

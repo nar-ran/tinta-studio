@@ -14,7 +14,7 @@ from src.ui.dialogs.preferences_dialog import PreferencesDialog
 from src.ui.widgets.catalogo_editor_widget import CatalogoEditorWidget, _VinculoItemDialog
 
 RAIZ_REPO = Path(__file__).resolve().parent.parent
-RUTA_ROSA_NOCHE = RAIZ_REPO.parent / "Tinta Rosa noche.json"
+RUTA_ROSA_NOCHE = RAIZ_REPO / "tests" / "fixtures" / "temas" / "Tinta Rosa noche.json"
 DIR_CAPTURAS_R8_C = RAIZ_REPO / "captures" / "r8" / "bloque_c"
 
 

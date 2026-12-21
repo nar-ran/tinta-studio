@@ -32,7 +32,7 @@ def test_7_2_hoja_papel_clara_con_texto_oscuro_en_tema_tinta(qtbot, tmp_path):
         qss = obtener_estilo_ventana_principal("tinta", "marfil")
         assert "#FDFBF7" in qss
 
-        bg_papel = win.editor_canvas.hoja_papel.palette().color(win.editor_canvas.hoja_papel.backgroundRole())
+        bg_papel = win.editor_canvas.hoja_papel.grab().toImage().pixelColor(10, 10)
         fg_editor = win.editor_canvas.editor_texto.palette().color(win.editor_canvas.editor_texto.foregroundRole())
         assert bg_papel.lightness() > 200
         assert fg_editor.lightness() < 80

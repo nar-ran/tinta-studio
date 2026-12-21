@@ -7,6 +7,7 @@ import shutil
 import time
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
@@ -17,7 +18,7 @@ from src.ui.widgets.character_graph_view import NodoPersonajeItem, _TiraAparicio
 
 RAIZ_REPO = Path(__file__).resolve().parent.parent
 RUTA_YOONMIN = RAIZ_REPO.parent / "No te gusto - YoonMin.tinta"
-RUTA_ROSA_NOCHE = RAIZ_REPO.parent / "Tinta Rosa noche.json"
+RUTA_ROSA_NOCHE = RAIZ_REPO / "tests" / "fixtures" / "temas" / "Tinta Rosa noche.json"
 DIR_CAPTURAS_R8_D = RAIZ_REPO / "captures" / "r8" / "bloque_d"
 
 _RE_CAP_ROMANO = re.compile(r"\bCap\.\s+[IVXLCDM]+\b")
@@ -29,8 +30,10 @@ def _copiar_yoonmin(tmp_path: Path) -> Path:
     return dst
 
 
+@pytest.mark.libro_usuario
 def test_r8_10_y_11_y_12_y_13_y_14_yoonmin_completo(qtbot, tmp_path):
-    assert RUTA_YOONMIN.exists(), f"No se encontró {RUTA_YOONMIN}"
+    if not RUTA_YOONMIN.exists():
+        pytest.skip("Libro privado de la usuaria no disponible")
     dst = _copiar_yoonmin(tmp_path)
 
     t0 = time.perf_counter()
@@ -89,7 +92,10 @@ def test_r8_10_y_11_y_12_y_13_y_14_yoonmin_completo(qtbot, tmp_path):
     QApplication.processEvents()
 
 
+@pytest.mark.libro_usuario
 def test_r8_capturas_bloque_d(qtbot, tmp_path):
+    if not RUTA_YOONMIN.exists():
+        pytest.skip("Libro privado de la usuaria no disponible")
     tm = ThemeManager.instancia()
     prev_tema = tm.tema_actual()
     tid_rn = None

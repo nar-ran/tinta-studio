@@ -17,6 +17,7 @@ class TopBar(QFrame):
     toggle_sidebar_der = Signal()
     toggle_zen = Signal()
     modo_cambiado = Signal(str)
+    gramatica_solicitada = Signal()
 
     formato_cambiado = Signal(str, bool)
     alineacion_cambiada = Signal(str)
@@ -81,13 +82,21 @@ class TopBar(QFrame):
 
         self.fila_superior = self._crear_fila_superior()
         self.fila_herramientas = self._crear_fila_herramientas()
+        self._barra_personajes_externa = None
 
         layout.addWidget(self.fila_superior)
         layout.addWidget(self.fila_herramientas)
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
+    def alojar_barra_personajes(self, barra) -> None:
+        self._barra_personajes_externa = barra
+        self.layout().addWidget(barra)
+        barra.setVisible(self.btn_modo_personajes.isChecked() and not self.btn_zen.isChecked())
+
     def mostrar_herramientas(self, visible: bool) -> None:
         self.fila_herramientas.setVisible(visible)
+        if self._barra_personajes_externa is not None:
+            self._barra_personajes_externa.setVisible((not visible) and not self.btn_zen.isChecked())
 
     def _al_cambiar_tema(self, paleta: dict) -> None:
         self.tema = paleta.get("id", self.tema)
@@ -597,9 +606,16 @@ class TopBar(QFrame):
         menu.addAction(self.act_mayusculas)
 
         self.act_comillas = self._crear_accion(
-            "Comillas latinas (« »)", self.insertar_comillas_solicitado.emit, 'Ctrl+Shift+"', "ph.quotes"
+            "Comillas latinas (« »)", self.insertar_comillas_solicitado.emit, "Ctrl+Shift+Q", "ph.quotes"
         )
         menu.addAction(self.act_comillas)
+
+        menu.addSeparator()
+
+        self.act_fuente_libro = self._crear_accion(
+            "Fuente del libro…", self.propiedades_solicitadas.emit, None, "ph.text-t"
+        )
+        menu.addAction(self.act_fuente_libro)
 
         submenu_inter = menu.addMenu(
             obtener_icono("ph.arrows-down-up", color=self.paleta["muted"], tamano=16),
@@ -644,12 +660,19 @@ class TopBar(QFrame):
         act_nombres.setToolTip("Próximamente")
         menu.addAction(act_nombres)
 
-        # DECISIÓN: R2-42 — LanguageTool requiere Java y choca con el ejecutable sin dependencias;
-        # se deja deshabilitada la entrada "Revisión gramatical (Próximamente)".
-        act_gramatica = self._crear_accion("Revisión gramatical (Próximamente)", lambda: None, None, "ph.check-circle", "dim")
-        act_gramatica.setEnabled(False)
-        act_gramatica.setToolTip("Requiere Java / LanguageTool (Próximamente)")
-        menu.addAction(act_gramatica)
+        self.act_gramatica = self._crear_accion(
+            "Revisar gramática",
+            self.gramatica_solicitada.emit,
+            "F7",
+            "ph.check-circle",
+        )
+        self.act_gramatica.setToolTip("Revisión gramatical en línea con LanguageTool (F7)")
+        self.act_gramatica.setVisible(bool(obtener_settings().value("herramientas/lt_activo", False, type=bool)))
+        menu.addAction(self.act_gramatica)
+
+    def establecer_gramatica_visible(self, visible: bool):
+        if hasattr(self, "act_gramatica"):
+            self.act_gramatica.setVisible(bool(visible))
 
     def _poblar_menu_ayuda(self, menu: QMenu):
         self.act_manual = self._crear_accion("Manual de usuario", self.manual_solicitado.emit, None, "ph.book-open")
@@ -707,10 +730,12 @@ class TopBar(QFrame):
 
         frame.agregar_separador(self._crear_separador_frame())
 
+        from src.core.theme_manager import fuente_libro_predeterminada
+
         self.combo_fuente = QFontComboBox()
         self.combo_fuente.setObjectName("combo_fuente")
         self.combo_fuente.setFixedSize(180, 28)
-        self.combo_fuente.setCurrentFont(QFont("Georgia"))
+        self.combo_fuente.setCurrentFont(QFont(fuente_libro_predeterminada()))
         self.combo_fuente.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.combo_fuente.currentTextChanged.connect(self._al_cambiar_fuente)
         frame.agregar_widget(self.combo_fuente, prioridad_ocultar=0)
@@ -795,7 +820,9 @@ class TopBar(QFrame):
         self.btn_separador.setFixedHeight(30)
         self.btn_separador.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.btn_separador.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_separador.setStyleSheet("font-family: 'Georgia', serif; font-size: 14px; letter-spacing: 3px;")
+        from src.core.theme_manager import fuente_libro_predeterminada
+
+        self.btn_separador.setStyleSheet(f"font-family: '{fuente_libro_predeterminada()}'; font-size: 14px; letter-spacing: 3px;")
         self.btn_separador.setToolTip("Separador de escena (Ctrl+Shift+8)")
         self.btn_separador.clicked.connect(self.insertar_separador.emit)
         frame.agregar_widget(self.btn_separador, prioridad_ocultar=7, etiqueta_menu="Separador (* * *)")
@@ -806,7 +833,9 @@ class TopBar(QFrame):
         self.btn_raya.setMinimumWidth(34)
         self.btn_raya.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.btn_raya.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_raya.setStyleSheet("font-family: 'Georgia', serif; font-size: 15px; padding: 0 8px;")
+        from src.core.theme_manager import fuente_libro_predeterminada
+
+        self.btn_raya.setStyleSheet(f"font-family: '{fuente_libro_predeterminada()}'; font-size: 15px; padding: 0 8px;")
         self.btn_raya.setToolTip("Raya de diálogo (Alt+-)")
         self.btn_raya.clicked.connect(self.insertar_raya.emit)
         frame.agregar_widget(self.btn_raya, prioridad_ocultar=5, grupo="pagina_insercion", etiqueta_menu="Raya de diálogo (—)")
@@ -915,10 +944,14 @@ class TopBar(QFrame):
         color_icono = self.paleta["gold"] if activo else self.paleta["text"]
         self.btn_zen.setIcon(obtener_icono("ph.moon-stars", color=color_icono, tamano=14))
         self.fila_herramientas.setVisible((not activo) and self.btn_modo_manuscrito.isChecked())
+        if self._barra_personajes_externa is not None:
+            self._barra_personajes_externa.setVisible((not activo) and self.btn_modo_personajes.isChecked())
 
     def _etiqueta_fuente(self, fuente: str) -> str:
         from PySide6.QtGui import QFontDatabase
-        f = (fuente or "Georgia").strip()
+        from src.core.theme_manager import fuente_libro_predeterminada
+
+        f = (fuente or fuente_libro_predeterminada()).strip()
         if f and f not in QFontDatabase.families():
             return f"{f} (no instalada)"
         return f
@@ -964,12 +997,15 @@ class TopBar(QFrame):
             QSignalBlocker(self.combo_interlineado),
         ]
         try:
-            idx_f = self.combo_fuente.findText(fuente or "Georgia", Qt.MatchFlag.MatchExactly)
+            from src.core.theme_manager import fuente_libro_predeterminada
+
+            f_def = fuente or fuente_libro_predeterminada()
+            idx_f = self.combo_fuente.findText(f_def, Qt.MatchFlag.MatchExactly)
             if idx_f >= 0:
                 self.combo_fuente.setCurrentIndex(idx_f)
-                self.combo_fuente.setToolTip(fuente or "Georgia")
+                self.combo_fuente.setToolTip(f_def)
             else:
-                self._aplicar_texto_fuente(fuente or "Georgia")
+                self._aplicar_texto_fuente(f_def)
             idx_t = self.combo_tamano.findText(f"{int(tamano or 13)} pt")
             if idx_t >= 0:
                 self.combo_tamano.setCurrentIndex(idx_t)
@@ -1027,7 +1063,9 @@ class TopBar(QFrame):
                 with QSignalBlocker(act_al):
                     act_al.setChecked(act_al is act_objetivo)
 
-            fuente = datos.get("fuente", "Georgia")
+            from src.core.theme_manager import fuente_libro_predeterminada
+
+            fuente = datos.get("fuente") or fuente_libro_predeterminada()
             if not fuente:
                 self.combo_fuente.setCurrentIndex(-1)
                 self.combo_fuente.setEditText("")

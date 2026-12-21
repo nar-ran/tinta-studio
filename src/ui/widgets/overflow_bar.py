@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -25,6 +25,7 @@ class BarraConOverflow(QFrame):
         super().__init__(parent)
         self._items: list[dict] = []
         self._separadores: list[tuple[QWidget, QWidget | None, QWidget | None]] = []
+        self._antes_recalcular = None
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(*margins)
         self._layout.setSpacing(spacing)
@@ -79,12 +80,23 @@ class BarraConOverflow(QFrame):
         self._layout.insertSpacing(idx, px)
 
     def actualizar_distribucion(self) -> None:
+        if getattr(self, "_recalculando", False):
+            return
         ancho_disp = self.width()
         if ancho_disp <= 0:
             return
+        self._recalculando = True
+        try:
+            self._actualizar_distribucion_interno(ancho_disp)
+        finally:
+            self._recalculando = False
+
+    def _actualizar_distribucion_interno(self, ancho_disp: int) -> None:
         m = self._layout.contentsMargins()
         esp = max(0, self._layout.spacing())
         util = ancho_disp - m.left() - m.right()
+        if self._antes_recalcular is not None:
+            self._antes_recalcular(util)
 
         # Restablecer todos como visibles para medir su sizeHint real
         for it in self._items:
@@ -190,6 +202,10 @@ class BarraConOverflow(QFrame):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self.actualizar_distribucion()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        QTimer.singleShot(0, self.actualizar_distribucion)
 
     def sizeHint(self) -> QSize:
         return QSize(max(200, super().sizeHint().width()), super().sizeHint().height())

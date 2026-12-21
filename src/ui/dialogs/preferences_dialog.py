@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -16,6 +17,12 @@ from src.core.backup_service import (
 )
 from src.core.config import obtener_settings
 from src.core.icon_manager import obtener_icono
+from src.core.languagetool_service import (
+    LT_SERVIDOR_DEFECTO,
+    cargar_api_key_lt,
+    guardar_api_key_lt,
+    keyring_disponible,
+)
 from src.core.catalogos import guardar_catalogos_predeterminados, obtener_catalogos_predeterminados
 from src.core.literary_analysis import MULETILLAS_DEFECTO
 from src.ui.widgets.catalogo_editor_widget import CatalogoEditorWidget
@@ -33,6 +40,51 @@ from src.core.theme_manager import (
     obtener_tinta_papel,
 )
 from src.ui.widgets.interruptor import Interruptor
+
+
+def mostrar_dialogo_consentimiento_lt(parent: Optional[QWidget], tema_nombre: str = "") -> bool:
+    """Diálogo de consentimiento informado de 3 frases antes de activar LanguageTool."""
+    dlg = QDialog(parent)
+    dlg.setWindowTitle("Revisión gramatical en línea (LanguageTool)")
+    dlg.setMinimumWidth(440)
+    if tema_nombre:
+        dlg.setStyleSheet(obtener_estilo_dialogos(tema_nombre))
+    lay = QVBoxLayout(dlg)
+    lay.setContentsMargins(20, 18, 20, 18)
+    lay.setSpacing(12)
+
+    titulo = QLabel("¿Activar revisión gramatical en línea?")
+    titulo.setStyleSheet("font-size: 14px; font-weight: bold;")
+    lay.addWidget(titulo)
+
+    cuerpo = QLabel(
+        "<p style='margin:0 0 10px 0;'>Al pulsar «Revisar gramática», el texto seleccionado o el capítulo activo "
+        "se enviará al servidor configurado de LanguageTool para su análisis.</p>"
+        "<p style='margin:0 0 10px 0;'>No se envía ningún texto automáticamente mientras escribes, y puedes "
+        "desactivar esta función o configurar un servidor local en cualquier momento.</p>"
+        "<p style='margin:0;'>Si usas el servicio público, aplican los términos de privacidad de LanguageTool.</p>"
+    )
+    cuerpo.setTextFormat(Qt.TextFormat.RichText)
+    cuerpo.setWordWrap(True)
+    lay.addWidget(cuerpo)
+
+    enlace = QLabel('<a href="https://languagetool.org/legal/privacy">Política de privacidad de LanguageTool</a>')
+    enlace.setOpenExternalLinks(True)
+    lay.addWidget(enlace)
+
+    botones = QHBoxLayout()
+    botones.addStretch(1)
+    btn_cancelar = QPushButton("Cancelar")
+    btn_cancelar.clicked.connect(dlg.reject)
+    btn_activar = QPushButton("Activar")
+    btn_activar.setProperty("variante", "primario")
+    btn_activar.setDefault(True)
+    btn_activar.clicked.connect(dlg.accept)
+    botones.addWidget(btn_cancelar)
+    botones.addWidget(btn_activar)
+    lay.addLayout(botones)
+
+    return dlg.exec() == QDialog.DialogCode.Accepted
 
 
 class _TarjetaTemaWidget(QAbstractButton):
@@ -257,21 +309,22 @@ class PreferencesDialog(QDialog):
         h_lay.addWidget(lbl_tit)
         h_lay.addStretch(1)
 
-        lbl_globo = QLabel()
-        lbl_globo.setPixmap(obtener_icono("ph.globe", color=t["muted"], tamano=14).pixmap(14, 14))
-        h_lay.addWidget(lbl_globo)
-
-        lbl_idi = QLabel("Idioma de la interfaz")
-        lbl_idi.setObjectName("pref_header_idioma_lbl")
-        h_lay.addWidget(lbl_idi)
-
-        self.combo_idioma = QComboBox()
-        self.combo_idioma.setFixedHeight(28)
-        self.combo_idioma.addItem("Español (España / Latam)", "es")
-        self.combo_idioma.addItem("English (Próximamente)", "en")
-        self.combo_idioma.setEnabled(False)
-        self.combo_idioma.setToolTip("Próximamente")
-        h_lay.addWidget(self.combo_idioma)
+        # Idioma de la interfaz: comentado temporalmente (por el momento solo tiene soporte para español)
+        # lbl_globo = QLabel()
+        # lbl_globo.setPixmap(obtener_icono("ph.globe", color=t["muted"], tamano=14).pixmap(14, 14))
+        # h_lay.addWidget(lbl_globo)
+        #
+        # lbl_idi = QLabel("Idioma de la interfaz")
+        # lbl_idi.setObjectName("pref_header_idioma_lbl")
+        # h_lay.addWidget(lbl_idi)
+        #
+        # self.combo_idioma = QComboBox()
+        # self.combo_idioma.setFixedHeight(28)
+        # self.combo_idioma.addItem("Español (España / Latam)", "es")
+        # self.combo_idioma.addItem("English (Próximamente)", "en")
+        # self.combo_idioma.setEnabled(False)
+        # self.combo_idioma.setToolTip("Próximamente")
+        # h_lay.addWidget(self.combo_idioma)
         raiz.addWidget(header)
 
         # Cuerpo: Navegación lateral (210 px) + Stack de contenido
@@ -452,6 +505,17 @@ class PreferencesDialog(QDialog):
         sec_papel.addWidget(lbl_nota)
         layout.addLayout(sec_papel)
 
+        sec_fl = QVBoxLayout()
+        sec_fl.setSpacing(6)
+        lbl_fl = QLabel("FUENTE PARA LIBROS NUEVOS")
+        lbl_fl.setObjectName("pref_sec_titulo")
+        sec_fl.addWidget(lbl_fl)
+        from PySide6.QtWidgets import QFontComboBox
+
+        self.combo_fuente_libro = QFontComboBox()
+        sec_fl.addWidget(self.combo_fuente_libro)
+        layout.addLayout(sec_fl)
+
         # Sección plegada Avanzado · QSS adicional al final de la pestaña (R7-11)
         sec_qss = QVBoxLayout()
         sec_qss.setSpacing(6)
@@ -601,6 +665,7 @@ class PreferencesDialog(QDialog):
         self.chk_notas = Interruptor(True)
         self.chk_corrector = Interruptor(False)
         self.chk_olvidados = Interruptor(True)
+        self.chk_lt_online = Interruptor(False)
         self.spin_olvidados = QSpinBox()
         self.spin_olvidados.setRange(2, 10)
         self.spin_olvidados.setValue(3)
@@ -624,6 +689,9 @@ class PreferencesDialog(QDialog):
              "Block de apuntes específico de cada capítulo.", "Inspector derecho · Notas"),
             (self.chk_corrector, "ph.check-circle", "Corrector ortográfico",
              "Subraya palabras fuera del diccionario español RLA-ES.", "Lienzo"),
+            (self.chk_lt_online, "ph.check-circle", "Revisión gramatical en línea",
+             "LanguageTool revisa concordancia, tiempos verbales, tildes diacríticas y puntuación. Solo envía texto cuando tú lo pides.",
+             "Herramientas · F7"),
         ]
         for sw, ic_id, nombre, desc, ubic in herramientas:
             fila = QFrame()
@@ -661,10 +729,93 @@ class PreferencesDialog(QDialog):
                 f_lay.addWidget(self.spin_olvidados, 0, Qt.AlignmentFlag.AlignVCenter)
 
             f_lay.addWidget(sw, 0, Qt.AlignmentFlag.AlignVCenter)
-            sw.toggled.connect(self._actualizar_estado_herramientas)
+            if sw is self.chk_lt_online:
+                sw.toggled.connect(self._on_lt_online_toggled)
+            else:
+                sw.toggled.connect(self._actualizar_estado_herramientas)
             lista_lay.addWidget(fila)
 
         layout.addWidget(lista_frame)
+
+        # Detalles y opciones avanzadas de LanguageTool (debajo de la fila, sin recuadro gris)
+        self.lbl_lt_listo = QLabel(
+            "Listo. Usa <b>Herramientas → Revisar gramática</b> o pulsa <b>F7</b>. "
+            "Si seleccionas un fragmento, solo se revisa ese fragmento."
+        )
+        self.lbl_lt_listo.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_lt_listo.setWordWrap(True)
+        self.lbl_lt_listo.setStyleSheet(f"color: {t['green']}; font-size: 12px;")
+        self.lbl_lt_listo.setVisible(False)
+        layout.addWidget(self.lbl_lt_listo)
+
+        fila_lt_links = QHBoxLayout()
+        fila_lt_links.setSpacing(12)
+        lbl_lt_priv = QLabel(
+            '<a href="https://languagetool.org/legal/privacy">Política de privacidad</a>'
+        )
+        lbl_lt_priv.setOpenExternalLinks(True)
+        lbl_lt_priv.setObjectName("pref_subtitulo")
+        fila_lt_links.addWidget(lbl_lt_priv)
+
+        self.btn_lt_como = QPushButton("¿Cómo funciona?")
+        self.btn_lt_como.setFlat(True)
+        self.btn_lt_como.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_lt_como.setStyleSheet(
+            f"border: none; background: transparent; padding: 0; color: {t['blue']}; font-size: 12px; text-decoration: underline;"
+        )
+        self.btn_lt_como.clicked.connect(self._abrir_ayuda_lt)
+        fila_lt_links.addWidget(self.btn_lt_como)
+
+        self.btn_lt_avanzado = QPushButton("▸ Avanzado")
+        self.btn_lt_avanzado.setFlat(True)
+        self.btn_lt_avanzado.setCheckable(True)
+        self.btn_lt_avanzado.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.btn_lt_avanzado.setStyleSheet(
+            f"border: none; background: transparent; padding: 0; color: {t['muted']}; font-size: 12px;"
+        )
+        fila_lt_links.addWidget(self.btn_lt_avanzado)
+        fila_lt_links.addStretch(1)
+        layout.addLayout(fila_lt_links)
+
+        self.panel_lt_avanzado = QWidget()
+        av_lay = QVBoxLayout(self.panel_lt_avanzado)
+        av_lay.setContentsMargins(0, 4, 0, 4)
+        av_lay.setSpacing(6)
+
+        row_srv = QHBoxLayout()
+        row_srv.addWidget(QLabel("Servidor:"))
+        self.input_lt_servidor = QLineEdit()
+        self.input_lt_servidor.setPlaceholderText(LT_SERVIDOR_DEFECTO)
+        row_srv.addWidget(self.input_lt_servidor, 1)
+        av_lay.addLayout(row_srv)
+
+        row_usr = QHBoxLayout()
+        row_usr.addWidget(QLabel("Usuario (opcional):"))
+        self.input_lt_usuario = QLineEdit()
+        self.input_lt_usuario.setPlaceholderText("correo@ejemplo.com")
+        row_usr.addWidget(self.input_lt_usuario, 1)
+        av_lay.addLayout(row_usr)
+
+        row_key = QHBoxLayout()
+        row_key.addWidget(QLabel("Clave API (opcional):"))
+        self.input_lt_api_key = QLineEdit()
+        self.input_lt_api_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.input_lt_api_key.setPlaceholderText("Clave de cuenta Plus / servidor")
+        row_key.addWidget(self.input_lt_api_key, 1)
+        av_lay.addLayout(row_key)
+
+        if not keyring_disponible():
+            lbl_key_aviso = QLabel(
+                "Sin keyring del sistema disponible: la clave API se guarda en la configuración local de este equipo."
+            )
+            lbl_key_aviso.setObjectName("pref_subtitulo")
+            lbl_key_aviso.setWordWrap(True)
+            lbl_key_aviso.setStyleSheet(f"color: {t['muted']};")
+            av_lay.addWidget(lbl_key_aviso)
+
+        self.panel_lt_avanzado.setVisible(False)
+        self.btn_lt_avanzado.toggled.connect(self._toggle_lt_avanzado)
+        layout.addWidget(self.panel_lt_avanzado)
 
         lbl_mul = QLabel("MULETILLAS DETECTADAS (SEPARADAS POR COMAS, 1–3 PALABRAS)")
         lbl_mul.setObjectName("pref_sec_titulo")
@@ -679,9 +830,12 @@ class PreferencesDialog(QDialog):
         ic_esc = QLabel()
         ic_esc.setPixmap(obtener_icono("ph.shield-check", color=t["green"], tamano=14).pixmap(14, 14))
         pie.addWidget(ic_esc)
-        lbl_pie = QLabel("Todo funciona en local y sin conexión; tu manuscrito nunca sale del archivo .tinta.")
-        lbl_pie.setObjectName("pref_subtitulo")
-        pie.addWidget(lbl_pie)
+        self.lbl_pie_privacidad = QLabel(
+            "Todo funciona en local y sin conexión; tu manuscrito nunca sale del archivo .tinta."
+        )
+        self.lbl_pie_privacidad.setObjectName("pref_subtitulo")
+        self.lbl_pie_privacidad.setWordWrap(True)
+        pie.addWidget(self.lbl_pie_privacidad, 1)
         pie.addStretch(1)
         layout.addLayout(pie)
         layout.addStretch(1)
@@ -729,11 +883,13 @@ class PreferencesDialog(QDialog):
     def _actualizar_estado_herramientas(self):
         t = self._tm.paleta_actual()
         activas = 0
-        total = len(self._herr_icon_labels)
+        total = 0
         for ic_lbl, ic_id, sw in self._herr_icon_labels:
             on = sw.isChecked()
-            if on:
-                activas += 1
+            if sw is not getattr(self, "chk_lt_online", None):
+                total += 1
+                if on:
+                    activas += 1
             col = t["gold"] if on else t["dim"]
             ic_lbl.setPixmap(obtener_icono(ic_id, color=col, tamano=18).pixmap(18, 18))
         self.lbl_herr_conteo.setText(f"{activas} de {total} activadas")
@@ -862,9 +1018,10 @@ class PreferencesDialog(QDialog):
         return w
 
     def _cargar_valores(self):
-        idx_i = self.combo_idioma.findData(self._tm.idioma_actual())
-        if idx_i >= 0:
-            self.combo_idioma.setCurrentIndex(idx_i)
+        if hasattr(self, "combo_idioma"):
+            idx_i = self.combo_idioma.findData(self._tm.idioma_actual())
+            if idx_i >= 0:
+                self.combo_idioma.setCurrentIndex(idx_i)
         idx_t = self.combo_tema.findData(self._tm.tema_actual())
         if idx_t >= 0:
             self.combo_tema.setCurrentIndex(idx_t)
@@ -873,22 +1030,37 @@ class PreferencesDialog(QDialog):
         if idx_p >= 0:
             self.combo_papel.setCurrentIndex(idx_p)
         self._sincronizar_muestras_papel()
+        if hasattr(self, "combo_fuente_libro"):
+            from src.core.theme_manager import fuente_libro_predeterminada
+
+            self.combo_fuente_libro.setCurrentFont(QFont(fuente_libro_predeterminada()))
         self.lbl_qss.setText(
             f"QSS adicional: {Path(self._qss_custom).name}" if self._qss_custom else "QSS adicional: Ninguno"
         )
 
+        from src.core.config import ARCOS_ACTIVO_DEFECTO, CORRECTOR_ACTIVO_DEFECTO
+
         self.chk_ritmo.setChecked(self._settings.value("inspector/ritmo", True, type=bool))
         self.chk_repeticiones.setChecked(self._settings.value("inspector/repeticiones", True, type=bool))
         self.chk_sinonimos.setChecked(self._settings.value("inspector/sinonimos", True, type=bool))
-        self.chk_arcos.setChecked(self._settings.value("inspector/arcos", False, type=bool))
+        self.chk_arcos.setChecked(self._settings.value("inspector/arcos", ARCOS_ACTIVO_DEFECTO, type=bool))
         self.chk_diario.setChecked(self._settings.value("inspector/diario", True, type=bool))
         self.chk_notas.setChecked(self._settings.value("inspector/notas", True, type=bool))
-        self.chk_corrector.setChecked(self._settings.value("editor/corrector_ortografico", False, type=bool))
+        self.chk_corrector.setChecked(self._settings.value("editor/corrector_ortografico", CORRECTOR_ACTIVO_DEFECTO, type=bool))
         self.chk_olvidados.setChecked(self._settings.value("herramientas/olvidados_activo", True, type=bool))
         self.spin_olvidados.setValue(max(2, min(10, int(self._settings.value("herramientas/olvidados_umbral", 3, type=int) or 3))))
         raw_mul = str(self._settings.value("herramientas/muletillas", "") or "").strip()
         self.input_muletillas.setText(raw_mul if raw_mul else ", ".join(MULETILLAS_DEFECTO))
+        self.chk_lt_online.blockSignals(True)
+        self.chk_lt_online.setChecked(self._settings.value("herramientas/lt_activo", False, type=bool))
+        self.chk_lt_online.blockSignals(False)
+        lt_srv = str(self._settings.value("herramientas/lt_servidor", LT_SERVIDOR_DEFECTO) or "").strip()
+        self.input_lt_servidor.setText(lt_srv or LT_SERVIDOR_DEFECTO)
+        lt_usr = str(self._settings.value("herramientas/lt_usuario", "") or "").strip()
+        self.input_lt_usuario.setText(lt_usr)
+        self.input_lt_api_key.setText(cargar_api_key_lt(lt_usr))
         self._actualizar_estado_herramientas()
+        self._actualizar_pie_privacidad_lt()
 
         auto_ms = int(self._settings.value("seguridad/autoguardado_ms", 3000))
         idx_a = self.combo_autoguardado.findData(auto_ms)
@@ -904,6 +1076,48 @@ class PreferencesDialog(QDialog):
         idx_c = self.combo_copias.findData(copias)
         if idx_c >= 0:
             self.combo_copias.setCurrentIndex(idx_c)
+
+    def _toggle_lt_avanzado(self, abierto: bool) -> None:
+        self.panel_lt_avanzado.setVisible(bool(abierto))
+        self.btn_lt_avanzado.setText("▾ Avanzado" if abierto else "▸ Avanzado")
+
+    def _actualizar_pie_privacidad_lt(self) -> None:
+        activo = self.chk_lt_online.isChecked()
+        if hasattr(self, "lbl_lt_listo"):
+            self.lbl_lt_listo.setVisible(activo)
+        if hasattr(self, "lbl_pie_privacidad"):
+            self.lbl_pie_privacidad.setText(
+                "Todo funciona en local, salvo la revisión gramatical en línea, que envía texto solo cuando pulsas «Revisar gramática»."
+                if activo
+                else "Todo funciona en local y sin conexión; tu manuscrito nunca sale del archivo .tinta."
+            )
+
+    def _abrir_ayuda_lt(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        raiz = Path(__file__).resolve().parents[3]
+        ruta = raiz / "docs" / "manual" / "index.html"
+        if ruta.exists():
+            url = QUrl.fromLocalFile(str(ruta))
+            url.setFragment("revision-gramatical")
+            QDesktopServices.openUrl(url)
+
+    def _on_lt_online_toggled(self, activado: bool) -> None:
+        if activado:
+            fecha = str(self._settings.value("herramientas/lt_consentimiento_fecha", "") or "").strip()
+            if not fecha:
+                tema_actual = getattr(self._tm, "tema_actual", "") or "papel"
+                if mostrar_dialogo_consentimiento_lt(self, tema_actual):
+                    self._settings.setValue(
+                        "herramientas/lt_consentimiento_fecha",
+                        datetime.now().isoformat(timespec="seconds"),
+                    )
+                else:
+                    self.chk_lt_online.blockSignals(True)
+                    self.chk_lt_online.setChecked(False)
+                    self.chk_lt_online.blockSignals(False)
+        self._actualizar_pie_privacidad_lt()
 
     def _importar_tema_json(self):
         ruta, _ = QFileDialog.getOpenFileName(
@@ -999,10 +1213,12 @@ class PreferencesDialog(QDialog):
             QMessageBox.warning(self, "Respaldo", f"No se pudo crear el respaldo:\n{exc}")
 
     def _aplicar(self):
-        idioma = self.combo_idioma.currentData()
+        idioma = self.combo_idioma.currentData() if hasattr(self, "combo_idioma") else self._tm.idioma_actual()
         tema = self.combo_tema.currentData()
         papel = self.combo_papel.currentData()
 
+        if hasattr(self, "combo_fuente_libro"):
+            self._settings.setValue("editor/fuente_libro_nuevo", self.combo_fuente_libro.currentFont().family())
         self._settings.setValue("inspector/ritmo", self.chk_ritmo.isChecked())
         self._settings.setValue("inspector/repeticiones", self.chk_repeticiones.isChecked())
         self._settings.setValue("inspector/sinonimos", self.chk_sinonimos.isChecked())
@@ -1013,16 +1229,24 @@ class PreferencesDialog(QDialog):
         self._settings.setValue("herramientas/olvidados_activo", self.chk_olvidados.isChecked())
         self._settings.setValue("herramientas/olvidados_umbral", self.spin_olvidados.value())
         self._settings.setValue("herramientas/muletillas", self.input_muletillas.text().strip())
+        self._settings.setValue("herramientas/lt_activo", self.chk_lt_online.isChecked())
+        lt_srv = self.input_lt_servidor.text().strip() or LT_SERVIDOR_DEFECTO
+        lt_usr = self.input_lt_usuario.text().strip()
+        self._settings.setValue("herramientas/lt_servidor", lt_srv)
+        self._settings.setValue("herramientas/lt_usuario", lt_usr)
+        guardar_api_key_lt(lt_usr, self.input_lt_api_key.text().strip())
         if hasattr(self, "catalogo_pred_editor"):
             guardar_catalogos_predeterminados(self.catalogo_pred_editor.obtener_catalogos())
         self._settings.setValue("seguridad/autoguardado_ms", self.combo_autoguardado.currentData())
         self._settings.setValue("seguridad/respaldo_auto", self.combo_respaldo_auto.currentData())
         self._settings.setValue("seguridad/copias_conservar", self.combo_copias.currentData())
 
-        self._tm.establecer_idioma(idioma)
-        self._tm.establecer_qss_personalizado(self._qss_custom)
-        self._tm.establecer_papel(papel)
-        self._tm.establecer_tema(tema)
+        self._tm.aplicar_configuracion(
+            tema=tema,
+            papel=papel,
+            qss_extra=self._qss_custom,
+            idioma=idioma,
+        )
 
         datos = {
             "idioma": idioma,
@@ -1041,6 +1265,7 @@ class PreferencesDialog(QDialog):
                 "notas": self.chk_notas.isChecked(),
                 "corrector": self.chk_corrector.isChecked(),
             },
+            "languagetool": self.chk_lt_online.isChecked(),
         }
         self.preferencias_aplicadas.emit(datos)
         self.accept()

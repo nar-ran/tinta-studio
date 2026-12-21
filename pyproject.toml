@@ -1,6 +1,6 @@
 [project]
 name = "tinta-studio"
-version = "0.1.0"
+version = "1.0.0"
 description = "Entorno de escritura literaria y mapeo narrativo"
 readme = "README.md"
 requires-python = ">=3.11"

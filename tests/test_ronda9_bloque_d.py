@@ -17,6 +17,7 @@ DIR_CAPTURAS_R9_D = RAIZ_REPO / "captures" / "r9" / "bloque_d"
 
 
 def test_r9_07_aplicar_preferencias_sin_ventanas_nuevas_ni_combos_huerfanos(qtbot, tmp_path):
+    combos_previos = {id(w) for w in QApplication.topLevelWidgets() if isinstance(w, QComboBox)}
     ruta = tmp_path / "r9_07.tinta"
     crear_nuevo_proyecto(ruta, "R9-07")
     win = MainWindow(ruta_proyecto=str(ruta))
@@ -38,7 +39,8 @@ def test_r9_07_aplicar_preferencias_sin_ventanas_nuevas_ni_combos_huerfanos(qtbo
         assert len(QApplication.topLevelWidgets()) == n_antes
 
     for w in QApplication.topLevelWidgets():
-        assert not isinstance(w, QComboBox), f"QComboBox sin padre como ventana: {w!r}"
+        if isinstance(w, QComboBox):
+            assert id(w) in combos_previos, f"QComboBox sin padre como ventana: {w!r}"
         if isinstance(w, _ContenedorLienzo):
             # En QGraphicsProxyWidget Qt exige parent=None, pero nunca debe estar suelto sin proxy.
             assert w.graphicsProxyWidget() is not None, "_ContenedorLienzo suelto sin QGraphicsProxyWidget"

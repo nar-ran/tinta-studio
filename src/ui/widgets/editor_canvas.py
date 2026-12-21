@@ -5,17 +5,17 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QLabel, QTextEdit, QMenu,
     QWidget, QFileDialog, QMessageBox, QInputDialog,
-    QGraphicsView, QGraphicsScene
+    QGraphicsView, QGraphicsScene, QToolTip
 )
 from PySide6.QtCore import Signal, Qt, QSizeF, QUrl, QMimeDatabase, QTimer, QEvent, QRect, QRectF, QPointF
 from PySide6.QtGui import (
-    QFont, QFontMetrics, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
+    QFont, QFontInfo, QFontMetrics, QTextCharFormat, QTextBlockFormat, QTextFormat, QTextDocument,
     QPainter, QPainterPath, QColor, QPen, QKeySequence, QShortcut, QImage, QTextCursor,
     QTextImageFormat, QPalette, QTransform
 )
 
 from src.core.config import obtener_settings
-from src.core.theme_manager import obtener_paleta, ThemeManager
+from src.core.theme_manager import obtener_paleta, ThemeManager, fuente_libro_predeterminada
 from src.core.texto import contar_palabras
 from src.core.pagina import FORMATOS_BASE, MARGENES_BASE, mm_a_px
 from src.core.spellcheck import CorrectorOrtograficoHighlighter
@@ -28,8 +28,8 @@ ALTO_MIN_HOJA_CONTINUA = 1100
 GAP_PAGINAS_PX = 24
 
 
-def _fuente_titulo_capitulo() -> QFont:
-    f = QFont("Georgia")
+def _fuente_titulo_capitulo(fuente: str = "") -> QFont:
+    f = QFont(fuente or fuente_libro_predeterminada())
     f.setPixelSize(20)
     f.setWeight(QFont.Weight.Normal)
     f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 3.2)
@@ -173,7 +173,26 @@ def _serializar_doc_sin_margenes(doc: QTextDocument) -> str:
             bfmt = blk.blockFormat()
             bfmt.setTopMargin(0.0)
             cur.setBlockFormat(bfmt)
-    return _limpiar_tabla_raiz_html(clon.toHtml())
+    html = _limpiar_tabla_raiz_html(clon.toHtml())
+    df = doc.defaultFont()
+    fam = df.family().strip()
+    pt_f = df.pointSizeF() if df.pointSizeF() > 0 else float(df.pointSize())
+    pt_int = int(round(pt_f)) if pt_f > 0 else 0
+    if fam:
+        html = re.sub(
+            rf"\s*font-family\s*:\s*['\"]?{re.escape(fam)}['\"]?\s*;?",
+            "",
+            html,
+            flags=re.IGNORECASE,
+        )
+    if pt_int > 0:
+        html = re.sub(
+            rf"\s*font-size\s*:\s*{pt_int}(?:\.0+)?pt\s*;?",
+            "",
+            html,
+            flags=re.IGNORECASE,
+        )
+    return re.sub(r'\s+style="\s*"', "", html)
 
 
 def limpiar_html_capitulo_para_guardar(doc: QTextDocument) -> str:
@@ -184,6 +203,8 @@ class PaginatedTextEdit(QTextEdit):
     paginacion_actualizada = Signal(int, int)
     palabra_ignorada = Signal(str)
     palabra_diccionario = Signal(str)
+    regla_gramatica_desactivada = Signal(str)
+    revisar_seleccion_gramatica_solicitada = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
@@ -207,8 +228,11 @@ class PaginatedTextEdit(QTextEdit):
         self.comillas_automaticas = obtener_settings().value(
             "editor/comillas_automaticas", True, type=bool
         )
-        self._fuente_proyecto = "Georgia"
+        self._fuente_proyecto = fuente_libro_predeterminada()
         self._tamano_proyecto = 13
+        self._marcas_gramatica: list[dict] = []
+        self._indice_marca_gramatica: int = -1
+        self._selecciones_busqueda: list[QTextEdit.ExtraSelection] = []
 
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -219,6 +243,7 @@ class PaginatedTextEdit(QTextEdit):
 
         self.document().contentsChanged.connect(self._ajustar_altura)
         self.cursorPositionChanged.connect(self._emitir_paginacion)
+        self.textChanged.connect(self._podar_marcas_gramatica_editadas)
         self.configurar_pagina(self.page_w, self.page_h, self.margenes_px)
 
     def _aplicar_color_cursor(self):
@@ -265,7 +290,7 @@ class PaginatedTextEdit(QTextEdit):
     def _altura_titulo_paginas(self) -> int:
         if not self._titulo_capitulo:
             return 0
-        fm = QFontMetrics(_fuente_titulo_capitulo())
+        fm = QFontMetrics(_fuente_titulo_capitulo(self._fuente_proyecto))
         rect = fm.boundingRect(
             QRect(0, 0, int(ANCHO_HOJA_CONTINUA - 144), 2000),
             Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignCenter,
@@ -369,8 +394,6 @@ class PaginatedTextEdit(QTextEdit):
                     if frag.isValid():
                         cf_orig = frag.charFormat()
                         cf_limpio = QTextCharFormat()
-                        cf_limpio.setFontFamily(self._fuente_proyecto)
-                        cf_limpio.setFontPointSize(self._tamano_proyecto)
                         if cf_orig.fontWeight() >= QFont.Weight.Bold:
                             cf_limpio.setFontWeight(QFont.Weight.Bold)
                         cf_limpio.setFontItalic(cf_orig.fontItalic())
@@ -388,9 +411,194 @@ class PaginatedTextEdit(QTextEdit):
         _sup, _inf, izq, der = self.margenes_px
         return max(80, self.page_w - izq - der - 8)
 
+    def establecer_selecciones_busqueda(self, selecciones: list[QTextEdit.ExtraSelection]) -> None:
+        self._selecciones_busqueda = list(selecciones)
+        self._actualizar_extra_selections()
+
+    def establecer_marcas_gramatica(
+        self,
+        matches: list[dict],
+        base_utf16: int = 0,
+        texto_revisado: str | None = None,
+        doc: QTextDocument | None = None,
+    ) -> None:
+        self._marcas_gramatica = self.construir_marcas_gramatica(
+            matches,
+            doc=doc or self.document(),
+            base_utf16=base_utf16,
+            texto_revisado=texto_revisado,
+        )
+        self._actualizar_extra_selections()
+
+    @staticmethod
+    def construir_marcas_gramatica(
+        matches: list[dict],
+        doc: QTextDocument,
+        base_utf16: int = 0,
+        texto_revisado: str | None = None,
+    ) -> list[dict]:
+        max_pos = max(0, doc.characterCount() - 1)
+        txt_ref = texto_revisado if texto_revisado is not None else doc.toPlainText()
+        nuevas: list[dict] = []
+        for m in matches:
+            if "start" in m and "end" in m:
+                s_py = max(0, min(len(txt_ref), int(m["start"])))
+                e_py = max(s_py, min(len(txt_ref), int(m["end"])))
+                ini_u16 = base_utf16 + (len(txt_ref[:s_py].encode("utf-16-le")) // 2)
+                fin_u16 = base_utf16 + (len(txt_ref[:e_py].encode("utf-16-le")) // 2)
+            else:
+                ini_u16 = base_utf16 + int(m.get("offset", 0))
+                fin_u16 = ini_u16 + max(1, int(m.get("length", 1)))
+            ini = max(0, min(max_pos, ini_u16))
+            fin = max(ini, min(max_pos, fin_u16))
+            if fin <= ini:
+                continue
+            cur = QTextCursor(doc)
+            cur.setPosition(ini, QTextCursor.MoveMode.MoveAnchor)
+            cur.setPosition(fin, QTextCursor.MoveMode.KeepAnchor)
+            orig = cur.selectedText()
+            if not orig:
+                continue
+            nuevas.append({
+                "cursor": cur,
+                "orig_text": orig,
+                "message": str(m.get("message") or ""),
+                "replacements": [str(r) for r in (m.get("replacements") or [])[:5]],
+                "rule_id": str(m.get("rule_id") or ""),
+            })
+        return nuevas
+
+    def limpiar_marcas_gramatica(self) -> None:
+        if not self._marcas_gramatica:
+            return
+        self._marcas_gramatica = []
+        self._actualizar_extra_selections()
+
+    def _podar_marcas_gramatica_editadas(self) -> None:
+        if not self._marcas_gramatica:
+            return
+        doc = self.document()
+        restantes = [
+            m for m in self._marcas_gramatica
+            if m["cursor"].document() is doc
+            and m["cursor"].hasSelection()
+            and m["cursor"].selectedText() == m["orig_text"]
+        ]
+        if len(restantes) != len(self._marcas_gramatica):
+            self._marcas_gramatica = restantes
+            self._actualizar_extra_selections()
+
+    def _actualizar_extra_selections(self) -> None:
+        doc = self.document()
+        self._marcas_gramatica = [m for m in self._marcas_gramatica if m["cursor"].document() is doc]
+        selecciones = list(self._selecciones_busqueda)
+        color_azul = QColor(self.paleta.get("blue", "#2B5B84"))
+        for m in self._marcas_gramatica:
+            extra = QTextEdit.ExtraSelection()
+            extra.cursor = m["cursor"]
+            fmt = QTextCharFormat()
+            fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.WaveUnderline)
+            fmt.setUnderlineColor(color_azul)
+            extra.format = fmt
+            selecciones.append(extra)
+        self.setExtraSelections(selecciones)
+
+    def _marca_gramatica_en_pos(self, pos) -> dict | None:
+        if not self._marcas_gramatica:
+            return None
+        doc = self.document()
+        self._marcas_gramatica = [m for m in self._marcas_gramatica if m["cursor"].document() is doc]
+        pos_doc = self.cursorForPosition(pos).position()
+        for m in self._marcas_gramatica:
+            c = m["cursor"]
+            if c.selectionStart() <= pos_doc <= c.selectionEnd():
+                return m
+        return None
+
+    def _aplicar_reemplazo_gramatica(self, marca: dict, reemplazo: str) -> None:
+        cur = QTextCursor(marca["cursor"])
+        if cur.document() is not self.document() or cur.selectedText() != marca.get("orig_text", ""):
+            self._ignorar_marca_gramatica(marca)
+            return
+        cur.insertText(reemplazo)
+        self._ignorar_marca_gramatica(marca)
+
+    def _ignorar_marca_gramatica(self, marca: dict) -> None:
+        self._marcas_gramatica = [m for m in self._marcas_gramatica if m is not marca]
+        self._actualizar_extra_selections()
+
+    def _desactivar_regla_gramatica(self, rule_id: str) -> None:
+        self._marcas_gramatica = [m for m in self._marcas_gramatica if m.get("rule_id") != rule_id]
+        self._actualizar_extra_selections()
+        self.regla_gramatica_desactivada.emit(rule_id)
+
+    def event(self, ev):
+        if ev.type() == QEvent.Type.ToolTip:
+            marca = self._marca_gramatica_en_pos(ev.pos())
+            if marca and marca.get("message"):
+                QToolTip.showText(ev.globalPos(), marca["message"], self)
+                return True
+        return super().event(ev)
+
     def construir_menu_contextual(self, pos) -> QMenu:
         menu = self.createStandardContextMenu(pos)
         cur = self.cursorForPosition(pos)
+
+        marca = self._marca_gramatica_en_pos(pos)
+        if marca is not None:
+            acciones_gm = []
+            msg_full = (marca.get("message") or "Sugerencia gramatical").strip()
+            msg_corto = (msg_full[:57] + "…") if len(msg_full) > 60 else msg_full
+            act_tit_g = menu.addAction(msg_corto)
+            f_tit_g = act_tit_g.font()
+            f_tit_g.setBold(True)
+            act_tit_g.setFont(f_tit_g)
+            act_tit_g.setEnabled(False)
+            acciones_gm.append(act_tit_g)
+
+            reemplazos = marca.get("replacements") or []
+            if reemplazos:
+                for sug in reemplazos[:5]:
+                    act_g = menu.addAction(sug)
+                    act_g.triggered.connect(
+                        lambda _=False, mk=marca, txt=sug: self._aplicar_reemplazo_gramatica(mk, txt)
+                    )
+                    acciones_gm.append(act_g)
+            else:
+                act_vacio = menu.addAction("(Sin sugerencias)")
+                act_vacio.setEnabled(False)
+                acciones_gm.append(act_vacio)
+
+            sep_gm_mid = menu.addSeparator()
+            acciones_gm.append(sep_gm_mid)
+
+            act_ign_g = menu.addAction("Ignorar")
+            act_ign_g.triggered.connect(lambda _=False, mk=marca: self._ignorar_marca_gramatica(mk))
+            acciones_gm.append(act_ign_g)
+            rid = marca.get("rule_id") or ""
+            if rid:
+                act_reg = menu.addAction("No volver a mostrar esta regla en este libro")
+                act_reg.triggered.connect(lambda _=False, r=rid: self._desactivar_regla_gramatica(r))
+                acciones_gm.append(act_reg)
+            primera_gm = menu.actions()[0] if menu.actions() else None
+            if primera_gm is not None:
+                for a in acciones_gm:
+                    menu.removeAction(a)
+                for a in acciones_gm:
+                    menu.insertAction(primera_gm, a)
+                menu.insertSeparator(primera_gm)
+
+        if (
+            self.textCursor().hasSelection()
+            and obtener_settings().value("herramientas/lt_activo", False, type=bool)
+        ):
+            act_rev_sel = menu.addAction("Revisar gramática de la selección (F7)")
+            act_rev_sel.triggered.connect(self.revisar_seleccion_gramatica_solicitada.emit)
+            primera_sel = menu.actions()[0] if menu.actions() else None
+            if primera_sel is not None and primera_sel is not act_rev_sel:
+                menu.removeAction(act_rev_sel)
+                menu.insertAction(primera_sel, act_rev_sel)
+                menu.insertSeparator(primera_sel)
 
         # Sugerencias ortográficas si el corrector está activo y la palabra está subrayada
         if self._highlighter_ref is not None and self._highlighter_ref.activo():
@@ -470,7 +678,6 @@ class PaginatedTextEdit(QTextEdit):
             cur.insertBlock(bf)
 
             cf = QTextCharFormat()
-            cf.setFontFamily(self._fuente_proyecto)
             cf.setFontPointSize(9)
             cf.setFontItalic(True)
             c_pie = QColor(self.paleta.get("ink", "#2C2825"))
@@ -591,7 +798,7 @@ class PaginatedTextEdit(QTextEdit):
             total_pags = max(1, self.document().pageCount())
             h_pag = self._alto_pagina_px
             paso = h_pag + GAP_PAGINAS_PX
-            f_tit = _fuente_titulo_capitulo()
+            f_tit = _fuente_titulo_capitulo(self._fuente_proyecto)
             f_num = QFont("Segoe UI")
             f_num.setPixelSize(10)
 
@@ -703,13 +910,51 @@ class PaginatedTextEdit(QTextEdit):
                     )
             blk = blk.next()
 
+        if self._marcas_gramatica:
+            doc_g = self.document()
+            color_azul = QColor(self.paleta.get("blue", "#2B5B84"))
+            pen_azul = QPen(color_azul, 2.0)
+            p_gm = QPainter(self.viewport())
+            p_gm.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            p_gm.setPen(pen_azul)
+            for m in self._marcas_gramatica:
+                c = m["cursor"]
+                if c.document() is not doc_g or not c.hasSelection():
+                    continue
+                c_ini = QTextCursor(doc_g)
+                c_ini.setPosition(c.selectionStart())
+                c_fin = QTextCursor(doc_g)
+                c_fin.setPosition(c.selectionEnd())
+                r_ini = self.cursorRect(c_ini)
+                r_fin = self.cursorRect(c_fin)
+                if r_ini.top() != r_fin.top():
+                    continue
+                y_base = float(r_ini.bottom())
+                x0 = float(r_ini.left())
+                x1 = float(max(x0 + 4.0, r_fin.left()))
+                if y_base < 0 or y_base > self.height():
+                    continue
+                path_onda = QPainterPath()
+                path_onda.moveTo(x0, y_base)
+                paso = 4.0
+                x_cur = x0
+                arriba = True
+                while x_cur < x1:
+                    x_sig = min(x1, x_cur + paso)
+                    y_sig = y_base - (2.0 if arriba else 0.0)
+                    path_onda.lineTo(x_sig, y_sig)
+                    x_cur = x_sig
+                    arriba = not arriba
+                p_gm.drawPath(path_onda)
+            p_gm.end()
+
         if painter is not None:
             painter.end()
 
 
 class EditorCanvas(QFrame):
     texto_editado = Signal()
-    conteo_palabras_actualizado = Signal(int)
+    conteo_palabras_actualizado = Signal(str, int)
     formato_actual_cambiado = Signal(dict)
     paginacion_cambiada = Signal(int, int)
     imagen_insertada = Signal(str, str, str, bytes)
@@ -720,11 +965,14 @@ class EditorCanvas(QFrame):
     rehacer_disponible = Signal(bool)
     palabra_ignorada = Signal(str)
     palabra_diccionario = Signal(str)
+    regla_gramatica_desactivada = Signal(str)
+    revisar_seleccion_gramatica_solicitada = Signal()
+    revisar_seleccion_gramatica_solicitada = Signal()
 
     def __init__(self, tema: str = "pergamino", parent=None):
         super().__init__(parent)
         self.tema = tema
-        self.fuente_defecto = "Georgia"
+        self.fuente_defecto = fuente_libro_predeterminada()
         self.tamano_defecto = 13
         self.interlineado_defecto = 1.5
         settings = obtener_settings()
@@ -735,6 +983,7 @@ class EditorCanvas(QFrame):
         self._zoom_factor = zoom_guardado / 100.0
         self._documentos_cache: dict[str, QTextDocument] = {}
         self._recursos_cache: dict[str, tuple[str, str, bytes]] = {}
+        self._marcas_gramatica_por_cap: dict[str, list[dict]] = {}
         self._capitulo_actual_id: str | None = None
         self._export_pag_cache_key = None
         self._export_doc_cache: QTextDocument | None = None
@@ -764,6 +1013,7 @@ class EditorCanvas(QFrame):
         layout_principal.setContentsMargins(0, 0, 0, 0)
         layout_principal.setSpacing(0)
 
+        # Qt QGraphicsProxyWidget exige parent=None para embeber en QGraphicsScene
         self._contenedor_scroll = _ContenedorLienzo()
         self._contenedor_scroll.setObjectName("editor_contenedor_scroll")
         self._contenedor_scroll.actualizar_tema(QColor(obtener_paleta(self.tema)["bg"]).lightnessF() < 0.4)
@@ -795,15 +1045,21 @@ class EditorCanvas(QFrame):
         self.editor_texto.setAcceptRichText(True)
         self.editor_texto.setFont(QFont(self.fuente_defecto, self.tamano_defecto))
         self.editor_texto.document().setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
+        from src.core.config import CORRECTOR_ACTIVO_DEFECTO
+
         self._highlighter = CorrectorOrtograficoHighlighter(
             self.editor_texto.document(),
-            activo=settings.value("editor/corrector_ortografico", False, type=bool),
+            activo=settings.value("editor/corrector_ortografico", CORRECTOR_ACTIVO_DEFECTO, type=bool),
             parent=self.editor_texto,
         )
         self._highlighter.actualizar_color_papel(ThemeManager.instancia().paleta_actual().get("paper", "#FDFBF7"))
         self.editor_texto._highlighter_ref = self._highlighter
         self.editor_texto.palabra_ignorada.connect(self._al_ignorar_palabra)
         self.editor_texto.palabra_diccionario.connect(self._al_agregar_diccionario)
+        self.editor_texto.regla_gramatica_desactivada.connect(self.regla_gramatica_desactivada.emit)
+        self.editor_texto.revisar_seleccion_gramatica_solicitada.connect(
+            self.revisar_seleccion_gramatica_solicitada.emit
+        )
         self.editor_texto.textChanged.connect(self._on_texto_cambiado)
         self.editor_texto.cursorPositionChanged.connect(self._on_posicion_cursor_cambiada)
         self.editor_texto.paginacion_actualizada.connect(lambda _a, _t: self._emitir_paginacion_export())
@@ -962,7 +1218,88 @@ class EditorCanvas(QFrame):
                 fmt.setForeground(c_on)
             extra.format = fmt
             selecciones.append(extra)
-        self.editor_texto.setExtraSelections(selecciones)
+        self.editor_texto.establecer_selecciones_busqueda(selecciones)
+
+    def establecer_marcas_gramatica(
+        self,
+        matches: list[dict],
+        base_utf16: int = 0,
+        texto_revisado: str | None = None,
+    ) -> None:
+        self.editor_texto.establecer_marcas_gramatica(
+            matches,
+            base_utf16=base_utf16,
+            texto_revisado=texto_revisado,
+        )
+        if self._capitulo_actual_id:
+            self._marcas_gramatica_por_cap[self._capitulo_actual_id] = list(
+                self.editor_texto._marcas_gramatica
+            )
+
+    def establecer_marcas_gramatica_en_capitulo(
+        self,
+        cap_id: str,
+        matches: list[dict],
+        base_utf16: int = 0,
+        texto_revisado: str | None = None,
+    ) -> int:
+        if not cap_id or cap_id == self._capitulo_actual_id:
+            self.establecer_marcas_gramatica(
+                matches,
+                base_utf16=base_utf16,
+                texto_revisado=texto_revisado,
+            )
+            return len(self.editor_texto._marcas_gramatica)
+        doc = self._documentos_cache.get(cap_id)
+        if doc is None:
+            return 0
+        marcas = PaginatedTextEdit.construir_marcas_gramatica(
+            matches,
+            doc=doc,
+            base_utf16=base_utf16,
+            texto_revisado=texto_revisado,
+        )
+        self._marcas_gramatica_por_cap[cap_id] = marcas
+        return len(marcas)
+
+    def limpiar_marcas_gramatica(self) -> None:
+        self._marcas_gramatica_por_cap.clear()
+        self.editor_texto.limpiar_marcas_gramatica()
+
+    def navegar_aviso_gramatica(self, delta: int = 1, solo_si_fuera_de_vista: bool = False) -> bool:
+        doc = self.editor_texto.document()
+        marcas = [
+            m for m in self.editor_texto._marcas_gramatica
+            if m["cursor"].document() is doc and m["cursor"].hasSelection()
+        ]
+        if not marcas:
+            return False
+        if delta == 0:
+            idx = 0
+        else:
+            actual = self.editor_texto._indice_marca_gramatica
+            if actual < 0 or actual >= len(marcas):
+                idx = 0 if delta > 0 else len(marcas) - 1
+            else:
+                idx = (actual + delta) % len(marcas)
+        self.editor_texto._indice_marca_gramatica = idx
+        cur = QTextCursor(marcas[idx]["cursor"])
+
+        if solo_si_fuera_de_vista and hasattr(self, "scroll_area"):
+            sb = self.scroll_area.verticalScrollBar()
+            r_cur = self.editor_texto.cursorRect(cur)
+            y_hoja = self.editor_texto.mapTo(self.hoja_papel, r_cur.topLeft()).y() if hasattr(self, "hoja_papel") else r_cur.top()
+            if sb.value() <= y_hoja <= sb.value() + self.scroll_area.viewport().height() - 40:
+                return True
+
+        self.editor_texto.setTextCursor(cur)
+        self.editor_texto.ensureCursorVisible()
+        if hasattr(self, "scroll_area"):
+            r_cur = self.editor_texto.cursorRect(cur)
+            y_en_scroll = self.editor_texto.mapTo(self.scroll_area.widget(), r_cur.center()).y()
+            sb = self.scroll_area.verticalScrollBar()
+            sb.setValue(max(0, y_en_scroll - self.scroll_area.viewport().height() // 3))
+        return True
 
     def _enfocar_coincidencia_actual(self):
         total = len(self._coincidencias_busqueda)
@@ -1173,16 +1510,18 @@ class EditorCanvas(QFrame):
         self._emitir_paginacion_export()
 
     def _on_texto_cambiado(self):
+        doc = self.editor_texto.document()
+        if not doc.isModified():
+            return
         self.texto_editado.emit()
         self._timer_conteo.start()
-        doc = self.editor_texto.document()
         self.deshacer_disponible.emit(doc.isUndoAvailable())
         self.rehacer_disponible.emit(doc.isRedoAvailable())
 
     def _emitir_conteo_palabras(self):
         texto = self.editor_texto.toPlainText()
         palabras = contar_palabras(texto)
-        self.conteo_palabras_actualizado.emit(palabras)
+        self.conteo_palabras_actualizado.emit(self._capitulo_actual_id or "", palabras)
 
     def _on_posicion_cursor_cambiada(self):
         cursor = self.editor_texto.textCursor()
@@ -1299,7 +1638,7 @@ class EditorCanvas(QFrame):
         self.editor_texto.setFocus()
 
     def aplicar_tipografia_defecto(self, fuente: str, tamano: int, interlineado: float):
-        self.fuente_defecto = fuente or "Georgia"
+        self.fuente_defecto = fuente or fuente_libro_predeterminada()
         self.tamano_defecto = int(tamano) if tamano else 13
         self.interlineado_defecto = float(interlineado) if interlineado else 1.5
         self.editor_texto._fuente_proyecto = self.fuente_defecto
@@ -1309,6 +1648,65 @@ class EditorCanvas(QFrame):
         self.editor_texto.document().setDefaultFont(qfont)
         for doc in self._documentos_cache.values():
             doc.setDefaultFont(qfont)
+        if hasattr(self, "lbl_titulo_capitulo"):
+            self.lbl_titulo_capitulo.setFont(_fuente_titulo_capitulo(self.fuente_defecto))
+        self._aplicar_estilo_lienzo()
+
+    @staticmethod
+    def doc_tiene_fuentes_fijas(doc: QTextDocument, fuente_libro: str = "") -> bool:
+        blk = doc.begin()
+        while blk.isValid():
+            it = blk.begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                if frag.isValid() and frag.text().strip():
+                    cf = frag.charFormat()
+                    if cf.hasProperty(QTextFormat.Property.FontFamilies) or cf.hasProperty(
+                        QTextFormat.Property.FontFamily
+                    ):
+                        fam = cf.fontFamilies()[0] if cf.fontFamilies() else cf.fontFamily()
+                        if fam and (not fuente_libro or str(fam) != fuente_libro):
+                            return True
+                it += 1
+            blk = blk.next()
+        return False
+
+    @staticmethod
+    def limpiar_fuentes_fijas_en_doc(doc: QTextDocument, solo_familia: str | None = None) -> bool:
+        modificado = False
+        objetivo = solo_familia.strip().casefold() if solo_familia else ""
+        cur = QTextCursor(doc)
+        cur.beginEditBlock()
+        try:
+            blk = doc.begin()
+            while blk.isValid():
+                it = blk.begin()
+                while not it.atEnd():
+                    frag = it.fragment()
+                    if frag.isValid():
+                        cf = frag.charFormat()
+                        if cf.hasProperty(QTextFormat.Property.FontFamilies) or cf.hasProperty(
+                            QTextFormat.Property.FontFamily
+                        ):
+                            if objetivo:
+                                fams = [str(f).strip().casefold() for f in (cf.fontFamilies() or [])]
+                                f1 = str(cf.fontFamily() or "").strip().casefold()
+                                if objetivo not in fams and f1 != objetivo:
+                                    it += 1
+                                    continue
+                            cf_limpio = QTextCharFormat(cf)
+                            cf_limpio.clearProperty(QTextFormat.Property.FontFamilies)
+                            cf_limpio.clearProperty(QTextFormat.Property.FontFamily)
+                            c_frag = QTextCursor(doc)
+                            c_frag.setPosition(frag.position())
+                            c_frag.setPosition(frag.position() + frag.length(), QTextCursor.MoveMode.KeepAnchor)
+                            c_frag.setCharFormat(cf_limpio)
+                            modificado = True
+                    it += 1
+                blk = blk.next()
+        finally:
+            cur.endEditBlock()
+        return modificado
 
     def _sangria_libro_px(self) -> float:
         return round(2.0 * self.tamano_defecto * 1.333)
@@ -1638,6 +2036,7 @@ class EditorCanvas(QFrame):
                 fmt_r.setLeftMargin(0.0)
                 fmt_r.setRightMargin(0.0)
                 doc.rootFrame().setFrameFormat(fmt_r)
+                self.limpiar_fuentes_fijas_en_doc(doc, solo_familia=self.fuente_defecto)
             else:
                 doc.setPlainText(contenido or "")
             self._aplicar_interlineado_a_doc(doc, self.interlineado_defecto, solo_sin_propio=True)
@@ -1645,6 +2044,7 @@ class EditorCanvas(QFrame):
         finally:
             doc.setUndoRedoEnabled(True)
         doc.clearUndoRedoStacks()
+        doc.setModified(False)
 
     def limpiar_cache_documentos(self):
         self._documentos_cache.clear()
@@ -1653,6 +2053,11 @@ class EditorCanvas(QFrame):
 
     def cargar_capitulo(self, cap_id: str, titulo: str, contenido: str, recursos: list | None = None):
         from PySide6.QtCore import QSignalBlocker
+        self._timer_conteo.stop()
+        if self._capitulo_actual_id:
+            self._marcas_gramatica_por_cap[self._capitulo_actual_id] = list(
+                self.editor_texto._marcas_gramatica
+            )
         if recursos:
             for rec in recursos:
                 rec_id = rec.get("id", "")
@@ -1683,14 +2088,22 @@ class EditorCanvas(QFrame):
             self._highlighter.setDocument(doc)
             if es_doc_nuevo:
                 doc.clearUndoRedoStacks()
+                doc.setModified(False)
         finally:
             del bloqueo
 
         self.deshacer_disponible.emit(doc.isUndoAvailable())
         self.rehacer_disponible.emit(doc.isRedoAvailable())
 
+        marcas_cap = [
+            m for m in self._marcas_gramatica_por_cap.get(cap_id, [])
+            if m["cursor"].document() is doc
+        ]
+        self.editor_texto._marcas_gramatica = marcas_cap
+        self.editor_texto._actualizar_extra_selections()
+
         self._on_posicion_cursor_cambiada()
-        self.conteo_palabras_actualizado.emit(contar_palabras(self.editor_texto.toPlainText()))
+        self.conteo_palabras_actualizado.emit(cap_id, contar_palabras(self.editor_texto.toPlainText()))
         if self.search_overlay.isVisible():
             self._actualizar_busqueda()
         if hasattr(self, "scroll_area") and self.scroll_area.verticalScrollBar():
@@ -1708,7 +2121,10 @@ class EditorCanvas(QFrame):
         finally:
             del bloqueo
         self._on_posicion_cursor_cambiada()
-        self.conteo_palabras_actualizado.emit(contar_palabras(self.editor_texto.toPlainText()))
+        self.conteo_palabras_actualizado.emit(
+            self._capitulo_actual_id or "",
+            contar_palabras(self.editor_texto.toPlainText()),
+        )
         if self.search_overlay.isVisible():
             self._actualizar_busqueda()
         if hasattr(self, "scroll_area") and self.scroll_area.verticalScrollBar():
@@ -1751,7 +2167,9 @@ class EditorCanvas(QFrame):
 
         doc_exp = doc_scr.clone()
         doc_exp.setDocumentMargin(0)
-        doc_exp.setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
+        fuente_scr = doc_scr.defaultFont()
+        tam_scr = fuente_scr.pointSize() if fuente_scr.pointSize() > 0 else self.tamano_defecto
+        doc_exp.setDefaultFont(QFont(QFontInfo(fuente_scr).family(), tam_scr))
         fmt_root = doc_exp.rootFrame().frameFormat()
         fmt_root.setTopMargin(h_titulo + 34)
         fmt_root.setBottomMargin(0)
@@ -1889,7 +2307,7 @@ class EditorCanvas(QFrame):
                 {hoja_css}
             }}
             #editor_titulo_capitulo {{
-                font-family: 'Georgia', serif;
+                font-family: '{self.fuente_defecto}';
                 font-size: 20px;
                 font-weight: 400;
                 color: {ink};
@@ -1910,6 +2328,16 @@ class EditorCanvas(QFrame):
         self._export_pag_cache_key = None
         self._emitir_paginacion_export()
         self._highlighter.actualizar_color_papel(paleta.get("paper", "#FDFBF7"))
-        self._highlighter.rehighlight()
+        if self.isVisible():
+            self._rehighlight_pendiente = False
+            self._highlighter.rehighlight()
+        else:
+            self._rehighlight_pendiente = True
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if getattr(self, "_rehighlight_pendiente", False):
+            self._rehighlight_pendiente = False
+            self._highlighter.rehighlight()
         if self._coincidencias_busqueda:
             self._resaltar_coincidencias()

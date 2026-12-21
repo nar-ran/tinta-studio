@@ -1,0 +1,32 @@
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 0, 0, 0),
+    prodvers=(1, 0, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          '0C0A04B0',
+          [
+            StringStruct('CompanyName', 'nar-ran'),
+            StringStruct('FileDescription', 'Tinta Studio'),
+            StringStruct('FileVersion', '1.0.0'),
+            StringStruct('InternalName', 'Tinta Studio'),
+            StringStruct('LegalCopyright', '© 2026 nar-ran (Nikol)'),
+            StringStruct('OriginalFilename', 'Tinta Studio.exe'),
+            StringStruct('ProductName', 'Tinta Studio'),
+            StringStruct('ProductVersion', '1.0.0')
+          ]
+        )
+      ]
+    ),
+    VarFileInfo([VarStruct('Translation', [3082, 1200])])
+  ]
+)

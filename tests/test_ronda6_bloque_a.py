@@ -17,7 +17,7 @@ from src.core.config import obtener_settings
 
 
 RAIZ_REPO = Path(__file__).resolve().parent.parent
-RUTA_ROSA = RAIZ_REPO.parent / "Tinta Rosa.json"
+RUTA_ROSA = RAIZ_REPO / "tests" / "fixtures" / "temas" / "Tinta Rosa.json"
 DIR_CAPTURAS_R6 = RAIZ_REPO / "captures" / "r6"
 
 
@@ -68,6 +68,19 @@ def test_r6_bloque_a_pixeles_margenes_titulo_cortes_y_scroll(qtbot, tmp_path, mo
             conn.commit()
 
         DIR_CAPTURAS_R6.mkdir(parents=True, exist_ok=True)
+        from PySide6.QtGui import QFontDatabase
+
+        ruta_dejavu = Path(__file__).resolve().parent / "fixtures" / "DejaVuSerif.ttf"
+        if ruta_dejavu.exists():
+            fid = QFontDatabase.addApplicationFont(str(ruta_dejavu))
+            fams = QFontDatabase.applicationFontFamilies(fid)
+            if fams:
+                with sqlite3.connect(db) as conn:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO configuracion(clave, valor) VALUES('fuente_defecto', ?);",
+                        (fams[0],),
+                    )
+                    conn.commit()
         win = MainWindow(ruta_proyecto=str(db))
         qtbot.addWidget(win)
         win.resize(1280, 800)

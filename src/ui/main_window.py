@@ -5,8 +5,10 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import sys
 import tempfile
 import uuid
+import shiboken6
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame, QFileDialog, QMessageBox, QStackedWidget,
     QSplitter
@@ -16,12 +18,21 @@ from PySide6.QtGui import QTextDocument, QKeySequence, QAction
 from src.core.config import obtener_settings
 
 from src.core.icon_manager import obtener_icono_app
+from src.core.languagetool_service import (
+    LanguageToolClient,
+    LT_SERVIDOR_DEFECTO,
+    cargar_api_key_lt,
+)
 from src.core.literary_analysis import franja_horaria_actual
 from src.core.menciones_service import calcular_menciones_proyecto
 from src.core.modelo import ProyectoService
 from src.core.spellcheck import diccionario_hunspell_disponible
 from src.core.tareas_async import TareaRunnable
-from src.core.theme_manager import obtener_estilo_ventana_principal, ThemeManager
+from src.core.theme_manager import (
+    fuente_libro_predeterminada,
+    obtener_estilo_ventana_principal,
+    ThemeManager,
+)
 from src.core.history_manager import (
     cargar_historial,
     guardar_lista_completa,
@@ -67,7 +78,7 @@ class MainWindow(QMainWindow):
         self._bloqueo_edicion_capitulo = False
         self.carpeta_respaldos = None
         self.carga_exitosa = True
-        self._fuente_defecto = "Georgia"
+        self._fuente_defecto = fuente_libro_predeterminada()
         self._tamano_defecto = 13
         self._interlineado_defecto = 1.5
         self._recursos_proyecto: list[dict] = []
@@ -99,6 +110,11 @@ class MainWindow(QMainWindow):
         self._timer_cambio_cap.timeout.connect(self._aplicar_cambio_capitulo_pendiente)
         self._tarea_menciones: TareaRunnable | None = None
         self._menciones_en_curso: bool = False
+        self._lt_client: LanguageToolClient | None = None
+        self._lt_offset_base: int = 0
+        self._lt_texto_revisado: str = ""
+        self._lt_cap_id: str = ""
+        self._lt_es_seleccion: bool = False
 
         self.resize(1280, 800)
         self.setMinimumSize(860, 560)
@@ -165,6 +181,7 @@ class MainWindow(QMainWindow):
         layout_cuerpo.addWidget(self.splitter_cuerpo)
 
         self.vista_personajes = CharacterGraphView(tema=self.tema)
+        self.top_bar.alojar_barra_personajes(self.vista_personajes.barra_toolbar_grafo)
 
         self.stack_vistas = QStackedWidget()
         self.stack_vistas.addWidget(self.cuerpo)
@@ -215,6 +232,7 @@ class MainWindow(QMainWindow):
         self.top_bar.atajos_solicitados.connect(lambda: self._abrir_preferencias(tab_inicial=3))
         self.top_bar.digitalizar_ocr.connect(self._abrir_ocr)
         self.top_bar.acerca_de_solicitado.connect(self._mostrar_acerca_de)
+        self.top_bar.gramatica_solicitada.connect(self._revisar_gramatica_online)
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
         self._registrar_atajos_centrales()
@@ -234,6 +252,11 @@ class MainWindow(QMainWindow):
         self.editor_canvas.zoom_cambiado.connect(self.barra_estado.actualizar_zoom)
         self.editor_canvas.palabra_ignorada.connect(lambda p: self._guardar_lista_corrector("spellcheck_ignoradas", p))
         self.editor_canvas.palabra_diccionario.connect(lambda p: self._guardar_lista_corrector("spellcheck_diccionario", p))
+        self.editor_canvas.regla_gramatica_desactivada.connect(self._desactivar_regla_lt)
+        self.editor_canvas.revisar_seleccion_gramatica_solicitada.connect(self._revisar_gramatica_online)
+        self.barra_estado.siguiente_aviso_gramatica.connect(
+            lambda: self.editor_canvas.navegar_aviso_gramatica(1)
+        )
         self.barra_estado.zoom_menos.connect(
             lambda: self.editor_canvas.establecer_zoom(self.editor_canvas.zoom_porcentaje() - 10)
         )
@@ -241,6 +264,7 @@ class MainWindow(QMainWindow):
             lambda: self.editor_canvas.establecer_zoom(self.editor_canvas.zoom_porcentaje() + 10)
         )
         self.barra_estado.zoom_ajustar.connect(self.editor_canvas.ajustar_al_ancho)
+        self.barra_estado.fuente_clickeada.connect(self._abrir_propiedades_proyecto)
         self.barra_estado.actualizar_zoom(self.editor_canvas.zoom_porcentaje())
 
         self.top_bar.deshacer.connect(self.editor_canvas.deshacer)
@@ -285,6 +309,8 @@ class MainWindow(QMainWindow):
             ("Nuevo capítulo", QKeySequence("Ctrl+N"), self.sidebar_izq.agregar_nuevo_capitulo),
             ("Renombrar capítulo", QKeySequence("F2"), self.sidebar_izq.renombrar_capitulo_seleccionado),
             ("Ir a capítulo", QKeySequence("Ctrl+G"), self._ir_a_capitulo_atajo),
+            ("Siguiente aviso de gramática", QKeySequence("F8"), lambda: self.editor_canvas.navegar_aviso_gramatica(1)),
+            ("Aviso de gramática anterior", QKeySequence("Shift+F8"), lambda: self.editor_canvas.navegar_aviso_gramatica(-1)),
         ]
         for desc, secuencia, receptor in globales:
             accion = QAction(desc, self)
@@ -401,7 +427,17 @@ class MainWindow(QMainWindow):
         cap = self.sidebar_izq.obtener_capitulo_actual()
         self._cargar_capitulo_inmediato(cap)
         caps_todos = self.sidebar_izq.obtener_todos_los_capitulos()
-        self.vista_personajes.cargar_datos(pjs, rels, caps_todos)
+        self.vista_personajes.cargar_datos(
+            pjs,
+            rels,
+            caps_todos,
+            diferir_render=(self.stack_vistas.currentWidget() is not self.vista_personajes),
+        )
+        settings_m = obtener_settings()
+        self._firma_menciones_prefs = (
+            bool(settings_m.value("herramientas/olvidados_activo", True, type=bool)),
+            int(settings_m.value("herramientas/olvidados_umbral", 3, type=int) or 3),
+        )
         self._recalcular_menciones_async()
 
         self._cambios_pendientes = False
@@ -446,12 +482,64 @@ class MainWindow(QMainWindow):
                 if activo_corr:
                     self._verificar_diccionario_corrector()
             self._actualizar_analisis_inspector()
-        self._recalcular_menciones_async()
+
+        settings = obtener_settings()
+        lt_activo = bool(datos.get("languagetool", settings.value("herramientas/lt_activo", False, type=bool)))
+        self.top_bar.establecer_gramatica_visible(lt_activo)
+        if not lt_activo:
+            if self._lt_client is not None:
+                self._lt_client.cancelar()
+            self.editor_canvas.limpiar_marcas_gramatica()
+            self.barra_estado.limpiar_aviso_gramatica()
+        firma_menciones = (
+            bool(settings.value("herramientas/olvidados_activo", True, type=bool)),
+            int(settings.value("herramientas/olvidados_umbral", 3, type=int) or 3),
+        )
+        if firma_menciones != getattr(self, "_firma_menciones_prefs", None):
+            self._firma_menciones_prefs = firma_menciones
+            self._recalcular_menciones_async()
+
+    def _detener_tareas_segundo_plano(self) -> None:
+        if self._tarea_menciones is not None:
+            self._tarea_menciones.cancelar()
+            self._tarea_menciones = None
+        if self._lt_client is not None:
+            self._lt_client.cancelar()
+        self._menciones_en_curso = False
+        hl = getattr(self.editor_canvas, "_highlighter", None)
+        if hl is not None and getattr(hl, "_tarea_dicc", None) is not None:
+            hl._tarea_dicc.cancelar()
+            hl._tarea_dicc = None
+        QThreadPool.globalInstance().waitForDone(5000)
+
+    def _al_terminar_menciones(self, paquete) -> None:
+        if not shiboken6.isValid(self):
+            return
+        if not isinstance(paquete, tuple) or len(paquete) != 2:
+            return
+        tid, res = paquete
+        if tid != getattr(self, "_menciones_tarea_id", 0):
+            return
+        self._menciones_en_curso = False
+        self._tarea_menciones = None
+        try:
+            settings = obtener_settings()
+            activo = settings.value("herramientas/olvidados_activo", True, type=bool)
+            umbral = int(settings.value("herramientas/olvidados_umbral", 3, type=int) or 3)
+            self.vista_personajes.establecer_menciones(res.get("por_personaje", {}), umbral_olvido=umbral)
+            alertas = self.vista_personajes.obtener_alertas_olvidados()
+            self.sidebar_der.actualizar_alertas_olvidados(alertas, habilitado=bool(activo))
+        except RuntimeError:
+            pass
+        finally:
+            ocultar_ocupado(self.vista_personajes)
 
     def _recalcular_menciones_async(self, sincrono: bool = False) -> None:
         if self._tarea_menciones is not None:
             self._tarea_menciones.cancelar()
             self._tarea_menciones = None
+        tid = getattr(self, "_menciones_tarea_id", 0) + 1
+        self._menciones_tarea_id = tid
         self._sincronizar_contenido_editor()
         caps = [dict(c) for c in self.sidebar_izq.obtener_todos_los_capitulos()]
         for c in caps:
@@ -464,11 +552,6 @@ class MainWindow(QMainWindow):
         self._menciones_en_curso = True
 
         def _tarea():
-            from src.core.menciones_service import html_a_texto_plano
-
-            for c in caps:
-                if "_texto_plano" not in c:
-                    c["_texto_plano"] = html_a_texto_plano(c.get("contenido", ""))
             cache = []
             if ruta and Path(ruta).exists():
                 try:
@@ -481,29 +564,14 @@ class MainWindow(QMainWindow):
                     guardar_menciones_bd(ruta, res["nuevas_filas"])
                 except (sqlite3.Error, OSError):
                     pass
-            return res
-
-        def _on_ok(res: dict):
-            self._menciones_en_curso = False
-            self._tarea_menciones = None
-            try:
-                settings = obtener_settings()
-                activo = settings.value("herramientas/olvidados_activo", True, type=bool)
-                umbral = int(settings.value("herramientas/olvidados_umbral", 3, type=int) or 3)
-                self.vista_personajes.establecer_menciones(res.get("por_personaje", {}), umbral_olvido=umbral)
-                alertas = self.vista_personajes.obtener_alertas_olvidados()
-                self.sidebar_der.actualizar_alertas_olvidados(alertas, habilitado=bool(activo))
-            except RuntimeError:
-                pass
-            finally:
-                ocultar_ocupado(self.vista_personajes)
+            return (tid, res)
 
         if sincrono:
-            _on_ok(_tarea())
+            self._al_terminar_menciones(_tarea())
             return
 
         tarea = TareaRunnable(_tarea)
-        tarea.signals.terminado.connect(_on_ok)
+        tarea.signals.terminado.connect(self._al_terminar_menciones, Qt.ConnectionType.QueuedConnection)
         self._tarea_menciones = tarea
         QThreadPool.globalInstance().start(tarea)
 
@@ -543,7 +611,9 @@ class MainWindow(QMainWindow):
         except (sqlite3.Error, OSError, ValueError):
             ign, dic = [], []
         self.editor_canvas.establecer_listas_corrector(ign, dic)
-        if obtener_settings().value("editor/corrector_ortografico", False, type=bool):
+        from src.core.config import CORRECTOR_ACTIVO_DEFECTO
+
+        if obtener_settings().value("editor/corrector_ortografico", CORRECTOR_ACTIVO_DEFECTO, type=bool):
             self._verificar_diccionario_corrector()
 
     def _guardar_lista_corrector(self, clave: str, palabra: str) -> None:
@@ -560,6 +630,109 @@ class MainWindow(QMainWindow):
                 guardar_clave_config_bd(self.ruta_proyecto, clave, json.dumps(lista, ensure_ascii=False))
             except (sqlite3.Error, OSError):
                 pass
+
+    def _desactivar_regla_lt(self, rule_id: str) -> None:
+        if not self.ruta_proyecto or not rule_id.strip():
+            return
+        try:
+            reglas = json.loads(cargar_clave_config_bd(self.ruta_proyecto, "lt_reglas_desactivadas", "[]"))
+        except (sqlite3.Error, OSError, ValueError):
+            reglas = []
+        rid = rule_id.strip()
+        if rid not in reglas:
+            reglas.append(rid)
+            try:
+                guardar_clave_config_bd(
+                    self.ruta_proyecto,
+                    "lt_reglas_desactivadas",
+                    json.dumps(reglas, ensure_ascii=False),
+                )
+            except (sqlite3.Error, OSError):
+                pass
+
+    def _revisar_gramatica_online(self) -> None:
+        settings = obtener_settings()
+        lt_activo = bool(settings.value("herramientas/lt_activo", False, type=bool))
+        fecha_cons = str(settings.value("herramientas/lt_consentimiento_fecha", "") or "").strip()
+        if not lt_activo or not fecha_cons:
+            return
+
+        cur = self.editor_canvas.editor_texto.textCursor()
+        if cur.hasSelection():
+            self._lt_offset_base = cur.selectionStart()
+            texto = cur.selectedText().replace("\u2029", "\n")
+        else:
+            self._lt_offset_base = 0
+            texto = self.editor_canvas.editor_texto.toPlainText()
+
+        if not texto.strip():
+            self.barra_estado.mostrar_aviso_gramatica("No hay texto para revisar.")
+            return
+
+        reglas_desactivadas: list[str] = []
+        if self.ruta_proyecto:
+            try:
+                reglas_desactivadas = json.loads(
+                    cargar_clave_config_bd(self.ruta_proyecto, "lt_reglas_desactivadas", "[]")
+                )
+            except (sqlite3.Error, OSError, ValueError):
+                reglas_desactivadas = []
+
+        servidor = str(settings.value("herramientas/lt_servidor", LT_SERVIDOR_DEFECTO) or "").strip() or LT_SERVIDOR_DEFECTO
+        usuario = str(settings.value("herramientas/lt_usuario", "") or "").strip()
+        api_key = cargar_api_key_lt(usuario)
+
+        if self._lt_client is not None:
+            self._lt_client.cancelar()
+            self._lt_client.deleteLater()
+        self._lt_client = LanguageToolClient(
+            servidor=servidor,
+            usuario=usuario,
+            api_key=api_key,
+            parent=self,
+        )
+        self._lt_client.progreso.connect(self._on_lt_progreso)
+        self._lt_client.terminado.connect(self._on_lt_completado)
+        self._lt_client.error.connect(self._on_lt_error)
+
+        self._lt_texto_revisado = texto
+        self._lt_cap_id = self.editor_canvas.capitulo_actual_id() or ""
+        self._lt_es_seleccion = bool(cur.hasSelection())
+        self.barra_estado.mostrar_aviso_gramatica("Revisando gramática…")
+        self._lt_client.revisar_texto(
+            texto=texto,
+            reglas_desactivadas=set(reglas_desactivadas),
+        )
+
+    def _on_lt_progreso(self, actual: int, total: int) -> None:
+        if total > 1:
+            self.barra_estado.mostrar_aviso_gramatica(f"Revisando gramática… {actual} de {total}")
+        else:
+            self.barra_estado.mostrar_aviso_gramatica("Revisando gramática…")
+
+    def _on_lt_completado(self, matches: list[dict]) -> None:
+        cap_id = self._lt_cap_id or (self.editor_canvas.capitulo_actual_id() or "")
+        total = self.editor_canvas.establecer_marcas_gramatica_en_capitulo(
+            cap_id,
+            matches,
+            base_utf16=self._lt_offset_base,
+            texto_revisado=self._lt_texto_revisado,
+        )
+        if cap_id == (self.editor_canvas.capitulo_actual_id() or ""):
+            self.barra_estado.mostrar_aviso_gramatica(
+                "",
+                es_atribucion=True,
+                total_avisos=total,
+                es_seleccion=self._lt_es_seleccion,
+            )
+            if total > 0:
+                self.editor_canvas.navegar_aviso_gramatica(0, solo_si_fuera_de_vista=True)
+
+    def _on_lt_error(self, mensaje: str) -> None:
+        if mensaje:
+            self.barra_estado.mostrar_aviso_gramatica(mensaje, es_atribucion=False)
+        else:
+            self.barra_estado.limpiar_aviso_gramatica()
 
     def _abrir_ocr(self):
         dlg = OCRDialog(parent=self)
@@ -787,8 +960,11 @@ class MainWindow(QMainWindow):
                 self._recursos_proyecto,
             )
             self._bloqueo_edicion_capitulo = False
+            if cap_anterior_id and cap_anterior_id != cap.get("id"):
+                self.barra_estado.limpiar_aviso_gramatica()
 
             self.sidebar_der.establecer_notas(cap.get("notas", ""))
+            self.sidebar_der.marcar_analizando()
             self._actualizar_estadisticas()
             self._timer_analisis.start()
             self._on_paginacion_cambiada(
@@ -823,7 +999,79 @@ class MainWindow(QMainWindow):
         self._recursos_proyecto.append({"id": rec_id, "nombre": nombre, "mime": mime, "datos": datos})
         self._marcar_sin_guardar()
 
+    def _limpiar_fuentes_fijas_libro(self, nueva_fuente: str, preguntar: bool = True) -> None:
+        from PySide6.QtGui import QTextDocument
+        from src.ui.widgets.editor_canvas import EditorCanvas, limpiar_html_capitulo_para_guardar
+
+        caps_modelo = self.sidebar_izq.capitulos_modelo()
+        caps_con_fijas: list[tuple[object, QTextDocument, bool]] = []
+        for cap in caps_modelo:
+            doc = self.editor_canvas._documentos_cache.get(cap.id)
+            es_cache = doc is not None
+            if doc is None:
+                doc = QTextDocument(self)
+                if cap.contenido and ("<" in cap.contenido and ">" in cap.contenido):
+                    doc.setHtml(cap.contenido)
+                else:
+                    doc.setPlainText(cap.contenido or "")
+            if EditorCanvas.doc_tiene_fuentes_fijas(doc, nueva_fuente):
+                caps_con_fijas.append((cap, doc, es_cache))
+
+        if not caps_con_fijas:
+            return
+
+        if preguntar:
+            box = QMessageBox(self)
+            box.setWindowTitle("Fuente del libro")
+            box.setText(
+                f"Hay texto con otra fuente aplicada a mano en {len(caps_con_fijas)} capítulo(s). "
+                f"¿Quieres usar «{nueva_fuente}» también ahí?"
+            )
+            btn_todo = box.addButton("Aplicar a todo el libro", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Mantener esos fragmentos", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(btn_todo)
+            box.exec()
+            if box.clickedButton() is not btn_todo:
+                return
+
+        for cap, doc, es_cache in caps_con_fijas:
+            if EditorCanvas.limpiar_fuentes_fijas_en_doc(doc):
+                cap._sucio = True
+                if not es_cache:
+                    from PySide6.QtGui import QFont
+
+                    doc.setDefaultFont(QFont(nueva_fuente, self._tamano_defecto))
+                    cap.contenido = limpiar_html_capitulo_para_guardar(doc)
+
     def _on_fuente_cambiada(self, fuente: str):
+        editor = self.editor_canvas.editor_texto
+        cur = editor.textCursor()
+        max_pos = max(0, editor.document().characterCount() - 1)
+        if cur.hasSelection() and cur.selectionStart() == 0 and cur.selectionEnd() >= max_pos and max_pos > 0:
+            settings = obtener_settings()
+            accion = str(settings.value("editor/fuente_sel_todo_accion", "") or "")
+            if accion not in ("todo", "capitulo"):
+                from PySide6.QtWidgets import QCheckBox
+
+                box = QMessageBox(self)
+                box.setWindowTitle("Fuente del libro")
+                box.setText(f"¿Cambiar la fuente de todo el libro a {fuente}?")
+                btn_todo = box.addButton("Todo el libro", QMessageBox.ButtonRole.AcceptRole)
+                box.addButton("Solo este capítulo", QMessageBox.ButtonRole.RejectRole)
+                box.setDefaultButton(btn_todo)
+                chk = QCheckBox("No volver a preguntar")
+                box.setCheckBox(chk)
+                box.exec()
+                accion = "todo" if box.clickedButton() is btn_todo else "capitulo"
+                if chk.isChecked():
+                    settings.setValue("editor/fuente_sel_todo_accion", accion)
+            if accion == "todo":
+                self._fuente_defecto = fuente
+                self._limpiar_fuentes_fijas_libro(fuente, preguntar=False)
+                self._aplicar_tipografia_proyecto(self._fuente_defecto, self._tamano_defecto, self._interlineado_defecto)
+                self._marcar_sin_guardar()
+                return
+
         self.editor_canvas.aplicar_fuente(fuente)
         self.barra_estado.actualizar_tipografia(fuente=fuente)
         self._marcar_sin_guardar()
@@ -843,7 +1091,11 @@ class MainWindow(QMainWindow):
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
 
-        raiz = Path(__file__).resolve().parent.parent.parent
+        raiz = (
+            Path(sys._MEIPASS)
+            if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
+            else Path(__file__).resolve().parent.parent.parent
+        )
         ruta_manual = raiz / "docs" / "manual" / "index.html"
         if ruta_manual.exists():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(ruta_manual)))
@@ -851,11 +1103,10 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Manual de usuario", f"No se encontró el manual en:\n{ruta_manual}")
 
     def _mostrar_acerca_de(self):
-        QMessageBox.about(
-            self,
-            "Acerca de Tinta Studio",
-            "Tinta Studio\n\nEntorno de escritura literaria y mapeo narrativo."
-        )
+        from src.ui.dialogs.about_dialog import AboutDialog
+
+        dlg = AboutDialog(parent=self)
+        dlg.exec()
 
     def _marcar_sin_guardar(self):
         self._cambios_pendientes = True
@@ -959,6 +1210,7 @@ class MainWindow(QMainWindow):
         self.top_bar.actualizar_rehacer(False)
         self._cambios_pendientes = False
         if ruta_anterior and Path(ruta_anterior).resolve() != Path(ruta_norm):
+            self._detener_tareas_segundo_plano()
             consolidar_y_cerrar_wal(ruta_anterior)
         self.ruta_proyecto = ruta_norm
         self._cargar_datos_proyecto()
@@ -1040,6 +1292,7 @@ class MainWindow(QMainWindow):
     def _cerrar_manuscrito(self) -> None:
         if not self._confirmar_cambios_antes_de_cambiar():
             return
+        self._detener_tareas_segundo_plano()
         if self.ruta_proyecto:
             consolidar_y_cerrar_wal(self.ruta_proyecto)
         from src.ui.launcher_dialog import LauncherDialog
@@ -1066,11 +1319,16 @@ class MainWindow(QMainWindow):
 
     def _sincronizar_contenido_editor(self):
         editor = self.editor_canvas.editor_texto
+        cap_id = self.editor_canvas.capitulo_actual_id()
         texto_plano = editor.toPlainText()
         html_actual = editor.toHtml()
         contenido = html_actual if texto_plano.strip() or "<img" in html_actual or "<hr" in html_actual else ""
-        self.sidebar_izq.actualizar_contenido_capitulo_actual(contenido)
-        self.sidebar_izq.actualizar_palabras_capitulo_actual(contar_palabras(texto_plano))
+        if cap_id:
+            self.sidebar_izq.actualizar_contenido_capitulo(cap_id, contenido)
+            self.sidebar_izq.actualizar_palabras_capitulo(cap_id, contar_palabras(texto_plano))
+        else:
+            self.sidebar_izq.actualizar_contenido_capitulo_actual(contenido)
+            self.sidebar_izq.actualizar_palabras_capitulo_actual(contar_palabras(texto_plano))
         for cap in self.sidebar_izq.capitulos_modelo():
             html_doc = self.editor_canvas.obtener_contenido_de_documento(cap.id)
             if html_doc is not None and html_doc != cap.contenido:
@@ -1169,11 +1427,13 @@ class MainWindow(QMainWindow):
 
     def _on_modo_cambiado(self, modo: str):
         if modo == "personajes":
+            ya_en_personajes = self.stack_vistas.currentWidget() is self.vista_personajes
             self.stack_vistas.setCurrentWidget(self.vista_personajes)
             self.top_bar.mostrar_herramientas(False)
             self.barra_estado.hide()
-            mostrar_ocupado(self.vista_personajes, "Preparando el mapa…")
-            QTimer.singleShot(0, self._preparar_vista_personajes)
+            if not ya_en_personajes or getattr(self.vista_personajes, "_render_pendiente", False):
+                mostrar_ocupado(self.vista_personajes, "Preparando el mapa…")
+                QTimer.singleShot(0, self._preparar_vista_personajes)
         else:
             ocultar_ocupado(self.vista_personajes)
             self.stack_vistas.setCurrentWidget(self.cuerpo)
@@ -1291,12 +1551,15 @@ class MainWindow(QMainWindow):
                 nuevos.get("renombres_catalogo", []),
                 nuevos.get("reemplazos_catalogo", []),
             )
+            fuente_anterior = self._fuente_defecto
             self.autor_proyecto = nuevos["autor"]
             self.meta_proyecto = nuevos["meta"]
             self._fuente_defecto = nuevos["fuente"]
             self._tamano_defecto = nuevos["tamano_fuente"]
             self._interlineado_defecto = nuevos["interlineado"]
             self._estructura_libro = nuevos.get("estructura_libro", "continua")
+            if self._fuente_defecto != fuente_anterior:
+                self._limpiar_fuentes_fijas_libro(self._fuente_defecto, preguntar=True)
             if proy is not None:
                 proy.titulo = nuevos["titulo"]
                 proy.autor = nuevos["autor"]
@@ -1375,6 +1638,7 @@ class MainWindow(QMainWindow):
             recursos=self._recursos_proyecto,
             config_pagina=self.editor_canvas.config_pagina,
             tema=self.tema,
+            fuente_libro=self._fuente_defecto,
             parent=self
         )
         dlg.exec()
@@ -1567,10 +1831,10 @@ class MainWindow(QMainWindow):
         self.sidebar_izq.marcar_capitulo_actual_sucio()
         self._marcar_sin_guardar()
 
-    def _on_conteo_palabras(self, palabras: int):
+    def _on_conteo_palabras(self, cap_id: str, palabras: int):
         if self._bloqueo_edicion_capitulo:
             return
-        self.sidebar_izq.actualizar_palabras_capitulo_actual(palabras)
+        self.sidebar_izq.actualizar_palabras_capitulo(cap_id, palabras)
         self._actualizar_estadisticas()
         self._timer_analisis.start()
         self._on_paginacion_cambiada(
@@ -1581,9 +1845,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         self._timer_autoguardado.stop()
         self._timer_cambio_cap.stop()
-        if self._tarea_menciones is not None:
-            self._tarea_menciones.cancelar()
-            self._tarea_menciones = None
+        if hasattr(self, "editor_canvas") and hasattr(self.editor_canvas, "_timer_conteo"):
+            self.editor_canvas._timer_conteo.stop()
+        self._detener_tareas_segundo_plano()
         if not self.carga_exitosa:
             super().closeEvent(event)
             return
@@ -1593,6 +1857,7 @@ class MainWindow(QMainWindow):
                 if self._guardar_en_bd(interactivo=False):
                     self._registrar_en_historial()
                     self._ejecutar_respaldo_automatico(es_cierre=True)
+                    self._detener_tareas_segundo_plano()
                     consolidar_y_cerrar_wal(self.ruta_proyecto)
                     super().closeEvent(event)
                     return
@@ -1616,6 +1881,7 @@ class MainWindow(QMainWindow):
 
         self._registrar_en_historial()
         self._ejecutar_respaldo_automatico(es_cierre=True)
+        self._detener_tareas_segundo_plano()
         if self.ruta_proyecto:
             consolidar_y_cerrar_wal(self.ruta_proyecto)
         super().closeEvent(event)

@@ -1,1 +1,89 @@
-﻿<!DOCTYPE html><html lang='es'><head><meta charset='utf-8'><title>2. Manuscrito y formato — Tinta Studio</title></head><body><p><a href='index.html'>← Índice del manual</a></p><h1>2. Manuscrito y formato</h1><p>Sección en preparación.</p></body></html>
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>2. Manuscrito y formato — Tinta Studio</title>
+  <link rel="stylesheet" href="manual.css" />
+</head>
+<body>
+  <main class="pagina">
+    <div class="miga">
+      <a href="index.html">← Índice del manual</a>
+      <span>Capítulo 2 de 9</span>
+    </div>
+
+    <h1>2. Manuscrito y formato</h1>
+    <p>
+      La vista de <strong>Manuscrito</strong> reúne a la izquierda el índice de capítulos, en el centro la hoja
+      de escritura y a la derecha el inspector literario con meta diaria, legibilidad, racha y notas de escena.
+    </p>
+
+    <figure>
+      <img src="img/02_manuscrito.png" alt="Vista principal del editor de manuscrito con capítulos, hoja paginada e inspector" />
+      <figcaption>Vista de Manuscrito: barra de capítulos, hoja central con márgenes editoriales e inspector derecho.</figcaption>
+    </figure>
+
+    <h2>Capítulos, estado e inspector derecho</h2>
+    <ul>
+      <li>Pulsa <strong>+ Capítulo</strong> (o <kbd>Ctrl+N</kbd>) para añadir un capítulo nuevo y arrastra sus tarjetas para reordenarlos.</li>
+      <li>Usa el cuadro superior (o <kbd>Ctrl+G</kbd>) para saltar rápido a un capítulo por número o título.</li>
+      <li>Pulsa <kbd>F2</kbd> para renombrar el capítulo activo y <kbd>Ctrl+Del</kbd> para enviarlo a la papelera sin perderlo de inmediato.</li>
+      <li><strong>Estado del capítulo:</strong> haz clic derecho sobre un capítulo en la lista para marcarlo como <em>Borrador</em>, <em>Revisado</em> o <em>Final</em> (se muestra con un punto de color junto al título).</li>
+    </ul>
+
+    <h3>Inspector lateral derecho</h3>
+    <ul>
+      <li><strong>Meta de palabras:</strong> barra de progreso según el género literario y su rango orientativo (por ejemplo, «Por debajo del rango» si aún es corto).</li>
+      <li><strong>Legibilidad y tiempo de lectura:</strong> estimación de tiempo de lectura e índice de legibilidad (pulsa <strong>Ver detalle</strong> para desglosar).</li>
+      <li><strong>Alertas de repeticiones y muletillas:</strong> detecta palabras repetidas cercanas y muletillas (puedes editar la lista de muletillas en <strong>Preferencias → Herramientas</strong>).</li>
+      <li><strong>Sinónimos:</strong> al seleccionar una palabra en el texto, muestra sugerencias para evitar repeticiones.</li>
+      <li><strong>Diario y racha:</strong> registro diario de palabras escritas y racha de días activos.</li>
+      <li><strong>Checklist de arcos narrativos:</strong> seguimiento de hitos estructurales (<em>Incidente incitador</em>, <em>Primer punto de giro</em>, <em>Punto medio</em>, <em>Crisis</em>, <em>Clímax</em> y <em>Resolución</em>), por libro completo o por capítulo en obras episódicas. Viene activada por defecto; puedes desactivarla en <strong>Preferencias → Herramientas</strong>.</li>
+      <li><strong>Notas de escena:</strong> espacio libre por capítulo para apuntes, recordatorios o escaleta.</li>
+    </ul>
+
+    <figure>
+      <img src="img/13_inspector_arcos.png" alt="Inspector lateral derecho con meta, legibilidad, diario y checklist de arcos narrativos" />
+      <figcaption>Inspector derecho: meta del libro, legibilidad, diario, checklist de arcos narrativos y notas de escena.</figcaption>
+    </figure>
+
+    <h2>Formato, Fuente del libro, vista por páginas y modo Zen</h2>
+    <ul>
+      <li><strong>Fuente del libro:</strong> cámbiala para toda la obra desde <strong>Archivo → Propiedades del proyecto…</strong>, <strong>Formato → Fuente del libro…</strong> o haciendo clic en <strong>Fuente:</strong> en la barra inferior. Si seleccionas todo el capítulo (<kbd>Ctrl+A</kbd>) y cambias la fuente en la barra superior, Tinta Studio te preguntará si quieres aplicarla a <em>Todo el libro</em> o <em>Solo este capítulo</em>. Además, en <strong>Preferencias → Apariencia</strong> puedes elegir la <em>Fuente para libros nuevos</em>.</li>
+      <li><strong>Vista de página:</strong> desde <strong>Ver</strong> puedes alternar entre <em>Separado por páginas</em> (con salto visual de hojas) y <em>Scroll infinito</em>.</li>
+      <li><strong>Zoom:</strong> ajusta la escala con los controles <strong>− / % / + / Ajustar</strong> de la barra inferior.</li>
+      <li><strong>Modo Zen (<kbd>F11</kbd>):</strong> oculta menús y paneles laterales para escribir sin distracciones.</li>
+      <li><strong>Inserciones rápidas:</strong> raya de diálogo española <code>—</code> (<kbd>Alt+-</kbd>), comillas latinas <code>« »</code> (<kbd>Ctrl+Shift+Q</kbd>), separador de escena <code>* * *</code> (<kbd>Ctrl+Shift+8</kbd>) e imágenes (<kbd>Ctrl+Shift+I</kbd>).</li>
+    </ul>
+
+    <h2>Buscar y reemplazar</h2>
+    <p>
+      Pulsa <kbd>Ctrl+F</kbd> para buscar o <kbd>Ctrl+H</kbd> para reemplazar en el capítulo actual o en todo el manuscrito.
+      Las coincidencias se resaltan sobre la hoja y puedes recorrerlas con las flechas del panel flotante.
+    </p>
+
+    <figure>
+      <img src="img/03_busqueda_formato.png" alt="Buscador superpuesto mostrando coincidencias resaltadas en el texto" />
+      <figcaption>Buscador flotante con contador de coincidencias y navegación rápida.</figcaption>
+    </figure>
+
+    <h2>Corrector ortográfico, gramática en línea y OCR</h2>
+    <ul>
+      <li><strong>Corrector ortográfico local:</strong> viene activado por defecto (funciona sin conexión con diccionarios Hunspell y menú contextual para ignorar o añadir palabras al proyecto); puedes desactivarlo en <strong>Preferencias → Herramientas</strong>.</li>
+      <li><strong>Revisión gramatical en línea (opcional):</strong> desactivada por defecto. Si la activas en <strong>Preferencias → Herramientas</strong> tras aceptar el aviso de privacidad, aparecerá <strong>Herramientas → Revisar gramática</strong> (<kbd>F7</kbd>).</li>
+      <li><strong>Digitalizar cuaderno (OCR):</strong> disponible en <strong>Insertar</strong> y en <strong>Herramientas → Digitalizar cuaderno (OCR)…</strong> para reconocer texto de fotografías de cuadernos manuscritos o impresos usando <strong>RapidOCR (modelos PP-OCR) sin conexión</strong>.</li>
+    </ul>
+
+    <figure>
+      <img src="img/10_ocr.png" alt="Diálogo de digitalización OCR para cuadernos" />
+      <figcaption>Diálogo de digitalización OCR con opciones para insertar el texto reconocido: En el cursor, Al final del capítulo o Capítulo nuevo.</figcaption>
+    </figure>
+
+    <nav class="nav-pie">
+      <a href="primeros_pasos.html">← 1. Primeros pasos</a>
+      <a href="personajes.html">3. Personajes y mapa narrativo →</a>
+    </nav>
+  </main>
+</body>
+</html>

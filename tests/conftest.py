@@ -2,7 +2,8 @@ import os
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, QThreadPool
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
@@ -46,3 +47,50 @@ def aislar_home_usuario(tmp_path, monkeypatch):
     tm_mod.ThemeManager._instancia = None
     yield home_falso
     tm_mod.ThemeManager._instancia = None
+
+
+@pytest.fixture(autouse=True)
+def bloquear_dialogos_modales_sin_mock(monkeypatch):
+    """Falla de inmediato si un test intenta abrir un diálogo modal real sin mock (R9-09)."""
+    def _prohibido(nombre: str):
+        def _fn(*_args, **_kwargs):
+            raise AssertionError(f"Diálogo modal real invocado sin mock en test: {nombre}")
+        return _fn
+
+    monkeypatch.setattr(QDialog, "exec", _prohibido("QDialog.exec"))
+    monkeypatch.setattr(QMessageBox, "exec", _prohibido("QMessageBox.exec"))
+    for metodo in ("question", "information", "warning", "critical"):
+        monkeypatch.setattr(QMessageBox, metodo, staticmethod(_prohibido(f"QMessageBox.{metodo}")))
+    for metodo_fd in ("getOpenFileName", "getOpenFileNames", "getSaveFileName", "getExistingDirectory"):
+        monkeypatch.setattr(QFileDialog, metodo_fd, staticmethod(_prohibido(f"QFileDialog.{metodo_fd}")))
+
+
+@pytest.fixture(autouse=True)
+def esperar_tareas_segundo_plano():
+    """Espera a que terminen las tareas de QThreadPool tras cada test (R11-01)."""
+    yield
+    import gc
+    from PySide6.QtCore import QEvent
+
+    QThreadPool.globalInstance().waitForDone(5000)
+    app = QApplication.instance()
+    if app is not None:
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+    gc.collect()
+    if app is not None:
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+
+
+@pytest.fixture(autouse=True)
+def bloquear_red_real(monkeypatch):
+    """Bloquea peticiones HTTP reales de QtNetwork en toda la suite (R11-07)."""
+    from PySide6.QtNetwork import QNetworkAccessManager
+
+    def _prohibido_red(*_args, **_kwargs):
+        raise AssertionError("Petición de red real bloqueada en tests (R11-07)")
+
+    monkeypatch.setattr(QNetworkAccessManager, "post", _prohibido_red)
+    monkeypatch.setattr(QNetworkAccessManager, "get", _prohibido_red)
+    monkeypatch.setattr(QNetworkAccessManager, "sendCustomRequest", _prohibido_red)

@@ -20,7 +20,7 @@ from src.ui.main_window import MainWindow
 from src.core.config import obtener_settings
 
 
-RUTA_ROSA = Path(__file__).resolve().parent.parent.parent / "Tinta Rosa.json"
+RUTA_ROSA = Path(__file__).resolve().parent / "fixtures" / "temas" / "Tinta Rosa.json"
 
 
 def test_r6_05_papel_por_defecto_auto_y_validacion_json(tmp_path, monkeypatch):

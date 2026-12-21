@@ -1,7 +1,7 @@
 """Pruebas de regresión Ronda 5 Bloque B (R5-05..R5-06): Papelera en menús y centrado del selector."""
 
 import sqlite3
-from PySide6.QtWidgets import QInputDialog, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
 from src.database.connection import crear_nuevo_proyecto
 from src.ui.main_window import MainWindow
@@ -60,11 +60,14 @@ def test_r5_05_papelera_en_archivo_y_editar_con_contador_y_reapertura(qtbot, tmp
     assert win2.top_bar.act_restaurar_papelera.isEnabled() is True
 
     # Restaurar desde Archivo ▸ Papelera de capítulos ▸ Restaurar…
-    monkeypatch.setattr(
-        QInputDialog,
-        "getItem",
-        lambda _p, _t, _l, items, *_a: (items[0], True),
-    )
+    from src.ui.dialogs.papelera_dialog import PapeleraDialog
+
+    def _mock_papelera_exec(dlg_self):
+        dlg_self.lista.setCurrentRow(0)
+        dlg_self._restaurar_actual()
+        return PapeleraDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(PapeleraDialog, "exec", _mock_papelera_exec)
     win2.top_bar.act_restaurar_papelera.trigger()
 
     titulos_restaurados = [c["titulo"] for c in win2.sidebar_izq.obtener_todos_los_capitulos()]

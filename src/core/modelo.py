@@ -7,6 +7,7 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QPushButton, QToolButton, QComboBox
 
 from src.core.pagina import FORMATOS_BASE
+from src.core.theme_manager import fuente_libro_predeterminada
 from src.database.repository import (
     cargar_grafo_bd,
     cargar_metadatos_proyecto_bd,
@@ -109,7 +110,7 @@ class Proyecto:
     autor: str = "Anónimo"
     genero: str = "Novela"
     meta_palabras: int = 60000
-    fuente: str = "Georgia"
+    fuente: str = field(default_factory=fuente_libro_predeterminada)
     tamano_fuente: int = 13
     interlineado: float = 1.5
     ultimo_capitulo_abierto: Optional[str] = None
@@ -215,7 +216,7 @@ class ProyectoService(QObject):
             autor=str(meta.get("autor", "Anónimo")),
             genero=str(meta.get("genero", "Novela")),
             meta_palabras=int(meta.get("meta_palabras", 60000)),
-            fuente=configs.get("fuente", "Georgia") or "Georgia",
+            fuente=configs.get("fuente") or fuente_libro_predeterminada(),
             tamano_fuente=int(configs.get("tamano_fuente", 13)),
             interlineado=float(configs.get("interlineado", 1.5)),
             ultimo_capitulo_abierto=configs.get("ultimo_capitulo_abierto"),

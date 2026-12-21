@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import html as _html
+from pathlib import Path
 import re
 import unicodedata
 
-from src.core.spellcheck import obtener_diccionario_hunspell
 from src.core.texto import etiqueta_capitulo_en_lista
 
 _RE_TAGS = re.compile(r"<[^>]+>")
@@ -26,10 +26,24 @@ def html_a_texto_plano(contenido: str) -> str:
     return _RE_ESPACIOS.sub(" ", txt).strip()
 
 
+_TABLA_TILDES_1A1 = str.maketrans(
+    "áéíóúüñÁÉÍÓÚÜÑàèìòùÀÈÌÒÙâêîôûÂÊÎÔÛ",
+    "aeiouunAEIOUUNaeiouAEIOUaeiouAEIOU",
+)
+
+
 def _normalizar_1a1(texto: str) -> str:
     """Elimina tildes carácter a carácter manteniendo longitud 1:1 con el texto original."""
+    if not texto or texto.isascii():
+        return texto
+    trad = texto.translate(_TABLA_TILDES_1A1)
+    if trad.isascii():
+        return trad
     out = []
-    for ch in texto:
+    for ch in trad:
+        if ord(ch) < 128:
+            out.append(ch)
+            continue
         descomp = unicodedata.normalize("NFD", ch)
         base = "".join(c for c in descomp if unicodedata.category(c) != "Mn")
         out.append(base[0] if base else ch)
@@ -75,17 +89,35 @@ def lista_alias_personaje(pj: dict) -> list[str]:
     return sorted(set(items), key=len, reverse=True)
 
 
+_RUTA_PALABRAS_FRECUENTES = (
+    Path(__file__).resolve().parent.parent.parent / "assets" / "palabras_frecuentes_es.txt"
+)
+_PALABRAS_COMUNES_CACHE: frozenset[str] | None = None
+
+
+def _cargar_palabras_comunes() -> frozenset[str]:
+    global _PALABRAS_COMUNES_CACHE
+    if _PALABRAS_COMUNES_CACHE is not None:
+        return _PALABRAS_COMUNES_CACHE
+    palabras: set[str] = set()
+    if _RUTA_PALABRAS_FRECUENTES.exists():
+        for linea in _RUTA_PALABRAS_FRECUENTES.read_text(encoding="utf-8", errors="replace").splitlines():
+            w = linea.strip().lower()
+            if len(w) >= 2:
+                palabras.add(w)
+    _PALABRAS_COMUNES_CACHE = frozenset(palabras)
+    return _PALABRAS_COMUNES_CACHE
+
+
 def _es_palabra_comun(alias: str) -> bool:
-    """Indica si un alias de una sola palabra coincide con una palabra común del diccionario."""
+    """Indica si un alias de una sola palabra coincide con una palabra frecuente (sin Hunspell)."""
     limpio = alias.strip()
     if not limpio or " " in limpio or len(limpio) < 2:
         return False
     low = limpio.lower()
-    for lang in ("es", "en"):
-        dicc = obtener_diccionario_hunspell(lang)
-        if dicc is not None and dicc.lookup(low):
-            return True
-    return False
+    norm = _normalizar_1a1(low)
+    comunes = _cargar_palabras_comunes()
+    return (low in comunes) or (norm in comunes)
 
 
 _RE_ARTICULO_PRECEDENTE = re.compile(
@@ -101,6 +133,8 @@ def contar_menciones_texto(texto_plano: str, personajes: list[dict]) -> dict[str
 
     norm = _normalizar_1a1(texto_plano)
     resultados: dict[str, tuple[int, int]] = {}
+    spans_por_pj: dict[str, list[tuple[int, int]]] = {}
+    alias_a_pjs: dict[str, list[tuple[str, bool]]] = {}
 
     for pj in personajes:
         pid = str(pj.get("id", "") or "")
@@ -110,34 +144,41 @@ def contar_menciones_texto(texto_plano: str, personajes: list[dict]) -> dict[str
         if not aliases:
             resultados[pid] = (0, -1)
             continue
-
+        spans_por_pj[pid] = []
         manuales = {
             _normalizar_1a1(a).strip().lower()
             for a in str(pj.get("alias", "") or "").split(",")
             if a.strip()
         }
-
-        spans_vistos: list[tuple[int, int]] = []
         for al in aliases:
             al_norm = _normalizar_1a1(al).strip()
             if not al_norm:
                 continue
-            es_manual = al_norm.lower() in manuales
+            al_low = al_norm.lower()
+            es_manual = al_low in manuales
             es_comun = (not es_manual) and _es_palabra_comun(al)
-            patron = re.compile(rf"(?<!\w){re.escape(al_norm)}(?!\w)", re.IGNORECASE)
-            for m in patron.finditer(norm):
-                s, e = m.start(), m.end()
+            alias_a_pjs.setdefault(al_low, []).append((pid, es_comun))
+
+    if alias_a_pjs:
+        alts = sorted(alias_a_pjs.keys(), key=len, reverse=True)
+        patron = re.compile(rf"(?<!\w)(?:{'|'.join(re.escape(a) for a in alts)})(?!\w)", re.IGNORECASE)
+        for m in patron.finditer(norm):
+            s, e = m.start(), m.end()
+            frag = texto_plano[s:e]
+            capitalizado = bool(frag and frag[0].isupper())
+            con_articulo: bool | None = None
+            for pid, es_comun in alias_a_pjs.get(m.group(0).lower(), ()):
                 if es_comun:
-                    frag = texto_plano[s:e]
-                    capitalizado = bool(frag and frag[0].isupper())
-                    con_articulo = bool(_RE_ARTICULO_PRECEDENTE.search(norm[:s]))
+                    if con_articulo is None:
+                        con_articulo = bool(_RE_ARTICULO_PRECEDENTE.search(norm, max(0, s - 12), s))
                     if not (capitalizado or con_articulo):
                         continue
-                # Evitar doble conteo cuando un alias largo contiene a otro corto en la misma posición
+                spans_vistos = spans_por_pj[pid]
                 if any(not (e <= vs or s >= ve) for vs, ve in spans_vistos):
                     continue
                 spans_vistos.append((s, e))
 
+    for pid, spans_vistos in spans_por_pj.items():
         spans_vistos.sort(key=lambda t: t[0])
         primera = spans_vistos[0][0] if spans_vistos else -1
         resultados[pid] = (len(spans_vistos), primera)
@@ -166,14 +207,17 @@ def calcular_menciones_proyecto(
     aliases_por_pj = {
         str(p["id"]): lista_alias_personaje(p) for p in personajes if p.get("id")
     }
+    hashes_alias = {
+        pid: hashlib.sha1("|".join(sorted(als)).encode("utf-8", errors="ignore")).hexdigest()[:16]
+        for pid, als in aliases_por_pj.items()
+    }
 
     for cap in capitulos:
         cid = str(cap.get("id", "") or "")
         if not cid:
             continue
-        texto_plano = cap.get("_texto_plano")
-        if texto_plano is None:
-            texto_plano = html_a_texto_plano(cap.get("contenido", ""))
+        contenido_raw = str(cap.get("contenido", "") or "")
+        h_cap = hashlib.sha1(contenido_raw.encode("utf-8", errors="ignore")).hexdigest()[:16]
 
         pendientes_pj: list[dict] = []
         hashes_pj: dict[str, str] = {}
@@ -181,7 +225,7 @@ def calcular_menciones_proyecto(
             pid = str(pj.get("id", "") or "")
             if not pid:
                 continue
-            h = hash_capitulo_alias(texto_plano, aliases_por_pj.get(pid, []))
+            h = hashlib.sha1(f"{h_cap}:{hashes_alias.get(pid, '')}".encode("ascii")).hexdigest()[:16]
             hashes_pj[pid] = h
             cached = cache_map.get((pid, cid))
             if cached and cached.get("hash_texto") == h:
@@ -193,6 +237,9 @@ def calcular_menciones_proyecto(
                 pendientes_pj.append(pj)
 
         if pendientes_pj:
+            texto_plano = cap.get("_texto_plano")
+            if texto_plano is None:
+                texto_plano = html_a_texto_plano(contenido_raw)
             contados = contar_menciones_texto(texto_plano, pendientes_pj)
             for pj in pendientes_pj:
                 pid = str(pj["id"])

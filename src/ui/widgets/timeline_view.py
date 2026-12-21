@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Dict, List
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QCursor
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QCursor, QFont
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -19,10 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.core.icon_manager import obtener_icono
 from src.core.texto import etiqueta_capitulo_en_lista
-from src.core.theme_manager import ThemeManager, obtener_paleta
-from src.ui.widgets.combo_capitulo import ComboCapitulo
+from src.core.theme_manager import ThemeManager, fuente_interfaz, obtener_paleta
 
 
 class _HitoCardFrame(QFrame):
@@ -65,33 +64,22 @@ class TimelineView(QWidget):
         barra = QFrame()
         barra.setObjectName("tl_toolbar")
         b_lay = QHBoxLayout(barra)
-        b_lay.setContentsMargins(16, 8, 16, 8)
+        b_lay.setContentsMargins(18, 12, 18, 12)
         b_lay.setSpacing(10)
-
-        col_tit = QVBoxLayout()
-        col_tit.setSpacing(2)
-        lbl_tit = QLabel("Línea de tiempo")
-        lbl_tit.setObjectName("tl_titulo")
-        col_tit.addWidget(lbl_tit)
 
         lbl_sub = QLabel(
             "Ordena los capítulos según cuándo ocurren en la historia, no según cuándo se leen. "
-            "Un hito es un suceso importante (una muerte, un pacto, un viaje) que quieres ubicar en el tiempo."
+            "Un <b>hito</b> es un suceso importante (una muerte, un pacto, un viaje) que quieres ubicar en el tiempo."
         )
         lbl_sub.setObjectName("tl_subtitulo")
         lbl_sub.setWordWrap(True)
-        col_tit.addWidget(lbl_sub)
-        b_lay.addLayout(col_tit, 1)
+        b_lay.addWidget(lbl_sub, 1)
 
-        self.btn_nuevo_hito = QPushButton("Nuevo hito")
-        self.btn_nuevo_hito.setObjectName("tl_btn_hito")
-        self.btn_nuevo_hito.setFixedHeight(28)
-        self.btn_nuevo_hito.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_nuevo_hito.setIcon(obtener_icono("ph.flag", color=self.paleta["gold"], tamano=14))
-        self.btn_nuevo_hito.clicked.connect(
-            lambda: self.crear_hito_solicitado.emit(self._capitulos[0]["id"] if self._capitulos else "")
-        )
-        b_lay.addWidget(self.btn_nuevo_hito)
+        self.lbl_estado_vacio_hitos = QLabel("")
+        self.lbl_estado_vacio_hitos.setObjectName("tl_vacio_banner")
+        self.lbl_estado_vacio_hitos.setToolTip("Usa «+ Añadir hito aquí» en el capítulo donde ocurre.")
+        self.lbl_estado_vacio_hitos.hide()
+        b_lay.addWidget(self.lbl_estado_vacio_hitos)
 
         self.btn_ayuda_tl = QPushButton("?")
         self.btn_ayuda_tl.setObjectName("tl_btn_ayuda")
@@ -99,17 +87,8 @@ class TimelineView(QWidget):
         self.btn_ayuda_tl.setToolTip("Ayuda sobre la Línea de tiempo")
         self.btn_ayuda_tl.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.btn_ayuda_tl.clicked.connect(self._mostrar_ayuda)
-        b_lay.addWidget(self.btn_ayuda_tl)
+        self.btn_ayuda_tl.hide()
         raiz.addWidget(barra)
-
-        self.lbl_estado_vacio_hitos = QLabel(
-            "Aún no hay hitos. Usa «+ Añadir hito aquí» en el capítulo donde ocurre."
-        )
-        self.lbl_estado_vacio_hitos.setObjectName("tl_vacio_banner")
-        self.lbl_estado_vacio_hitos.setWordWrap(True)
-        self.lbl_estado_vacio_hitos.setContentsMargins(20, 8, 20, 0)
-        self.lbl_estado_vacio_hitos.hide()
-        raiz.addWidget(self.lbl_estado_vacio_hitos)
 
         self.scroll = QScrollArea()
         self.scroll.setObjectName("tl_scroll")
@@ -119,8 +98,8 @@ class TimelineView(QWidget):
         self.cont_cards = QWidget()
         self.cont_cards.setObjectName("tl_contenedor")
         self.lay_cards = QHBoxLayout(self.cont_cards)
-        self.lay_cards.setContentsMargins(20, 20, 20, 20)
-        self.lay_cards.setSpacing(16)
+        self.lay_cards.setContentsMargins(18, 18, 18, 18)
+        self.lay_cards.setSpacing(14)
         self.lay_cards.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
 
         self.scroll.setWidget(self.cont_cards)
@@ -176,103 +155,97 @@ class TimelineView(QWidget):
         for pos_int, (orden_int, idx_lectura, cap, cid, fecha_int) in enumerate(elementos):
             card = QFrame()
             card.setObjectName("tl_card")
-            card.setFixedWidth(260)
+            card.setFixedWidth(218)
             card.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
             c_lay = QVBoxLayout(card)
-            c_lay.setContentsMargins(14, 12, 14, 12)
+            c_lay.setContentsMargins(12, 12, 12, 12)
             c_lay.setSpacing(8)
 
             hdr = QHBoxLayout()
-            lbl_ord = QLabel(f"Lectura #{idx_lectura + 1}")
-            lbl_ord.setObjectName("tl_badge_lectura")
-            hdr.addWidget(lbl_ord)
-            if orden_int != idx_lectura + 1:
-                lbl_salto = QLabel("Salto temporal")
-                lbl_salto.setObjectName("tl_badge_salto")
-                hdr.addWidget(lbl_salto)
+            hdr.setContentsMargins(0, 0, 0, 0)
+            hdr.setSpacing(6)
+            etiq = etiqueta_capitulo_en_lista(self._capitulos, idx_lectura, self._catalogos_seccion)
+            lbl_cap_num = QLabel(etiq)
+            lbl_cap_num.setObjectName("tl_cap_num")
+            hdr.addWidget(lbl_cap_num)
             hdr.addStretch(1)
+
+            btn_ord = QPushButton(f"Orden {orden_int}")
+            btn_ord.setObjectName("tl_badge_orden")
+            btn_ord.setToolTip("Orden en la historia (pulsa para cambiar)")
+            btn_ord.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            btn_ord.clicked.connect(
+                lambda _=False, c=cid, b=btn_ord, tot=total_caps, act=orden_int: self._elegir_orden_menu(
+                    c, b, tot, act
+                )
+            )
+            hdr.addWidget(btn_ord)
             c_lay.addLayout(hdr)
 
-            etiq = etiqueta_capitulo_en_lista(self._capitulos, idx_lectura, self._catalogos_seccion)
             tit = (cap.get("titulo") or "").strip()
-            btn_cap = QPushButton(f"{etiq}: {tit}" if tit else etiq)
+            btn_cap = QPushButton(tit or etiq)
             btn_cap.setObjectName("tl_cap_btn")
             btn_cap.setFlat(True)
             btn_cap.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-            btn_cap.setStyleSheet("text-align: left; border: none; padding: 0;")
+            btn_cap.setStyleSheet("text-align: left; border: none; padding: 0; background: transparent;")
             btn_cap.clicked.connect(lambda _=False, c=cid: self.ir_a_capitulo_solicitado.emit(c))
             c_lay.addWidget(btn_cap)
 
-            fila_fecha = QHBoxLayout()
-            fila_fecha.setSpacing(6)
             inp_fecha = QLineEdit(fecha_int)
-            inp_fecha.setPlaceholderText("Fecha / época (ej. Año 680)…")
+            inp_fecha.setObjectName("tl_fecha_input" if fecha_int else "tl_fecha_vacia")
+            inp_fecha.setPlaceholderText("Sin fecha")
+            inp_fecha.setToolTip("Fecha o época dentro de la historia (pulsa para editar)")
             inp_fecha.editingFinished.connect(
                 lambda c=cid, w=inp_fecha: self._actualizar_fecha(c, w.text())
             )
-            fila_fecha.addWidget(inp_fecha, 1)
-            c_lay.addLayout(fila_fecha)
-
-            lbl_ord_hist = QLabel("Orden en la historia:")
-            lbl_ord_hist.setObjectName("tl_subtitulo")
-            lbl_ord_hist.setToolTip("Posición cronológica en la historia (1 = primero en ocurrir).")
-            combo_ord = ComboCapitulo()
-            combo_ord.setToolTip("Orden en la historia")
-            for num_o in range(1, max(1, total_caps) + 1):
-                combo_ord.addItem(str(num_o), num_o)
-            with QSignalBlocker(combo_ord):
-                idx_o = combo_ord.findData(max(1, min(total_caps, orden_int)))
-                if idx_o >= 0:
-                    combo_ord.setCurrentIndex(idx_o)
-            combo_ord.currentIndexChanged.connect(
-                lambda _i, c=cid, cb=combo_ord: self._actualizar_orden(c, int(cb.currentData() or 1))
-            )
-            fila_ord = QHBoxLayout()
-            fila_ord.setSpacing(6)
-            fila_ord.addWidget(lbl_ord_hist)
-            fila_ord.addWidget(combo_ord, 1)
-            c_lay.addLayout(fila_ord)
+            c_lay.addWidget(inp_fecha)
 
             hitos_cap = hitos_por_cap.get(cid, [])
-            if hitos_cap:
-                lbl_h_tit = QLabel("HITOS")
-                lbl_h_tit.setObjectName("tl_subtitulo")
-                c_lay.addWidget(lbl_h_tit)
-                for h in hitos_cap:
-                    atr = h.get("atributos") or {}
-                    h_card = _HitoCardFrame()
-                    h_card.setObjectName("tl_hito_card")
-                    h_card.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-                    hl = QVBoxLayout(h_card)
-                    hl.setContentsMargins(8, 6, 8, 6)
-                    part = (atr.get("participantes") or "").strip()
-                    fec_h = (atr.get("fecha") or "").strip()
-                    desc_h = (atr.get("descripcion") or "").strip()
-                    partes_txt = [h["nombre"]]
-                    if fec_h:
-                        partes_txt.append(f"Fecha: {fec_h}")
-                    if part:
-                        partes_txt.append(f"Participantes: {part}")
-                    if desc_h:
-                        partes_txt.append(desc_h)
-                    lbl_h = QLabel("\n".join(partes_txt))
-                    lbl_h.setWordWrap(True)
-                    hl.addWidget(lbl_h)
-                    h_card.clicked.connect(lambda hid=h["id"]: self.editar_hito_solicitado.emit(hid))
-                    c_lay.addWidget(h_card)
+            for h in hitos_cap:
+                atr = h.get("atributos") or {}
+                h_card = _HitoCardFrame()
+                h_card.setObjectName("tl_hito_card")
+                h_card.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+                hl = QVBoxLayout(h_card)
+                hl.setContentsMargins(10, 8, 10, 8)
+                hl.setSpacing(3)
+                lbl_hn = QLabel(h["nombre"])
+                lbl_hn.setObjectName("tl_hito_nombre")
+                f_hn = QFont(fuente_interfaz(), 10)
+                f_hn.setWeight(QFont.Weight.DemiBold)
+                lbl_hn.setFont(f_hn)
+                lbl_hn.setWordWrap(True)
+                hl.addWidget(lbl_hn)
+
+                part = (atr.get("participantes") or "").strip()
+                desc_h = (atr.get("descripcion") or "").strip()
+                sub_h = part or desc_h
+                if sub_h:
+                    lbl_hs = QLabel(sub_h)
+                    lbl_hs.setObjectName("tl_hito_sub")
+                    lbl_hs.setWordWrap(True)
+                    hl.addWidget(lbl_hs)
+                h_card.clicked.connect(lambda hid=h["id"]: self.editar_hito_solicitado.emit(hid))
+                c_lay.addWidget(h_card)
 
             btn_add_h = QPushButton("+ Añadir hito aquí")
             btn_add_h.setObjectName("tl_btn_add_hito")
+            btn_add_h.setFlat(True)
             btn_add_h.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
             btn_add_h.clicked.connect(lambda _=False, c=cid: self.crear_hito_solicitado.emit(c))
-            c_lay.addWidget(btn_add_h)
+            c_lay.addWidget(btn_add_h, 0, Qt.AlignmentFlag.AlignLeft)
 
             self.lay_cards.addWidget(card, 0, Qt.AlignmentFlag.AlignTop)
 
-            if pos_int < len(elementos) - 1:
-                flecha = QLabel("→")
-                flecha.setObjectName("tl_flecha")
-                self.lay_cards.addWidget(flecha, 0, Qt.AlignmentFlag.AlignVCenter)
+    def _elegir_orden_menu(self, cap_id: str, boton: QPushButton, total: int, actual: int):
+        menu = QMenu(self)
+        for num_o in range(1, max(1, total) + 1):
+            act = menu.addAction(f"Orden {num_o}")
+            if num_o == actual:
+                act.setCheckable(True)
+                act.setChecked(True)
+            act.triggered.connect(lambda _=False, c=cap_id, n=num_o: self._actualizar_orden(c, n))
+        menu.exec(boton.mapToGlobal(boton.rect().bottomLeft()))
 
     def _actualizar_fecha(self, cap_id: str, fecha: str):
         meta = dict(self._cronologia.get(cap_id) or {})
@@ -300,76 +273,113 @@ class TimelineView(QWidget):
     def _al_cambiar_tema(self, paleta: dict):
         self.tema = paleta.get("id", self.tema)
         self.paleta = dict(paleta)
+        if not self.isVisible():
+            self._estilo_pendiente = True
+            return
+        self._estilo_pendiente = False
         self._aplicar_estilo()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if getattr(self, "_estilo_pendiente", False):
+            self._estilo_pendiente = False
+            self._aplicar_estilo()
 
     def _aplicar_estilo(self):
         t = self.paleta
+        canvas = t.get("canvas", t["bg"])
         self.setStyleSheet(f"""
             #timeline_view, #tl_scroll, #tl_contenedor {{
-                background-color: {t['bg']};
+                background-color: {canvas};
             }}
             #tl_toolbar {{
                 background-color: {t['panel']};
                 border-bottom: 1px solid {t['line']};
             }}
-            #tl_titulo {{
-                font-size: 13px;
-                font-weight: 600;
-                color: {t['head']};
-            }}
             #tl_subtitulo {{
-                font-size: 11px;
+                font-size: 12.5px;
                 color: {t['muted']};
+                background: transparent;
             }}
             #tl_card {{
                 background-color: {t['panel']};
                 border: 1px solid {t['line']};
-                border-radius: 8px;
+                border-radius: 6px;
             }}
-            #tl_badge_lectura {{
-                font-size: 10.5px;
+            #tl_cap_num {{
+                font-size: 11px;
                 color: {t['muted']};
-                background-color: {t['hover']};
-                border-radius: 4px;
-                padding: 2px 6px;
+                background: transparent;
             }}
-            #tl_badge_salto {{
-                font-size: 10.5px;
-                font-weight: 600;
-                color: {t['gold']};
+            #tl_badge_orden {{
+                font-size: 11px;
+                color: {t['muted']};
+                background: transparent;
+                border: 1px solid {t['line']};
+                border-radius: 10px;
+                padding: 1px 7px;
+            }}
+            #tl_badge_orden:hover {{
                 background-color: {t['hover']};
-                border: 1px solid {t['gold']};
-                border-radius: 4px;
-                padding: 1px 6px;
+                color: {t['head']};
             }}
             #tl_cap_btn {{
-                font-family: 'Georgia', serif;
+                font-family: '{fuente_interfaz()}';
                 font-size: 14px;
                 font-weight: 600;
                 color: {t['head']};
             }}
+            #tl_fecha_input {{
+                font-size: 12px;
+                color: {t['gold']};
+                background: transparent;
+                border: none;
+                padding: 0;
+            }}
+            #tl_fecha_vacia {{
+                font-size: 12px;
+                color: {t['muted']};
+                background: transparent;
+                border: none;
+                padding: 0;
+            }}
             #tl_hito_card {{
-                text-align: left;
-                background-color: {t['hover']};
-                border: 1px solid {t['gold']};
-                border-radius: 6px;
-                padding: 6px 8px;
-                color: {t['text']};
-                font-size: 11.5px;
-            }}
-            #tl_btn_hito, #tl_btn_add_hito {{
-                background-color: transparent;
+                background-color: {t['bg']};
                 border: 1px solid {t['line']};
+                border-left: 3px solid {t['gold']};
                 border-radius: 4px;
-                padding: 4px 10px;
+            }}
+            #tl_hito_nombre {{
+                font-family: '{fuente_interfaz()}';
+                font-size: 13px;
+                font-weight: 600;
+                color: {t['head']};
+                background: transparent;
+            }}
+            #tl_hito_sub {{
+                font-size: 11px;
+                color: {t['muted']};
+                background: transparent;
+            }}
+            #tl_btn_add_hito {{
+                background: transparent;
+                border: none;
+                padding: 0;
                 color: {t['blue']};
-                font-size: 11.5px;
+                font-size: 12px;
+                text-align: left;
             }}
-            #tl_btn_hito:hover, #tl_btn_add_hito:hover {{
-                background-color: {t['hover']};
+            #tl_btn_add_hito:hover {{
+                text-decoration: underline;
             }}
-            #tl_flecha {{
-                font-size: 18px;
-                color: {t['dim']};
+            #tl_scroll QScrollBar:horizontal {{
+                background: transparent;
+                height: 8px;
+                margin: 0 4px 2px 4px;
+            }}
+            #tl_scroll QScrollBar::handle:horizontal {{
+                background: {t['muted']};
+                min-width: 28px;
+                border-radius: 4px;
             }}
         """)

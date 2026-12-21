@@ -44,7 +44,13 @@ def test_r4_06_archivo_abrir_otro_proyecto_reinicia_estado_y_recientes(qtbot, tm
     assert win.top_bar.act_deshacer.isEnabled() is True
 
     # Abrir B: debe preguntar, guardar A, cargar capítulos de B y limpiar deshacer
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.Save)
+    def _mock_msg_exec(box_self):
+        btn = box_self.defaultButton()
+        if btn is not None:
+            btn.click()
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec", _mock_msg_exec)
     assert win._abrir_manuscrito(str(db_b)) is True
 
     with sqlite3.connect(db_a) as conn:

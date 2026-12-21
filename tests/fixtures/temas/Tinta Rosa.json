@@ -1,0 +1,23 @@
+{
+  "id": "rosa",
+  "nombre": "Rosa",
+  "bg": "#F7EEE5",
+  "panel": "#FCF6F1",
+  "line": "#E8CFCB",
+  "hover": "#F3E1DB",
+  "text": "#4A2E36",
+  "muted": "#7E5A64",
+  "dim": "#B4919A",
+  "head": "#2E1A20",
+  "gold": "#A65F70",
+  "gold_hover": "#8E4D5E",
+  "gold_pressed": "#713B4B",
+  "green": "#557A48",
+  "blue": "#5A6EA8",
+  "red": "#B23A4C",
+  "ink": "#3A2830",
+  "on": "#FFFFFF",
+  "canvas": "#EFDCD6",
+  "paper": "#FFF9F6",
+  "paper_ink": "#3A2830"
+}

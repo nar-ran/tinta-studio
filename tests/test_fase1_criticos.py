@@ -3,6 +3,7 @@ import sqlite3
 import stat
 import zipfile
 from pathlib import Path
+import pytest
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QMessageBox
 
@@ -47,6 +48,18 @@ def test_1_2_archivo_corrupto_no_carga_ejemplos(qtbot, tmp_path, monkeypatch):
 
 
 def test_1_3_error_guardado_solo_lectura_y_barra_estado(qtbot, tmp_path, monkeypatch):
+    es_root = getattr(os, "geteuid", lambda: -1)() == 0
+    es_admin_win = False
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            es_admin_win = bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            es_admin_win = False
+    if es_root or es_admin_win:
+        pytest.skip("Los permisos de solo lectura no aplican como administrador/root")
+
     ruta = tmp_path / "solo_lectura.tinta"
     crear_nuevo_proyecto(ruta, "Obra Protegida")
 
@@ -166,8 +179,14 @@ def test_1_8_papelera_capitulos_pide_confirmacion_y_restaura(qtbot, tmp_path, mo
     assert len(win.sidebar_izq._papelera) == 1
 
     # Restaurar desde papelera
-    from PySide6.QtWidgets import QInputDialog
-    monkeypatch.setattr(QInputDialog, "getItem", staticmethod(lambda *a, **k: (a[3][0], True)))
+    from src.ui.dialogs.papelera_dialog import PapeleraDialog
+
+    def _mock_papelera_exec(dlg_self):
+        dlg_self.lista.setCurrentRow(0)
+        dlg_self._restaurar_actual()
+        return PapeleraDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(PapeleraDialog, "exec", _mock_papelera_exec)
     win.sidebar_izq.abrir_papelera()
     assert win.sidebar_izq.lista_capitulos.count() == 2
     assert len(win.sidebar_izq._papelera) == 0

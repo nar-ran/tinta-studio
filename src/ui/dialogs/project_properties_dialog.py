@@ -83,9 +83,16 @@ class ProjectPropertiesDialog(QDialog):
         self.lbl_rango = QLabel("")
         form.addRow("", self.lbl_rango)
 
+        from src.core.theme_manager import fuente_libro_predeterminada
+
         self.combo_fuente = QFontComboBox()
-        self.combo_fuente.setCurrentFont(QFont(datos.get("fuente", "Georgia")))
-        form.addRow("Fuente por defecto:", self.combo_fuente)
+        self.combo_fuente.setCurrentFont(QFont(datos.get("fuente") or fuente_libro_predeterminada()))
+        form.addRow("Fuente del libro:", self.combo_fuente)
+        lbl_nota_fuente = QLabel("Se usa en todo el manuscrito, títulos incluidos, y al exportar.")
+        pal_actual = ThemeManager.instancia().paleta_actual()
+        lbl_nota_fuente.setStyleSheet(f"font-size: 11.5px; color: {pal_actual['muted']};")
+        lbl_nota_fuente.setWordWrap(True)
+        form.addRow("", lbl_nota_fuente)
 
         self.spin_tamano = QSpinBox()
         self.spin_tamano.setRange(8, 36)
