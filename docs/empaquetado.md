@@ -4,10 +4,11 @@ Este documento describe cómo generar la distribución empaquetada de **Tinta St
 
 ## 1. Requisitos previos
 
-1. Usar un **entorno virtual limpio** (por ejemplo `.venv-build`) instalado **solo** con `requirements.txt`, **sin** `requirements-dev.txt`, para que `pytest` ni herramientas de desarrollo entren al paquete:
+1. Usar un **entorno virtual limpio** (por ejemplo `.venv-build`) instalado con `requirements.txt` **e instalar `rapidocr-onnxruntime` aparte con `--no-deps`**, para evitar que `pip` instale `opencv-python` (versión completa con Qt5) encima de `opencv-python-headless` (ambos comparten la carpeta `cv2/`):
    ```powershell
    python -m venv .venv-build
    .\.venv-build\Scripts\python.exe -m pip install -r requirements.txt
+   .\.venv-build\Scripts\python.exe -m pip install --no-deps "rapidocr-onnxruntime>=1.2.0"
    ```
 2. Verificar que **solo** esté instalado `opencv-python-headless` (sin `opencv-python`, para evitar duplicar Qt5/FFmpeg junto a PySide6):
    ```powershell
@@ -44,7 +45,7 @@ Instalar desde `dist/instalador/TintaStudio-1.0.0-Setup.exe` en Windows Sandbox 
 3. **Corrector ortográfico y gramatical:** activar el corrector y comprobar que subraya; activar la revisión gramatical en línea y verificar una revisión real contra LanguageTool por HTTPS desde el `.exe`.
 4. **Temas persistentes:** importar un tema `.json`, reiniciar la aplicación y comprobar que se conserva.
 5. **Exportación:** exportar a `.docx` y `.epub` y verificar que los archivos se abren correctamente.
-6. **OCR:** abrir **Herramientas → Digitalizar cuaderno (OCR)** y reconocer texto en una imagen.
+6. **OCR:** en la versión **instalada**, abrir **Herramientas → Digitalizar cuaderno (OCR)…** y reconocer una foto real de un cuaderno.
 7. **Manual:** abrir **Ayuda → Manual de usuario** y comprobar que se abre `docs/manual/index.html`.
 8. **Acerca de y licencias:** abrir **Ayuda → Acerca de Tinta Studio…** y **Licencias de terceros…**, comprobando versión (`1.0.0`), autora, licencia MIT y textos completos de terceros.
 9. **Desinstalación segura:** desinstalar desde **Configuración → Aplicaciones** y comprobar que los libros `.tinta`, respaldos `.zip` y `~/.tinta_studio` permanecen intactos.
@@ -53,5 +54,5 @@ Instalar desde `dist/instalador/TintaStudio-1.0.0-Setup.exe` en Windows Sandbox 
 
 Generado ejecutando `.\scripts\build_windows.ps1`:
 
-- Carpeta `dist/Tinta Studio/`: **265,37 MB**
-- Instalador `dist/instalador/TintaStudio-1.0.0-Setup.exe`: **90,67 MB**
+- Carpeta `dist/Tinta Studio/`: **394,87 MB**
+- Instalador `dist/instalador/TintaStudio-1.0.0-Setup.exe`: **123,49 MB**

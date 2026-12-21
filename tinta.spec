@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 datas = [
     ("assets", "assets"),
@@ -11,16 +11,20 @@ datas = [
 datas += collect_data_files("rapidocr_onnxruntime")
 datas += collect_data_files("qtawesome")
 
+hiddenimports = [
+    "PySide6.QtSvg",
+    "onnxruntime",
+    "pyclipper",
+    "shapely.geometry",
+    "cv2",
+] + collect_submodules("rapidocr_onnxruntime")
+
 a = Analysis(
     ["main.py"],
     pathex=[],
     binaries=[],
     datas=datas,
-    hiddenimports=[
-        "PySide6.QtSvg",
-        "rapidocr_onnxruntime",
-        "onnxruntime",
-    ],
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
