@@ -1045,9 +1045,11 @@ class EditorCanvas(QFrame):
         self.editor_texto.setAcceptRichText(True)
         self.editor_texto.setFont(QFont(self.fuente_defecto, self.tamano_defecto))
         self.editor_texto.document().setDefaultFont(QFont(self.fuente_defecto, self.tamano_defecto))
+        from src.core.config import CORRECTOR_ACTIVO_DEFECTO
+
         self._highlighter = CorrectorOrtograficoHighlighter(
             self.editor_texto.document(),
-            activo=settings.value("editor/corrector_ortografico", False, type=bool),
+            activo=settings.value("editor/corrector_ortografico", CORRECTOR_ACTIVO_DEFECTO, type=bool),
             parent=self.editor_texto,
         )
         self._highlighter.actualizar_color_papel(ThemeManager.instancia().paleta_actual().get("paper", "#FDFBF7"))

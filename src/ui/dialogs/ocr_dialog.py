@@ -259,7 +259,7 @@ def _ejecutar_ocr_local(
     ruta_imagen: str,
     idioma: str,
     umbral: int | str = -1,
-    usar_tesseract: bool = True,
+    usar_tesseract: bool = False,
     region: tuple[int, int, int, int] | None = None,
 ) -> dict:
     import os

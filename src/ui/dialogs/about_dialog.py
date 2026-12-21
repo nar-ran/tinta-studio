@@ -136,13 +136,6 @@ COMPONENTES_TERCEROS: tuple[dict[str, str], ...] = (
     },
     {
         "categoria": "OCR y modelos",
-        "nombre": "Tesseract OCR (solo si está instalado en el equipo; no se incluye)",
-        "detalle": "Motor de respaldo opcional · https://github.com/tesseract-ocr/tesseract",
-        "licencia": "Apache-2.0",
-        "archivo": "",
-    },
-    {
-        "categoria": "OCR y modelos",
         "nombre": "NumPy, Shapely, PyClipper y PyYAML",
         "detalle": "Dependencias numéricas y geométricas de RapidOCR",
         "licencia": "NumPy: BSD-3-Clause/0BSD/MIT/Zlib/CC0-1.0 · Shapely: BSD-3-Clause · PyClipper/PyYAML: MIT",

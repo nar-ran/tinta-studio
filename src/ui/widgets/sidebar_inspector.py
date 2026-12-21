@@ -556,13 +556,15 @@ class SidebarInspector(QFrame):
         self.input_notas.setFixedHeight(max(88, min(220, doc_h)))
 
     def cargar_visibilidad_desde_settings(self):
+        from src.core.config import ARCOS_ACTIVO_DEFECTO
+
         settings = obtener_settings()
         self._sinonimos_habilitados = settings.value("inspector/sinonimos", True, type=bool)
         self.aplicar_visibilidad_secciones({
             "ritmo": settings.value("inspector/ritmo", True, type=bool),
             "repeticiones": settings.value("inspector/repeticiones", True, type=bool),
             "sinonimos": self._sinonimos_habilitados,
-            "arcos": settings.value("inspector/arcos", False, type=bool),
+            "arcos": settings.value("inspector/arcos", ARCOS_ACTIVO_DEFECTO, type=bool),
             "diario": settings.value("inspector/diario", True, type=bool),
             "notas": settings.value("inspector/notas", True, type=bool),
         })

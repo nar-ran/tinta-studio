@@ -1038,13 +1038,15 @@ class PreferencesDialog(QDialog):
             f"QSS adicional: {Path(self._qss_custom).name}" if self._qss_custom else "QSS adicional: Ninguno"
         )
 
+        from src.core.config import ARCOS_ACTIVO_DEFECTO, CORRECTOR_ACTIVO_DEFECTO
+
         self.chk_ritmo.setChecked(self._settings.value("inspector/ritmo", True, type=bool))
         self.chk_repeticiones.setChecked(self._settings.value("inspector/repeticiones", True, type=bool))
         self.chk_sinonimos.setChecked(self._settings.value("inspector/sinonimos", True, type=bool))
-        self.chk_arcos.setChecked(self._settings.value("inspector/arcos", False, type=bool))
+        self.chk_arcos.setChecked(self._settings.value("inspector/arcos", ARCOS_ACTIVO_DEFECTO, type=bool))
         self.chk_diario.setChecked(self._settings.value("inspector/diario", True, type=bool))
         self.chk_notas.setChecked(self._settings.value("inspector/notas", True, type=bool))
-        self.chk_corrector.setChecked(self._settings.value("editor/corrector_ortografico", False, type=bool))
+        self.chk_corrector.setChecked(self._settings.value("editor/corrector_ortografico", CORRECTOR_ACTIVO_DEFECTO, type=bool))
         self.chk_olvidados.setChecked(self._settings.value("herramientas/olvidados_activo", True, type=bool))
         self.spin_olvidados.setValue(max(2, min(10, int(self._settings.value("herramientas/olvidados_umbral", 3, type=int) or 3))))
         raw_mul = str(self._settings.value("herramientas/muletillas", "") or "").strip()

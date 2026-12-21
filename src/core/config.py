@@ -8,6 +8,8 @@ from pathlib import Path
 from PySide6.QtCore import QSettings
 
 _MIGRACION_HECHA = False
+CORRECTOR_ACTIVO_DEFECTO = True
+ARCOS_ACTIVO_DEFECTO = True
 
 
 def _migrar_desde_registro_una_vez(ini_settings: QSettings) -> None:

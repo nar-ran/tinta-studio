@@ -161,13 +161,13 @@ def test_r4_04_corrector_hunspell_apagado_por_defecto_y_menu_contextual(qtbot, t
     crear_nuevo_proyecto(db, "Ortografía")
     win = MainWindow(ruta_proyecto=str(db))
     qtbot.addWidget(win)
-    # Por defecto viene apagado
-    assert win.editor_canvas._highlighter.activo() is False
+    # Por defecto viene activado (R14-05)
+    assert win.editor_canvas._highlighter.activo() is True
 
-    # Preferencias tiene el interruptor Corrector ortográfico apagado por defecto
+    # Preferencias tiene el interruptor Corrector ortográfico activado por defecto
     prefs = PreferencesDialog(ruta_proyecto=str(db))
     qtbot.addWidget(prefs)
-    assert prefs.chk_corrector.isChecked() is False
+    assert prefs.chk_corrector.isChecked() is True
     prefs.close()
 
     # Activar y probar menú contextual con sugerencias e "Ignorar en este proyecto"

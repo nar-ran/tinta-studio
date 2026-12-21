@@ -610,7 +610,9 @@ class MainWindow(QMainWindow):
         except (sqlite3.Error, OSError, ValueError):
             ign, dic = [], []
         self.editor_canvas.establecer_listas_corrector(ign, dic)
-        if obtener_settings().value("editor/corrector_ortografico", False, type=bool):
+        from src.core.config import CORRECTOR_ACTIVO_DEFECTO
+
+        if obtener_settings().value("editor/corrector_ortografico", CORRECTOR_ACTIVO_DEFECTO, type=bool):
             self._verificar_diccionario_corrector()
 
     def _guardar_lista_corrector(self, clave: str, palabra: str) -> None:

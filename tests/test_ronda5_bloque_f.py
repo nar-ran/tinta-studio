@@ -32,6 +32,7 @@ def test_r5_21_spylls_en_requirements_y_aviso_unico_si_falta(qtbot, tmp_path, mo
         return orig_show(msg, timeout)
 
     monkeypatch.setattr(win.barra_estado, "mostrar_aviso", _cap)
+    win._aviso_corrector_limitado_mostrado = False
 
     win._verificar_diccionario_corrector()
     win._verificar_diccionario_corrector()

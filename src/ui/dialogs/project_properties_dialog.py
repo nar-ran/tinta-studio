@@ -89,7 +89,8 @@ class ProjectPropertiesDialog(QDialog):
         self.combo_fuente.setCurrentFont(QFont(datos.get("fuente") or fuente_libro_predeterminada()))
         form.addRow("Fuente del libro:", self.combo_fuente)
         lbl_nota_fuente = QLabel("Se usa en todo el manuscrito, títulos incluidos, y al exportar.")
-        lbl_nota_fuente.setStyleSheet("font-size: 11px; color: palette(mid);")
+        pal_actual = ThemeManager.instancia().paleta_actual()
+        lbl_nota_fuente.setStyleSheet(f"font-size: 11.5px; color: {pal_actual['muted']};")
         lbl_nota_fuente.setWordWrap(True)
         form.addRow("", lbl_nota_fuente)
 
