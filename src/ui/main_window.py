@@ -181,6 +181,7 @@ class MainWindow(QMainWindow):
         layout_cuerpo.addWidget(self.splitter_cuerpo)
 
         self.vista_personajes = CharacterGraphView(tema=self.tema)
+        self.top_bar.alojar_barra_personajes(self.vista_personajes.barra_toolbar_grafo)
 
         self.stack_vistas = QStackedWidget()
         self.stack_vistas.addWidget(self.cuerpo)

@@ -164,3 +164,27 @@ def test_personajes_leyenda_incluye_lugar_faccion_y_objeto(qtbot, tmp_path):
     for esperado in ("Protagonista", "Lugar", "Facción", "Objeto", "--- Aún no ocurre"):
         assert esperado in textos
     win.close()
+
+
+def test_personajes_toolbar_alojada_en_top_bar(qtbot, tmp_path):
+    ruta = tmp_path / "toolbar_unificada.tinta"
+    crear_nuevo_proyecto(ruta, "Toolbar Unificada")
+    win = MainWindow(ruta_proyecto=str(ruta))
+    qtbot.addWidget(win)
+    win.show()
+    QApplication.processEvents()
+
+    assert win.vista_personajes.barra_toolbar_grafo.parent() is win.top_bar
+    assert win.top_bar.fila_herramientas.isVisible() is True
+    assert win.vista_personajes.barra_toolbar_grafo.isVisible() is False
+
+    win.top_bar.btn_modo_personajes.click()
+    QApplication.processEvents()
+    assert win.top_bar.fila_herramientas.isVisible() is False
+    assert win.vista_personajes.barra_toolbar_grafo.isVisible() is True
+
+    win.top_bar.btn_modo_manuscrito.click()
+    QApplication.processEvents()
+    assert win.top_bar.fila_herramientas.isVisible() is True
+    assert win.vista_personajes.barra_toolbar_grafo.isVisible() is False
+    win.close()

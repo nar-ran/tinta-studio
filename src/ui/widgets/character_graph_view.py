@@ -1584,8 +1584,8 @@ class CharacterGraphView(QFrame):
         self.btn_toggle_ficha.setIcon(obtener_icono("ri.layout-right-line", color=self.paleta["muted"], tamano=14))
         self.btn_toggle_ficha.setIconSize(QSize(14, 14))
         self.btn_toggle_ficha.toggled.connect(self._on_toggle_ficha)
-        fila_2.agregar_widget(self.btn_toggle_ficha, prioridad_ocultar=1, etiqueta_menu="Panel de detalle")
         fila_2.agregar_stretch(1)
+        fila_2.agregar_widget(self.btn_toggle_ficha, prioridad_ocultar=1, etiqueta_menu="Panel de detalle", al_final=True)
 
         barra_v.addWidget(self.barra_filtros_grafo)
         raiz.addWidget(barra)
@@ -3219,15 +3219,16 @@ class CharacterGraphView(QFrame):
         from src.core.theme_manager import fuente_interfaz
 
         t = self.paleta
-        self.setStyleSheet(f"""
+        qss = f"""
             #character_graph_view {{
                 background-color: {t['bg']};
             }}
-            #graph_toolbar, #graph_timeline, #graph_ficha {{
+            #graph_timeline, #graph_ficha {{
                 background-color: {t['panel']};
             }}
             #graph_toolbar {{
-                border-bottom: 1px solid {t['line']};
+                background-color: transparent;
+                border-bottom: none;
             }}
             #graph_timeline {{
                 border-top: 1px solid {t['line']};
@@ -3421,4 +3422,7 @@ class CharacterGraphView(QFrame):
                 color: {t['gold']};
                 font-weight: 600;
             }}
-        """)
+        """
+        self.setStyleSheet(qss)
+        if hasattr(self, "barra_toolbar_grafo"):
+            self.barra_toolbar_grafo.setStyleSheet(qss)

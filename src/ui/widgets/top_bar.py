@@ -82,13 +82,21 @@ class TopBar(QFrame):
 
         self.fila_superior = self._crear_fila_superior()
         self.fila_herramientas = self._crear_fila_herramientas()
+        self._barra_personajes_externa = None
 
         layout.addWidget(self.fila_superior)
         layout.addWidget(self.fila_herramientas)
         ThemeManager.instancia().tema_cambiado.connect(self._al_cambiar_tema)
 
+    def alojar_barra_personajes(self, barra) -> None:
+        self._barra_personajes_externa = barra
+        self.layout().addWidget(barra)
+        barra.setVisible(self.btn_modo_personajes.isChecked() and not self.btn_zen.isChecked())
+
     def mostrar_herramientas(self, visible: bool) -> None:
         self.fila_herramientas.setVisible(visible)
+        if self._barra_personajes_externa is not None:
+            self._barra_personajes_externa.setVisible((not visible) and not self.btn_zen.isChecked())
 
     def _al_cambiar_tema(self, paleta: dict) -> None:
         self.tema = paleta.get("id", self.tema)
@@ -936,6 +944,8 @@ class TopBar(QFrame):
         color_icono = self.paleta["gold"] if activo else self.paleta["text"]
         self.btn_zen.setIcon(obtener_icono("ph.moon-stars", color=color_icono, tamano=14))
         self.fila_herramientas.setVisible((not activo) and self.btn_modo_manuscrito.isChecked())
+        if self._barra_personajes_externa is not None:
+            self._barra_personajes_externa.setVisible((not activo) and self.btn_modo_personajes.isChecked())
 
     def _etiqueta_fuente(self, fuente: str) -> str:
         from PySide6.QtGui import QFontDatabase
