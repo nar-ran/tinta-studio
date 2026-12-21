@@ -166,7 +166,7 @@ class SidebarInspector(QFrame):
         self._arcos_checks: dict[str, QCheckBox] = {}
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("sidebar_inspector")
-        self.setFixedWidth(250)
+        self.setMinimumWidth(190)
 
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)

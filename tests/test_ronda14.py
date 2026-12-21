@@ -105,3 +105,18 @@ def test_r14_05_corrector_y_arcos_activados_por_defecto_y_respetan_apagado(qtbot
     assert win2.editor_canvas._highlighter.activo() is False
     assert win2.sidebar_der.bloque_arcos.isVisibleTo(win2.sidebar_der) is False
     win2.close()
+
+
+def test_sidebar_der_redimensionable_en_splitter(qtbot, tmp_path):
+    ruta = tmp_path / "split_der.tinta"
+    crear_nuevo_proyecto(ruta, "Splitter Der")
+    win = MainWindow(ruta_proyecto=str(ruta))
+    qtbot.addWidget(win)
+    win.resize(1400, 820)
+    win.show()
+    QApplication.processEvents()
+
+    win.splitter_cuerpo.setSizes([220, 830, 350])
+    QApplication.processEvents()
+    assert win.sidebar_der.width() >= 320
+    win.close()
