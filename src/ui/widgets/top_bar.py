@@ -598,7 +598,7 @@ class TopBar(QFrame):
         menu.addAction(self.act_mayusculas)
 
         self.act_comillas = self._crear_accion(
-            "Comillas latinas (« »)", self.insertar_comillas_solicitado.emit, 'Ctrl+Shift+"', "ph.quotes"
+            "Comillas latinas (« »)", self.insertar_comillas_solicitado.emit, "Ctrl+Shift+Q", "ph.quotes"
         )
         menu.addAction(self.act_comillas)
 
