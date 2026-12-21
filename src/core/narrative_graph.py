@@ -318,7 +318,11 @@ class NarrativeGraph:
         if not nodos_sin_pos or self.grafo.number_of_nodes() == 0:
             return
 
-        pos = nx.spring_layout(self.grafo.to_undirected(), seed=42, k=1.4)
+        undirected = self.grafo.to_undirected()
+        try:
+            pos = nx.spring_layout(undirected, seed=42, k=1.4)
+        except ImportError:
+            pos = nx.circular_layout(undirected)
         margen_x = 120.0
         margen_y = 90.0
         for nid in nodos_sin_pos:

@@ -2339,7 +2339,10 @@ class CharacterGraphView(QFrame):
             return
         import networkx as nx
         sub = self.grafo.grafo.subgraph(visibles_ids)
-        pos = nx.spring_layout(sub, seed=42, k=1.4)
+        try:
+            pos = nx.spring_layout(sub, seed=42, k=1.4)
+        except ImportError:
+            pos = nx.circular_layout(sub)
         for nid, (nx_x, nx_y) in pos.items():
             px = 450.0 + float(nx_x) * 320.0
             py = 280.0 + float(nx_y) * 200.0
