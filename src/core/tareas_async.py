@@ -16,6 +16,7 @@ class TareaRunnable(QRunnable):
 
     def __init__(self, fn: Callable[..., Any], *args, **kwargs):
         super().__init__()
+        self.setAutoDelete(False)
         self.id = next(_CONTADOR_TAREAS)
         self.fn = fn
         self.args = args

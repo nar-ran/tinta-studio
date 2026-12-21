@@ -8,6 +8,7 @@ from PySide6.QtCore import QLibraryInfo, QTranslator
 from PySide6.QtWidgets import QApplication, QDialog
 
 from src.core.config import obtener_settings
+from src.version import __version__
 from src.core.icon_manager import obtener_icono_app
 from src.core.modelo import CursorManoFilter
 from src.core.theme_manager import ThemeManager
@@ -52,6 +53,8 @@ def main():
         pass
 
     app = QApplication(sys.argv)
+    app.setApplicationName("Tinta Studio")
+    app.setApplicationVersion(__version__)
     app.setStyle("Fusion")
     idioma = str(obtener_settings().value("ui/idioma", "es") or "es").strip()
     traductor_qt = QTranslator(app)

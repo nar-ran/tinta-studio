@@ -42,6 +42,7 @@ exe = EXE(
     upx=True,
     console=False,
     icon="assets/icons/app.ico",
+    version="version_info.txt",
 )
 
 coll = COLLECT(

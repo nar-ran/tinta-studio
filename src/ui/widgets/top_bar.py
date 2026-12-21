@@ -602,6 +602,13 @@ class TopBar(QFrame):
         )
         menu.addAction(self.act_comillas)
 
+        menu.addSeparator()
+
+        self.act_fuente_libro = self._crear_accion(
+            "Fuente del libro…", self.propiedades_solicitadas.emit, None, "ph.text-t"
+        )
+        menu.addAction(self.act_fuente_libro)
+
         submenu_inter = menu.addMenu(
             obtener_icono("ph.arrows-down-up", color=self.paleta["muted"], tamano=16),
             "Interlineado",
@@ -720,7 +727,6 @@ class TopBar(QFrame):
         self.combo_fuente = QFontComboBox()
         self.combo_fuente.setObjectName("combo_fuente")
         self.combo_fuente.setFixedSize(180, 28)
-        self.combo_fuente.insertItem(0, "Fuente del libro…")
         self.combo_fuente.setCurrentFont(QFont(fuente_libro_predeterminada()))
         self.combo_fuente.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.combo_fuente.currentTextChanged.connect(self._al_cambiar_fuente)
@@ -951,9 +957,6 @@ class TopBar(QFrame):
             self.combo_fuente.lineEdit().setCursorPosition(0)
 
     def _al_cambiar_fuente(self, texto: str):
-        if texto.strip() == "Fuente del libro…":
-            self.propiedades_solicitadas.emit()
-            return
         limpio = (texto or "").replace(" (no instalada)", "").strip()
         if limpio and not limpio.endswith("…"):
             self.combo_fuente.setToolTip(self._etiqueta_fuente(limpio))

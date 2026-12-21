@@ -18,6 +18,7 @@ class StatusBar(QFrame):
         self.tema = tema
         self.paleta = obtener_paleta(tema)
         self._ultimo_guardado = (True, None, None)
+        self._ultimo_lt = None
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setObjectName("status_bar")
         self.setFixedHeight(28)
@@ -251,6 +252,9 @@ class StatusBar(QFrame):
                     total += max(w.minimumWidth(), w.sizeHint().width())
             return total
 
+        if self._ultimo_lt is not None and not self.lbl_lt_atribucion.isHidden():
+            self.lbl_lt_atribucion.setText(self._formatear_lt(*self._ultimo_lt, corto=False))
+
         for w, sep in grupos:
             if _ancho_total() <= util:
                 break
@@ -260,11 +264,38 @@ class StatusBar(QFrame):
         if _ancho_total() > util:
             self.btn_zoom_ajustar.setVisible(False)
 
+        if _ancho_total() > util and self._ultimo_lt is not None and not self.lbl_lt_atribucion.isHidden():
+            self.lbl_lt_atribucion.setText(self._formatear_lt(*self._ultimo_lt, corto=True))
+
     def _on_lt_link_activado(self, url: str) -> None:
         if url == "#siguiente_aviso":
             self.siguiente_aviso_gramatica.emit()
         elif url:
             QDesktopServices.openUrl(QUrl(url))
+
+    @staticmethod
+    def _formatear_lt(total_avisos: int | None, es_seleccion: bool, corto: bool = False) -> str:
+        lt_link = '<a href="https://languagetool.org">LanguageTool</a>'
+        prefijo = "" if corto else "Revisión por "
+        if total_avisos is None:
+            return f"{prefijo}{lt_link}" if not corto else lt_link
+        if es_seleccion:
+            if total_avisos == 0:
+                head = "<b>Fragmento revisado: sin avisos</b>"
+            elif total_avisos == 1:
+                head = '<a href="#siguiente_aviso"><b>Fragmento revisado: 1 aviso</b></a>'
+            else:
+                head = f'<a href="#siguiente_aviso"><b>Fragmento revisado: {total_avisos} avisos</b></a>'
+            return f"{head} · {prefijo}{lt_link}"
+        if total_avisos == 0:
+            head = "<b>Sin avisos</b>" if corto else "<b>Sin avisos de gramática</b>"
+        elif total_avisos == 1:
+            txt_n = "1 aviso" if corto else "1 aviso de gramática"
+            head = f'<a href="#siguiente_aviso"><b>{txt_n}</b></a>'
+        else:
+            txt_n = f"{total_avisos} avisos" if corto else f"{total_avisos} avisos de gramática"
+            head = f'<a href="#siguiente_aviso"><b>{txt_n}</b></a>'
+        return f"{head} · {prefijo}{lt_link}"
 
     def mostrar_aviso_gramatica(
         self,
@@ -275,34 +306,23 @@ class StatusBar(QFrame):
     ):
         if es_atribucion:
             self.lbl_aviso.hide()
-            lt_link = '<a href="https://languagetool.org">LanguageTool</a>'
-            if total_avisos is None:
-                txt = f"Revisión por {lt_link}"
-            elif es_seleccion:
-                if total_avisos == 0:
-                    txt = f"<b>Fragmento revisado: sin avisos</b> · Revisión por {lt_link}"
-                elif total_avisos == 1:
-                    txt = f'<a href="#siguiente_aviso"><b>Fragmento revisado: 1 aviso</b></a> · Revisión por {lt_link}'
-                else:
-                    txt = f'<a href="#siguiente_aviso"><b>Fragmento revisado: {total_avisos} avisos</b></a> · Revisión por {lt_link}'
-            else:
-                if total_avisos == 0:
-                    txt = f"<b>Sin avisos de gramática</b> · Revisión por {lt_link}"
-                elif total_avisos == 1:
-                    txt = f'<a href="#siguiente_aviso"><b>1 aviso de gramática</b></a> · Revisión por {lt_link}'
-                else:
-                    txt = f'<a href="#siguiente_aviso"><b>{total_avisos} avisos de gramática</b></a> · Revisión por {lt_link}'
-            self.lbl_lt_atribucion.setText(txt)
+            self._ultimo_lt = (total_avisos, es_seleccion)
+            self.lbl_lt_atribucion.setText(self._formatear_lt(total_avisos, es_seleccion, corto=False))
             self.lbl_lt_atribucion.show()
+            self._ajustar_elementos_visibles()
         elif mensaje:
+            self._ultimo_lt = None
             self.lbl_lt_atribucion.hide()
             self.lbl_aviso.setText(mensaje)
             self.lbl_aviso.show()
+            self._ajustar_elementos_visibles()
         else:
             self.limpiar_aviso_gramatica()
 
     def limpiar_aviso_gramatica(self):
+        self._ultimo_lt = None
         self.lbl_aviso.clear()
         self.lbl_aviso.hide()
         self.lbl_lt_atribucion.clear()
         self.lbl_lt_atribucion.hide()
+        self._ajustar_elementos_visibles()

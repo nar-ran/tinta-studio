@@ -69,9 +69,17 @@ def bloquear_dialogos_modales_sin_mock(monkeypatch):
 def esperar_tareas_segundo_plano():
     """Espera a que terminen las tareas de QThreadPool tras cada test (R11-01)."""
     yield
+    import gc
+    from PySide6.QtCore import QEvent
+
     QThreadPool.globalInstance().waitForDone(5000)
     app = QApplication.instance()
     if app is not None:
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+    gc.collect()
+    if app is not None:
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         app.processEvents()
 
 

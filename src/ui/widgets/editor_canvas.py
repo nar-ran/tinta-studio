@@ -173,7 +173,26 @@ def _serializar_doc_sin_margenes(doc: QTextDocument) -> str:
             bfmt = blk.blockFormat()
             bfmt.setTopMargin(0.0)
             cur.setBlockFormat(bfmt)
-    return _limpiar_tabla_raiz_html(clon.toHtml())
+    html = _limpiar_tabla_raiz_html(clon.toHtml())
+    df = doc.defaultFont()
+    fam = df.family().strip()
+    pt_f = df.pointSizeF() if df.pointSizeF() > 0 else float(df.pointSize())
+    pt_int = int(round(pt_f)) if pt_f > 0 else 0
+    if fam:
+        html = re.sub(
+            rf"\s*font-family\s*:\s*['\"]?{re.escape(fam)}['\"]?\s*;?",
+            "",
+            html,
+            flags=re.IGNORECASE,
+        )
+    if pt_int > 0:
+        html = re.sub(
+            rf"\s*font-size\s*:\s*{pt_int}(?:\.0+)?pt\s*;?",
+            "",
+            html,
+            flags=re.IGNORECASE,
+        )
+    return re.sub(r'\s+style="\s*"', "", html)
 
 
 def limpiar_html_capitulo_para_guardar(doc: QTextDocument) -> str:
@@ -1651,8 +1670,9 @@ class EditorCanvas(QFrame):
         return False
 
     @staticmethod
-    def limpiar_fuentes_fijas_en_doc(doc: QTextDocument) -> bool:
+    def limpiar_fuentes_fijas_en_doc(doc: QTextDocument, solo_familia: str | None = None) -> bool:
         modificado = False
+        objetivo = solo_familia.strip().casefold() if solo_familia else ""
         cur = QTextCursor(doc)
         cur.beginEditBlock()
         try:
@@ -1666,6 +1686,12 @@ class EditorCanvas(QFrame):
                         if cf.hasProperty(QTextFormat.Property.FontFamilies) or cf.hasProperty(
                             QTextFormat.Property.FontFamily
                         ):
+                            if objetivo:
+                                fams = [str(f).strip().casefold() for f in (cf.fontFamilies() or [])]
+                                f1 = str(cf.fontFamily() or "").strip().casefold()
+                                if objetivo not in fams and f1 != objetivo:
+                                    it += 1
+                                    continue
                             cf_limpio = QTextCharFormat(cf)
                             cf_limpio.clearProperty(QTextFormat.Property.FontFamilies)
                             cf_limpio.clearProperty(QTextFormat.Property.FontFamily)
@@ -2008,6 +2034,7 @@ class EditorCanvas(QFrame):
                 fmt_r.setLeftMargin(0.0)
                 fmt_r.setRightMargin(0.0)
                 doc.rootFrame().setFrameFormat(fmt_r)
+                self.limpiar_fuentes_fijas_en_doc(doc, solo_familia=self.fuente_defecto)
             else:
                 doc.setPlainText(contenido or "")
             self._aplicar_interlineado_a_doc(doc, self.interlineado_defecto, solo_sin_propio=True)
@@ -2015,6 +2042,7 @@ class EditorCanvas(QFrame):
         finally:
             doc.setUndoRedoEnabled(True)
         doc.clearUndoRedoStacks()
+        doc.setModified(False)
 
     def limpiar_cache_documentos(self):
         self._documentos_cache.clear()

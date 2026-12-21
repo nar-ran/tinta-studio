@@ -61,32 +61,14 @@ def test_r12_13_cambiar_fuente_libro_limpia_fijas_titulo_y_docx(qtbot, tmp_path,
     QApplication.processEvents()
 
     # Simular "Aplicar a todo el libro" sin bloquear con QMessageBox.exec
-    class _FakeBox:
-        def __init__(self, *_a, **_kw):
-            self._btn_ok = object()
-            self._clicked = self._btn_ok
+    def _mock_exec(box_self):
+        for btn in box_self.buttons():
+            if "Aplicar" in btn.text() or "Todo" in btn.text():
+                btn.click()
+                break
+        return 0
 
-        def setWindowTitle(self, *_a):
-            pass
-
-        def setText(self, *_a):
-            pass
-
-        def addButton(self, txt, role):
-            if "Aplicar" in txt or "Todo" in txt:
-                return self._btn_ok
-            return object()
-
-        def setDefaultButton(self, *_a):
-            pass
-
-        def exec(self):
-            return 0
-
-        def clickedButton(self):
-            return self._btn_ok
-
-    monkeypatch.setattr(QMessageBox, "__new__", lambda cls, *a, **kw: _FakeBox())
+    monkeypatch.setattr(QMessageBox, "exec", _mock_exec)
     win._fuente_defecto = "DejaVu Sans"
     win._limpiar_fuentes_fijas_libro("DejaVu Sans", preguntar=True)
     win._aplicar_tipografia_proyecto("DejaVu Sans", 13, 1.5)

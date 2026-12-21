@@ -1842,6 +1842,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         self._timer_autoguardado.stop()
         self._timer_cambio_cap.stop()
+        if hasattr(self, "editor_canvas") and hasattr(self.editor_canvas, "_timer_conteo"):
+            self.editor_canvas._timer_conteo.stop()
         self._detener_tareas_segundo_plano()
         if not self.carga_exitosa:
             super().closeEvent(event)

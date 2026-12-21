@@ -78,7 +78,7 @@ def test_r12_01_marcas_gramatica_aisladas_por_capitulo(qtbot, tmp_path, monkeypa
     }
     monkeypatch.setattr(
         "PySide6.QtNetwork.QNetworkAccessManager.post",
-        lambda _self, req, data: _FakeReply(200, json.dumps(respuesta).encode("utf-8"), QNetworkReply.NetworkError.NoError),
+        lambda _self, req, data: _FakeReply(200, json.dumps(respuesta).encode("utf-8"), QNetworkReply.NetworkError.NoError, parent=_self),
     )
 
     # Revisar Prólogo (cap_0)

@@ -39,7 +39,11 @@ APP_COPYRIGHT = "Copyright (c) 2026 nar-ran (Nikol)"
 
 
 def obtener_version_app() -> str:
-    """Lee la versión declarada en pyproject.toml con respaldo seguro."""
+    """Devuelve la versión oficial de la aplicación."""
+    from src.version import __version__
+
+    if __version__:
+        return __version__
     pyproject = _RAIZ_REPO / "pyproject.toml"
     if pyproject.exists():
         try:
@@ -49,7 +53,7 @@ def obtener_version_app() -> str:
                 return ver
         except (OSError, tomllib.TOMLDecodeError):
             pass
-    return "0.1.0"
+    return "1.0.0"
 
 
 COMPONENTES_TERCEROS: tuple[dict[str, str], ...] = (
@@ -132,8 +136,8 @@ COMPONENTES_TERCEROS: tuple[dict[str, str], ...] = (
     },
     {
         "categoria": "OCR y modelos",
-        "nombre": "pytesseract y Tesseract OCR (motor local opcional)",
-        "detalle": "pytesseract 0.3.13 · https://github.com/tesseract-ocr/tesseract",
+        "nombre": "Tesseract OCR (solo si está instalado en el equipo; no se incluye)",
+        "detalle": "Motor de respaldo opcional · https://github.com/tesseract-ocr/tesseract",
         "licencia": "Apache-2.0",
         "archivo": "",
     },

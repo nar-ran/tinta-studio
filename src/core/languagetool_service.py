@@ -8,6 +8,7 @@ import time
 from typing import Callable
 from urllib.parse import urlencode
 
+import shiboken6
 from PySide6.QtCore import QByteArray, QObject, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
@@ -346,4 +347,5 @@ class LanguageToolClient(QObject):
             self._cola.clear()
             self.error.emit("LanguageTool no respondió (respuesta inválida)")
         finally:
-            reply.deleteLater()
+            if isinstance(reply, QNetworkReply) and shiboken6.isValid(reply):
+                reply.deleteLater()

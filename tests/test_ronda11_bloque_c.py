@@ -178,7 +178,7 @@ def test_r11_07_emoji_utf16_offset(qapp, tmp_path, monkeypatch):
         }
 
         def fake_post(_self, req, data):
-            return _FakeReply(200, json.dumps(respuesta).encode("utf-8"), QNetworkReply.NetworkError.NoError)
+            return _FakeReply(200, json.dumps(respuesta).encode("utf-8"), QNetworkReply.NetworkError.NoError, parent=_self)
 
         monkeypatch.setattr("PySide6.QtNetwork.QNetworkAccessManager.post", fake_post)
         win._revisar_gramatica_online()
@@ -207,7 +207,7 @@ def test_r11_07_errores_429_413_y_sin_conexion_en_barra_estado(qapp, tmp_path, m
         # 1) 429 -> mensaje en barra_estado, texto intacto
         monkeypatch.setattr(
             "PySide6.QtNetwork.QNetworkAccessManager.post",
-            lambda _self, req, data: _FakeReply(429, b"", QNetworkReply.NetworkError.ProtocolFailure),
+            lambda _self, req, data: _FakeReply(429, b"", QNetworkReply.NetworkError.ProtocolFailure, parent=_self),
         )
         win._revisar_gramatica_online()
         for _ in range(5):
@@ -218,7 +218,7 @@ def test_r11_07_errores_429_413_y_sin_conexion_en_barra_estado(qapp, tmp_path, m
         # 2) Sin conexión -> mensaje en barra_estado, texto intacto
         monkeypatch.setattr(
             "PySide6.QtNetwork.QNetworkAccessManager.post",
-            lambda _self, req, data: _FakeReply(0, b"", QNetworkReply.NetworkError.HostNotFoundError),
+            lambda _self, req, data: _FakeReply(0, b"", QNetworkReply.NetworkError.HostNotFoundError, parent=_self),
         )
         win._revisar_gramatica_online()
         for _ in range(5):
@@ -232,8 +232,8 @@ def test_r11_07_errores_429_413_y_sin_conexion_en_barra_estado(qapp, tmp_path, m
         def fake_post_413(_self, req, data):
             intentos[0] += 1
             if intentos[0] == 1:
-                return _FakeReply(413, b"", QNetworkReply.NetworkError.ContentOperationNotPermittedError)
-            return _FakeReply(200, json.dumps({"matches": []}).encode("utf-8"), QNetworkReply.NetworkError.NoError)
+                return _FakeReply(413, b"", QNetworkReply.NetworkError.ContentOperationNotPermittedError, parent=_self)
+            return _FakeReply(200, json.dumps({"matches": []}).encode("utf-8"), QNetworkReply.NetworkError.NoError, parent=_self)
 
         monkeypatch.setattr("PySide6.QtNetwork.QNetworkAccessManager.post", fake_post_413)
         win._revisar_gramatica_online()
@@ -296,7 +296,7 @@ def test_r11_07_persistencia_regla_desactivada_en_tinta(qapp, tmp_path, monkeypa
         }
         monkeypatch.setattr(
             "PySide6.QtNetwork.QNetworkAccessManager.post",
-            lambda _self, req, data: _FakeReply(200, json.dumps(respuesta).encode("utf-8"), QNetworkReply.NetworkError.NoError),
+            lambda _self, req, data: _FakeReply(200, json.dumps(respuesta).encode("utf-8"), QNetworkReply.NetworkError.NoError, parent=_self),
         )
         win2._revisar_gramatica_online()
         for _ in range(5):
