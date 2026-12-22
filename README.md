@@ -69,7 +69,7 @@ El panel derecho acompaña la escritura con información del capítulo y del lib
 - **Revisión gramatical opcional** con LanguageTool: viene apagada y solo envía texto cuando tú la pides (F7).
 
 <p align="center">
-  <img src="docs/manual/img/13_inspector_arcos.png" alt="Panel derecho con la meta, el ritmo, las alertas y los arcos narrativos" width="900">
+  <img src="docs/manual/img/13_inspector_arcos.png" alt="Panel derecho con la meta, el ritmo, las alertas y los arcos narrativos" height="600">
 </p>
 
 ### 3. Construir el mundo de la historia
