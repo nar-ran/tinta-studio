@@ -1,0 +1,62 @@
+name: Enviar un tema
+description: Comparte un tema para la galería de temas de la comunidad.
+title: "[Tema] "
+labels: ["tema"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ¡Gracias por compartir tu tema! Arrastra tus archivos a los campos de abajo.
+        GitHub no acepta archivos `.json` ni `.qss` sueltos: comprímelos en un `.zip` antes de adjuntarlos.
+  - type: input
+    id: nombre
+    attributes:
+      label: Nombre del tema
+      placeholder: "Ej.: Otoño en la biblioteca"
+    validations:
+      required: true
+  - type: input
+    id: autora
+    attributes:
+      label: Tu nombre o seudónimo
+      description: Así aparecerás en la galería.
+    validations:
+      required: true
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: Descripción corta
+      description: Una o dos frases sobre el tema.
+    validations:
+      required: true
+  - type: dropdown
+    id: tipo
+    attributes:
+      label: ¿Qué incluye?
+      options:
+        - Solo colores (.json)
+        - Colores + QSS (.json + .qss)
+        - Colores + QSS + imágenes
+    validations:
+      required: true
+  - type: textarea
+    id: archivos
+    attributes:
+      label: Archivos del tema (.zip)
+      description: Arrastra aquí el .zip con tu .json (y .qss e imágenes si las usa).
+    validations:
+      required: true
+  - type: textarea
+    id: capturas
+    attributes:
+      label: Capturas
+      description: Arrastra una o dos capturas de Tinta Studio con tu tema (Manuscrito y Personajes).
+    validations:
+      required: true
+  - type: checkboxes
+    id: licencia
+    attributes:
+      label: Licencia
+      options:
+        - label: Hice este tema yo, o tengo derecho a compartir todo lo que incluye (también las imágenes), y acepto publicarlo bajo licencia CC0 (dominio público).
+          required: true
