@@ -1,0 +1,71 @@
+/* Barra de navegación común a todo el sitio de Tinta Studio
+   (portada, manual y galería de temas). */
+.sitio {
+  --s-bg: #FDFBF7;
+  --s-line: #E4DCCE;
+  --s-text: #3A342E;
+  --s-muted: #756B5F;
+  --s-gold: #9A6B1E;
+  --s-gold-on: #FFFFFF;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--s-bg);
+  border-bottom: 1px solid var(--s-line);
+  font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  body.oscuro-auto .sitio {
+    --s-bg: #1B1D22;
+    --s-line: #31353D;
+    --s-text: #D7DAE0;
+    --s-muted: #8F96A3;
+    --s-gold: #E5C07B;
+    --s-gold-on: #17191D;
+  }
+}
+.sitio-dentro {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 10px max(16px, 4vw);
+  display: flex;
+  align-items: center;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+}
+.sitio-marca {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--s-text);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.02em;
+  margin-right: auto;
+  min-height: 40px;
+}
+.sitio-marca img { width: 32px; height: 32px; border-radius: 8px; display: block; }
+.sitio-nav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.sitio-nav a {
+  text-decoration: none;
+  color: var(--s-muted);
+  font-size: 14.5px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+}
+.sitio-nav a:hover { color: var(--s-text); background: rgba(154, 107, 30, 0.08); }
+.sitio-nav a[aria-current="page"] { color: var(--s-text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--s-gold); border-radius: 0; }
+.sitio-nav a.sitio-descargar { background: var(--s-gold); color: var(--s-gold-on); font-weight: 600; margin-left: 6px; }
+.sitio-nav a.sitio-descargar:hover { filter: brightness(1.08); background: var(--s-gold); color: var(--s-gold-on); }
+.sitio a:focus-visible { outline: 2px solid var(--s-gold); outline-offset: 2px; }
+
+@media (max-width: 560px) {
+  .sitio-dentro { padding-top: 8px; padding-bottom: 8px; }
+  .sitio-nav { width: 100%; justify-content: space-between; gap: 2px; }
+  .sitio-nav a { padding: 8px 10px; font-size: 14px; }
+  .sitio-nav a.sitio-descargar { margin-left: 0; }
+}

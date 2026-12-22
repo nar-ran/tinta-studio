@@ -43,7 +43,7 @@
     a { color: var(--gold); }
     .envoltura { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
 
-    header.portada { padding: 56px 0 28px; }
+    header.portada { padding: 40px 0 28px; }
     .miga { font-size: 13px; color: var(--muted); margin-bottom: 18px; }
     .miga a { color: var(--muted); text-decoration: none; }
     .miga a:hover { color: var(--gold); }
@@ -165,11 +165,25 @@
       header.portada { padding-top: 36px; }
     }
   </style>
+  <link rel="icon" type="image/png" sizes="192x192" href="../favicon.png" />
+  <link rel="icon" href="../favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+  <link rel="stylesheet" href="../sitio.css" />
 </head>
-<body>
+<body class="oscuro-auto">
+  <header class="sitio">
+    <div class="sitio-dentro">
+      <a class="sitio-marca" href="../index.html"><img src="../logo.png" alt="" />Tinta Studio</a>
+      <nav class="sitio-nav" aria-label="Secciones">
+        <a href="../manual/index.html">Manual</a>
+        <a href="../temas/index.html" aria-current="page">Temas</a>
+        <a class="sitio-descargar" href="https://github.com/nar-ran/tinta-studio/releases/latest">Descargar</a>
+      </nav>
+    </div>
+  </header>
+
   <div class="envoltura">
     <header class="portada">
-      <div class="miga"><a href="../index.html">Tinta Studio</a> · Temas de la comunidad</div>
       <h1>Temas de la comunidad</h1>
       <p class="entradilla">
         Cambia los colores de toda la app o transfórmala por completo. Descarga un tema,

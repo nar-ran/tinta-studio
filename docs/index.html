@@ -4,37 +4,90 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Tinta Studio</title>
-  <meta name="description" content="Tinta Studio: escritura literaria local, privada y de código abierto." />
+  <meta name="description" content="Tinta Studio: aplicación de escritorio para escribir, organizar y terminar libros. Local, privada, sin suscripciones y de código abierto." />
+  <link rel="icon" type="image/png" sizes="192x192" href="favicon.png" />
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="stylesheet" href="sitio.css" />
   <style>
-    :root { --bg: #F7F3EC; --panel: #FFFDF9; --line: #E4DCCE; --text: #3A342E; --muted: #756B5F; --head: #1F1B17; --gold: #9A6B1E; }
+    :root { --bg: #F7F3EC; --panel: #FFFDF9; --line: #E4DCCE; --text: #3A342E; --muted: #756B5F; --head: #1F1B17; --gold: #9A6B1E; --on: #FFFFFF; }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #17191D; --panel: #1F2228; --line: #31353D; --text: #D7DAE0; --muted: #8F96A3; --head: #F2F3F5; --gold: #E5C07B; }
+      :root { --bg: #17191D; --panel: #1F2228; --line: #31353D; --text: #D7DAE0; --muted: #8F96A3; --head: #F2F3F5; --gold: #E5C07B; --on: #17191D; }
     }
-    * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
-           font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; padding: 24px 16px; }
-    main { max-width: 620px; text-align: center; }
-    h1 { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 400; letter-spacing: 0.2em;
-         font-size: clamp(30px, 6vw, 44px); color: var(--head); margin: 0 0 6px; }
-    .lema { font-style: italic; color: var(--muted); margin: 0 0 22px; }
-    p { margin: 0 0 26px; }
-    .enlaces { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
-    a.tarjeta { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 14px;
-                text-decoration: none; color: var(--head); font-weight: 600; }
-    a.tarjeta span { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 2px; }
-    a.tarjeta:hover { border-color: var(--gold); }
+    * { box-sizing: border-box; min-width: 0; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; overflow-x: clip; }
+    .envoltura { max-width: 1180px; margin: 0 auto; padding: 0 max(16px, 4vw); }
+    .portada { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; align-items: center; padding: clamp(32px, 6vw, 72px) 0 clamp(28px, 5vw, 56px); }
+    .logo { width: 72px; height: 72px; border-radius: 16px; display: block; margin-bottom: 18px; }
+    h1 { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 400; letter-spacing: 0.12em;
+         font-size: clamp(30px, 4.6vw, 48px); line-height: 1.08; color: var(--head); margin: 0 0 8px; }
+    .lema { font-style: italic; color: var(--muted); margin: 0 0 18px; font-size: 17px; }
+    .texto { margin: 0 0 26px; max-width: 34em; }
+    .botones { display: flex; flex-wrap: wrap; gap: 10px; }
+    .boton { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border-radius: 10px;
+             text-decoration: none; font-weight: 600; font-size: 15px; border: 1px solid var(--line); color: var(--head); background: var(--panel); }
+    .boton:hover { border-color: var(--gold); }
+    .boton.principal { background: var(--gold); border-color: var(--gold); color: var(--on); }
+    .requisito { margin: 14px 0 0; font-size: 13.5px; color: var(--muted); }
+    .captura { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--line);
+               box-shadow: 0 1px 2px rgba(31,27,23,.06), 0 18px 48px rgba(31,27,23,.14); }
+    .rasgos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 8px 0 48px; }
+    .rasgo { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+    .rasgo h2 { font-size: 16.5px; margin: 0 0 6px; color: var(--head); }
+    .rasgo p { margin: 0; color: var(--muted); font-size: 14.5px; }
+    footer { border-top: 1px solid var(--line); padding: 22px 0 32px; color: var(--muted); font-size: 13.5px; }
+    footer a { color: var(--muted); }
+    @media (max-width: 860px) {
+      .portada { grid-template-columns: minmax(0, 1fr); gap: 28px; text-align: center; }
+      .logo { margin: 0 auto 16px; }
+      .texto { margin-left: auto; margin-right: auto; }
+      .botones { justify-content: center; }
+      .rasgos { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 420px) { .botones .boton { flex: 1 1 100%; } }
   </style>
 </head>
-<body>
-  <main>
-    <h1>TINTA STUDIO</h1>
-    <p class="lema">Un refugio para la creación literaria</p>
-    <p>Una app de escritorio para escribir, estructurar y terminar tus libros: local, privada, sin suscripciones y de código abierto.</p>
-    <div class="enlaces">
-      <a class="tarjeta" href="https://github.com/nar-ran/tinta-studio/releases">Descargar<span>Última versión para Windows</span></a>
-      <a class="tarjeta" href="manual/index.html">Manual de usuario<span>Guía paso a paso</span></a>
-      <a class="tarjeta" href="temas/index.html">Temas<span>Hechos por la comunidad</span></a>
+<body class="oscuro-auto">
+  <header class="sitio">
+    <div class="sitio-dentro">
+      <a class="sitio-marca" href="index.html" aria-current="page"><img src="logo.png" alt="" />Tinta Studio</a>
+      <nav class="sitio-nav" aria-label="Secciones">
+        <a href="manual/index.html">Manual</a>
+        <a href="temas/index.html">Temas</a>
+        <a class="sitio-descargar" href="https://github.com/nar-ran/tinta-studio/releases/latest">Descargar</a>
+      </nav>
     </div>
+  </header>
+
+  <main class="envoltura">
+    <section class="portada">
+      <div>
+        <img class="logo" src="logo.png" alt="Logo de Tinta Studio" />
+        <h1>TINTA STUDIO</h1>
+        <p class="lema">Un refugio para la creación literaria</p>
+        <p class="texto">Una aplicación de escritorio para escribir, organizar y terminar tus libros. Local, privada, sin suscripciones y de código abierto.</p>
+        <div class="botones">
+          <a class="boton principal" href="https://github.com/nar-ran/tinta-studio/releases/latest">Descargar para Windows</a>
+          <a class="boton" href="manual/index.html">Manual</a>
+          <a class="boton" href="temas/index.html">Temas</a>
+        </div>
+        <p class="requisito">Windows 10 u 11 de 64 bits · Gratis · Licencia MIT</p>
+      </div>
+      <img class="captura" src="portada.jpg" alt="Ventana principal de Tinta Studio con un manuscrito abierto" width="1280" height="800" />
+    </section>
+
+    <section class="rasgos" aria-label="Lo principal">
+      <div class="rasgo"><h2>Escribe en una hoja de verdad</h2><p>Páginas, formato editorial, fuente del libro y modo Zen para concentrarte.</p></div>
+      <div class="rasgo"><h2>Organiza tu historia</h2><p>Metas, ritmo, arcos narrativos, mapa de personajes y línea de tiempo.</p></div>
+      <div class="rasgo"><h2>Tus libros son tuyos</h2><p>Todo se guarda en un archivo <code>.tinta</code> en tu computador, con respaldos automáticos.</p></div>
+    </section>
   </main>
+
+  <footer>
+    <div class="envoltura">
+      Tinta Studio · <a href="https://github.com/nar-ran/tinta-studio">Código en GitHub</a> ·
+      <a href="https://github.com/nar-ran/tinta-studio/issues">Reportar un problema</a>
+    </div>
+  </footer>
 </body>
 </html>
