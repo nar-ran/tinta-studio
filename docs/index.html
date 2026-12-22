@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tinta Studio</title>
+  <meta name="description" content="Tinta Studio: escritura literaria local, privada y de código abierto." />
+  <style>
+    :root { --bg: #F7F3EC; --panel: #FFFDF9; --line: #E4DCCE; --text: #3A342E; --muted: #756B5F; --head: #1F1B17; --gold: #9A6B1E; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #17191D; --panel: #1F2228; --line: #31353D; --text: #D7DAE0; --muted: #8F96A3; --head: #F2F3F5; --gold: #E5C07B; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
+           font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; padding: 24px 16px; }
+    main { max-width: 620px; text-align: center; }
+    h1 { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 400; letter-spacing: 0.2em;
+         font-size: clamp(30px, 6vw, 44px); color: var(--head); margin: 0 0 6px; }
+    .lema { font-style: italic; color: var(--muted); margin: 0 0 22px; }
+    p { margin: 0 0 26px; }
+    .enlaces { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+    a.tarjeta { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 14px;
+                text-decoration: none; color: var(--head); font-weight: 600; }
+    a.tarjeta span { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 2px; }
+    a.tarjeta:hover { border-color: var(--gold); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>TINTA STUDIO</h1>
+    <p class="lema">Un refugio para la creación literaria</p>
+    <p>Una app de escritorio para escribir, estructurar y terminar tus libros: local, privada, sin suscripciones y de código abierto.</p>
+    <div class="enlaces">
+      <a class="tarjeta" href="https://github.com/nar-ran/tinta-studio/releases">Descargar<span>Última versión para Windows</span></a>
+      <a class="tarjeta" href="manual/index.html">Manual de usuario<span>Guía paso a paso</span></a>
+      <a class="tarjeta" href="temas/index.html">Temas<span>Hechos por la comunidad</span></a>
+    </div>
+  </main>
+</body>
+</html>

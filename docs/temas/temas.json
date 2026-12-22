@@ -1,0 +1,580 @@
+{
+  "temas": [
+    {
+      "id": "rosa-pastel",
+      "nombre": "Rosa pastel",
+      "autora": "nar-ran",
+      "descripcion": "Rosas suaves sobre blanco, para escribir con calma.",
+      "tipo": "Colores",
+      "con_qss": false,
+      "con_imagenes": false,
+      "colores": [
+        "#FDF0F5",
+        "#FFFFFF",
+        "#C2548E",
+        "#4F8A5B",
+        "#C9405E",
+        "#5B72B8",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/rosa-pastel-1.jpg",
+        "img/rosa-pastel-2.jpg"
+      ],
+      "descarga": "descargas/rosa-pastel.zip"
+    },
+    {
+      "id": "rosa-noche",
+      "nombre": "Rosa noche",
+      "autora": "nar-ran",
+      "descripcion": "Rosa y lavanda sobre gris oscuro, para escribir de noche.",
+      "tipo": "Colores",
+      "con_qss": false,
+      "con_imagenes": false,
+      "colores": [
+        "#2B2730",
+        "#332E3A",
+        "#E966A0",
+        "#7FCB9B",
+        "#FF6F7A",
+        "#9575DE",
+        "#35303D"
+      ],
+      "oscuro": true,
+      "vistas": [
+        "img/rosa-noche-1.jpg",
+        "img/rosa-noche-2.jpg"
+      ],
+      "descarga": "descargas/rosa-noche.zip"
+    },
+    {
+      "id": "matcha-sakura",
+      "nombre": "Matcha y sakura",
+      "autora": "nar-ran",
+      "descripcion": "Verde matcha, rosa sakura y crema muy claro.",
+      "tipo": "Colores",
+      "con_qss": false,
+      "con_imagenes": false,
+      "colores": [
+        "#FDFDF6",
+        "#F5F8EC",
+        "#5A742F",
+        "#2B7D78",
+        "#B5525F",
+        "#55779E",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/matcha-sakura-1.jpg",
+        "img/matcha-sakura-2.jpg"
+      ],
+      "descarga": "descargas/matcha-sakura.zip"
+    },
+    {
+      "id": "aurora",
+      "nombre": "Aurora",
+      "autora": "nar-ran",
+      "descripcion": "Noche azul con degradados de aurora en menta, violeta y rosa.",
+      "tipo": "Colores + QSS",
+      "con_qss": true,
+      "con_imagenes": false,
+      "colores": [
+        "#0F1226",
+        "#151936",
+        "#6FF0CF",
+        "#5EE6A8",
+        "#FF6FA3",
+        "#82A6FF",
+        "#171B38"
+      ],
+      "oscuro": true,
+      "vistas": [
+        "img/aurora-1.jpg",
+        "img/aurora-2.jpg"
+      ],
+      "descarga": "descargas/aurora.zip"
+    },
+    {
+      "id": "retro-95",
+      "nombre": "Retro 95",
+      "autora": "nar-ran",
+      "descripcion": "Tinta Studio vestido de escritorio de 1995: relieves, barra azul y escritorio verde azulado.",
+      "tipo": "Colores + QSS",
+      "con_qss": true,
+      "con_imagenes": false,
+      "colores": [
+        "#C0C0C0",
+        "#C0C0C0",
+        "#000080",
+        "#007000",
+        "#A80000",
+        "#0000A8",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/retro-95-1.jpg",
+        "img/retro-95-2.jpg"
+      ],
+      "descarga": "descargas/retro-95.zip"
+    },
+    {
+      "id": "navidad",
+      "nombre": "Navidad",
+      "autora": "nar-ran",
+      "descripcion": "Terciopelo rojo, pino, dorado y rayas de bastón de caramelo.",
+      "tipo": "Colores + QSS",
+      "con_qss": true,
+      "con_imagenes": false,
+      "colores": [
+        "#0F2A1D",
+        "#143523",
+        "#E8B84A",
+        "#79D488",
+        "#F05A6A",
+        "#8CC4EA",
+        "#FFF9EE"
+      ],
+      "oscuro": true,
+      "vistas": [
+        "img/navidad-1.jpg",
+        "img/navidad-2.jpg"
+      ],
+      "descarga": "descargas/navidad.zip"
+    },
+    {
+      "id": "primavera",
+      "nombre": "Primavera",
+      "autora": "nar-ran",
+      "descripcion": "Guirnalda de flores, pétalos, pasto y casillas con florecita.",
+      "tipo": "Colores + QSS + imágenes",
+      "con_qss": true,
+      "con_imagenes": true,
+      "colores": [
+        "#F3F8EC",
+        "#FBFDF7",
+        "#B94877",
+        "#4E8F58",
+        "#C9405A",
+        "#4F7FB8",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/primavera-1.jpg",
+        "img/primavera-2.jpg"
+      ],
+      "descarga": "descargas/primavera.zip"
+    },
+    {
+      "id": "cafe-con-leche",
+      "nombre": "Café con leche",
+      "autora": "nar-ran",
+      "descripcion": "Beige cálido y marrón tostado, como una taza recién servida.",
+      "tipo": "Colores",
+      "con_qss": false,
+      "con_imagenes": false,
+      "colores": [
+        "#F3ECE3",
+        "#FBF7F2",
+        "#8B5A2B",
+        "#5E7F3E",
+        "#A8483C",
+        "#4F6F8F",
+        "#FFFCF7"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/cafe-con-leche-1.jpg",
+        "img/cafe-con-leche-2.jpg"
+      ],
+      "descarga": "descargas/cafe-con-leche.zip"
+    },
+    {
+      "id": "oceano-profundo",
+      "nombre": "Océano profundo",
+      "autora": "nar-ran",
+      "descripcion": "Azules de profundidad con un turquesa que brilla como bioluminiscencia.",
+      "tipo": "Colores",
+      "con_qss": false,
+      "con_imagenes": false,
+      "colores": [
+        "#0B1D2A",
+        "#102636",
+        "#4FD1C5",
+        "#6FD08C",
+        "#F07C7C",
+        "#6CA8F0",
+        "#13293A"
+      ],
+      "oscuro": true,
+      "vistas": [
+        "img/oceano-profundo-1.jpg",
+        "img/oceano-profundo-2.jpg"
+      ],
+      "descarga": "descargas/oceano-profundo.zip"
+    },
+    {
+      "id": "lavanda",
+      "nombre": "Lavanda",
+      "autora": "nar-ran",
+      "descripcion": "Lilas suaves y violeta, tranquilo y luminoso.",
+      "tipo": "Colores",
+      "con_qss": false,
+      "con_imagenes": false,
+      "colores": [
+        "#F4F1FA",
+        "#FCFBFE",
+        "#7356B5",
+        "#4C8A6A",
+        "#B84A6E",
+        "#4A73B5",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/lavanda-1.jpg",
+        "img/lavanda-2.jpg"
+      ],
+      "descarga": "descargas/lavanda.zip"
+    },
+    {
+      "id": "menta-fresca",
+      "nombre": "Menta fresca",
+      "autora": "nar-ran",
+      "descripcion": "Verde menta y blanco: limpio, fresco y descansado para la vista.",
+      "tipo": "Colores",
+      "con_qss": false,
+      "con_imagenes": false,
+      "colores": [
+        "#EEF7F4",
+        "#FAFDFC",
+        "#1F8A6E",
+        "#2F8F4E",
+        "#C0485A",
+        "#3D7BB0",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/menta-fresca-1.jpg",
+        "img/menta-fresca-2.jpg"
+      ],
+      "descarga": "descargas/menta-fresca.zip"
+    },
+    {
+      "id": "grafito",
+      "nombre": "Grafito",
+      "autora": "nar-ran",
+      "descripcion": "Gris carbón neutro con un acento ámbar. Sobrio para escribir de noche.",
+      "tipo": "Colores",
+      "con_qss": false,
+      "con_imagenes": false,
+      "colores": [
+        "#1B1C1E",
+        "#232427",
+        "#E0A458",
+        "#8FC78A",
+        "#E5777A",
+        "#7FB0E6",
+        "#26282B"
+      ],
+      "oscuro": true,
+      "vistas": [
+        "img/grafito-1.jpg",
+        "img/grafito-2.jpg"
+      ],
+      "descarga": "descargas/grafito.zip"
+    },
+    {
+      "id": "maquina-de-escribir",
+      "nombre": "Máquina de escribir",
+      "autora": "nar-ran",
+      "descripcion": "Papel de oficio, tinta negra y cinta roja: todo en letra de máquina de escribir.",
+      "tipo": "Colores + QSS",
+      "con_qss": true,
+      "con_imagenes": false,
+      "colores": [
+        "#EDE6D6",
+        "#F5F0E3",
+        "#A4332B",
+        "#3F6B3A",
+        "#A4332B",
+        "#2F5577",
+        "#FBF8EF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/maquina-de-escribir-1.jpg",
+        "img/maquina-de-escribir-2.jpg"
+      ],
+      "descarga": "descargas/maquina-de-escribir.zip"
+    },
+    {
+      "id": "terminal",
+      "nombre": "Terminal",
+      "autora": "nar-ran",
+      "descripcion": "Fósforo verde sobre negro, letra monoespaciada y bordes de consola. Para escribir como en 1983.",
+      "tipo": "Colores + QSS",
+      "con_qss": true,
+      "con_imagenes": false,
+      "colores": [
+        "#050A05",
+        "#0A120A",
+        "#39FF6A",
+        "#39FF6A",
+        "#FF5F5F",
+        "#5FD7FF",
+        "#071007"
+      ],
+      "oscuro": true,
+      "vistas": [
+        "img/terminal-1.jpg",
+        "img/terminal-2.jpg"
+      ],
+      "descarga": "descargas/terminal.zip"
+    },
+    {
+      "id": "synthwave",
+      "nombre": "Synthwave",
+      "autora": "nar-ran",
+      "descripcion": "Atardecer de neón: magenta, cian y violeta con brillos de los ochenta.",
+      "tipo": "Colores + QSS",
+      "con_qss": true,
+      "con_imagenes": false,
+      "colores": [
+        "#140B24",
+        "#1B1030",
+        "#FF4FD8",
+        "#4DFFC3",
+        "#FF5C7A",
+        "#4DD2FF",
+        "#1E1236"
+      ],
+      "oscuro": true,
+      "vistas": [
+        "img/synthwave-1.jpg",
+        "img/synthwave-2.jpg"
+      ],
+      "descarga": "descargas/synthwave.zip"
+    },
+    {
+      "id": "manuscrito-medieval",
+      "nombre": "Manuscrito medieval",
+      "autora": "nar-ran",
+      "descripcion": "Pergamino, rojo cinabrio y oro de iluminador, con marcos de doble línea y letra de libro antiguo.",
+      "tipo": "Colores + QSS",
+      "con_qss": true,
+      "con_imagenes": false,
+      "colores": [
+        "#E9DCC0",
+        "#F2E8D2",
+        "#8C1C13",
+        "#4E6B2E",
+        "#8C1C13",
+        "#2C4A7A",
+        "#F7EEDB"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/manuscrito-medieval-1.jpg",
+        "img/manuscrito-medieval-2.jpg"
+      ],
+      "descarga": "descargas/manuscrito-medieval.zip"
+    },
+    {
+      "id": "biblioteca",
+      "nombre": "Biblioteca",
+      "autora": "nar-ran",
+      "descripcion": "Madera oscura, cuero y lámpara dorada: la sala de lectura a medianoche.",
+      "tipo": "Colores + QSS",
+      "con_qss": true,
+      "con_imagenes": false,
+      "colores": [
+        "#1E1510",
+        "#261B14",
+        "#D9A441",
+        "#7FB36A",
+        "#D9735B",
+        "#7EA6C9",
+        "#2A1F17"
+      ],
+      "oscuro": true,
+      "vistas": [
+        "img/biblioteca-1.jpg",
+        "img/biblioteca-2.jpg"
+      ],
+      "descarga": "descargas/biblioteca.zip"
+    },
+    {
+      "id": "nordico",
+      "nombre": "Nórdico",
+      "autora": "nar-ran",
+      "descripcion": "Blanco nieve, gris piedra y azul fiordo. Líneas finas, esquinas rectas y mucho aire.",
+      "tipo": "Colores + QSS",
+      "con_qss": true,
+      "con_imagenes": false,
+      "colores": [
+        "#F6F7F8",
+        "#FFFFFF",
+        "#2F4B7C",
+        "#3E7D5A",
+        "#B9474E",
+        "#3D6FB0",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/nordico-1.jpg",
+        "img/nordico-2.jpg"
+      ],
+      "descarga": "descargas/nordico.zip"
+    },
+    {
+      "id": "atardecer",
+      "nombre": "Atardecer",
+      "autora": "nar-ran",
+      "descripcion": "Naranja, coral y rosa de cielo de tarde, con degradados cálidos en todas partes.",
+      "tipo": "Colores + QSS",
+      "con_qss": true,
+      "con_imagenes": false,
+      "colores": [
+        "#FFF4EC",
+        "#FFFAF6",
+        "#D9480F",
+        "#4C8A55",
+        "#C92A4A",
+        "#4F72B8",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/atardecer-1.jpg",
+        "img/atardecer-2.jpg"
+      ],
+      "descarga": "descargas/atardecer.zip"
+    },
+    {
+      "id": "noche-estrellada",
+      "nombre": "Noche estrellada",
+      "autora": "nar-ran",
+      "descripcion": "Azul de medianoche con estrellas que titilan, luna creciente y colinas dormidas.",
+      "tipo": "Colores + QSS + imágenes",
+      "con_qss": true,
+      "con_imagenes": true,
+      "colores": [
+        "#0F1638",
+        "#141C44",
+        "#F2D36B",
+        "#7FD6A8",
+        "#FF8A9A",
+        "#8FB3FF",
+        "#18204B"
+      ],
+      "oscuro": true,
+      "vistas": [
+        "img/noche-estrellada-1.jpg",
+        "img/noche-estrellada-2.jpg"
+      ],
+      "descarga": "descargas/noche-estrellada.zip"
+    },
+    {
+      "id": "oceano",
+      "nombre": "Océano",
+      "autora": "nar-ran",
+      "descripcion": "Olas en la barra superior, burbujas que suben y un fondo marino con su pececito.",
+      "tipo": "Colores + QSS + imágenes",
+      "con_qss": true,
+      "con_imagenes": true,
+      "colores": [
+        "#EAF6FA",
+        "#F7FCFD",
+        "#1E7EA1",
+        "#2F8F6A",
+        "#D0574A",
+        "#2F6FB0",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/oceano-1.jpg",
+        "img/oceano-2.jpg"
+      ],
+      "descarga": "descargas/oceano.zip"
+    },
+    {
+      "id": "otono",
+      "nombre": "Otoño",
+      "autora": "nar-ran",
+      "descripcion": "Hojas que caen por el panel, una rama en la barra superior y un montoncito de hojas al pie.",
+      "tipo": "Colores + QSS + imágenes",
+      "con_qss": true,
+      "con_imagenes": true,
+      "colores": [
+        "#FBF3E8",
+        "#FFFAF3",
+        "#B5541C",
+        "#5E7A2E",
+        "#B03A2E",
+        "#4C6E96",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/otono-1.jpg",
+        "img/otono-2.jpg"
+      ],
+      "descarga": "descargas/otono.zip"
+    },
+    {
+      "id": "invierno",
+      "nombre": "Invierno",
+      "autora": "nar-ran",
+      "descripcion": "Copos de nieve, carámbanos colgando de la barra y colinas nevadas con pinos.",
+      "tipo": "Colores + QSS + imágenes",
+      "con_qss": true,
+      "con_imagenes": true,
+      "colores": [
+        "#F1F6FB",
+        "#FBFDFF",
+        "#2E6DA8",
+        "#3E8A6E",
+        "#C24D5C",
+        "#3E7CB8",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/invierno-1.jpg",
+        "img/invierno-2.jpg"
+      ],
+      "descarga": "descargas/invierno.zip"
+    },
+    {
+      "id": "cafeteria",
+      "nombre": "Cafetería",
+      "autora": "nar-ran",
+      "descripcion": "Toldo a rayas, granos de café, una taza humeante sobre la mesa y tarjetas con su tacita.",
+      "tipo": "Colores + QSS + imágenes",
+      "con_qss": true,
+      "con_imagenes": true,
+      "colores": [
+        "#F7F0E6",
+        "#FFFBF5",
+        "#8B4A2B",
+        "#5A7D3A",
+        "#B5442F",
+        "#4D6F94",
+        "#FFFFFF"
+      ],
+      "oscuro": false,
+      "vistas": [
+        "img/cafeteria-1.jpg",
+        "img/cafeteria-2.jpg"
+      ],
+      "descarga": "descargas/cafeteria.zip"
+    }
+  ]
+}

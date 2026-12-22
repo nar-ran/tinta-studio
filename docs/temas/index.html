@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Temas de la comunidad · Tinta Studio</title>
+  <meta name="description" content="Temas gratuitos para Tinta Studio: descárgalos e impórtalos desde Preferencias → Apariencia." />
+  <style>
+    :root {
+      --bg: #F7F3EC;
+      --panel: #FFFDF9;
+      --line: #E4DCCE;
+      --text: #3A342E;
+      --muted: #756B5F;
+      --head: #1F1B17;
+      --gold: #9A6B1E;
+      --gold-soft: rgba(154, 107, 30, 0.12);
+      --shadow: 0 1px 2px rgba(31, 27, 23, 0.06), 0 8px 24px rgba(31, 27, 23, 0.07);
+      --radius: 14px;
+      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+      --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #17191D;
+        --panel: #1F2228;
+        --line: #31353D;
+        --text: #D7DAE0;
+        --muted: #8F96A3;
+        --head: #F2F3F5;
+        --gold: #E5C07B;
+        --gold-soft: rgba(229, 192, 123, 0.12);
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.6 var(--sans);
+    }
+    a { color: var(--gold); }
+    .envoltura { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+
+    header.portada { padding: 56px 0 28px; }
+    .miga { font-size: 13px; color: var(--muted); margin-bottom: 18px; }
+    .miga a { color: var(--muted); text-decoration: none; }
+    .miga a:hover { color: var(--gold); }
+    h1 {
+      font-family: var(--serif);
+      font-weight: 400;
+      font-size: clamp(30px, 4.4vw, 46px);
+      line-height: 1.15;
+      color: var(--head);
+      margin: 0 0 12px;
+    }
+    .entradilla { max-width: 640px; color: var(--muted); font-size: 16px; margin: 0; }
+
+    .filtros { display: flex; flex-wrap: wrap; gap: 8px; margin: 28px 0 8px; }
+    .filtro {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font: inherit;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .filtro:hover { border-color: var(--gold); }
+    .filtro[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: var(--bg); font-weight: 600; }
+
+    .rejilla {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+      gap: 22px;
+      padding: 18px 0 8px;
+    }
+    .tarjeta {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+    }
+    .vista { position: relative; aspect-ratio: 16 / 10; background: var(--line); overflow: hidden; }
+    .vista img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+    .pestanas { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 4px; }
+    .pestana {
+      border: none;
+      font: inherit;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(20, 18, 16, 0.55);
+      color: #fff;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+    }
+    .pestana[aria-selected="true"] { background: rgba(255, 255, 255, 0.92); color: #1F1B17; font-weight: 600; }
+    .cuerpo { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+    .titulo-fila { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+    .tarjeta h2 { font-family: var(--serif); font-weight: 400; font-size: 22px; margin: 0; color: var(--head); }
+    .autora { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+    .desc { margin: 0; color: var(--text); font-size: 14.5px; }
+    .etiquetas { display: flex; flex-wrap: wrap; gap: 6px; }
+    .etiqueta {
+      font-size: 11.5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+    .etiqueta.fuerte { border-color: var(--gold); color: var(--gold); background: var(--gold-soft); }
+    .paleta { display: flex; border-radius: 8px; overflow: hidden; height: 18px; border: 1px solid var(--line); }
+    .paleta span { flex: 1; }
+    .acciones { margin-top: auto; display: flex; align-items: center; gap: 12px; padding-top: 4px; }
+    .boton {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--gold);
+      color: var(--bg);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 14px;
+      padding: 9px 16px;
+      border-radius: 10px;
+    }
+    .boton:hover { filter: brightness(1.08); }
+    .nota-mini { font-size: 12.5px; color: var(--muted); }
+
+    section.bloque { padding: 44px 0 8px; }
+    section.bloque h3 {
+      font-family: var(--serif);
+      font-weight: 400;
+      font-size: 26px;
+      color: var(--head);
+      margin: 0 0 14px;
+    }
+    .pasos { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+    .paso { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+    .paso b { display: block; color: var(--head); margin-bottom: 4px; }
+    .paso .num {
+      display: inline-grid; place-items: center;
+      width: 26px; height: 26px; border-radius: 50%;
+      background: var(--gold-soft); color: var(--gold);
+      font-weight: 700; font-size: 13px; margin-bottom: 8px;
+    }
+    .aviso {
+      margin-top: 16px;
+      border-left: 3px solid var(--gold);
+      background: var(--gold-soft);
+      padding: 12px 16px;
+      border-radius: 0 10px 10px 0;
+      font-size: 14px;
+    }
+    code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 0.92em; background: var(--gold-soft); padding: 1px 5px; border-radius: 4px; }
+    footer { padding: 48px 0 40px; color: var(--muted); font-size: 13px; }
+    .vacio { color: var(--muted); padding: 24px 0; }
+
+    @media (max-width: 520px) {
+      .rejilla { grid-template-columns: 1fr; }
+      header.portada { padding-top: 36px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="envoltura">
+    <header class="portada">
+      <div class="miga"><a href="../index.html">Tinta Studio</a> · Temas de la comunidad</div>
+      <h1>Temas de la comunidad</h1>
+      <p class="entradilla">
+        Cambia los colores de toda la app o transfórmala por completo. Descarga un tema,
+        descomprímelo e impórtalo desde <strong>Preferencias → Apariencia</strong>.
+        Todos son gratuitos y libres para usar y modificar.
+      </p>
+      <div class="filtros" role="group" aria-label="Filtrar temas">
+        <button class="filtro" data-filtro="todos" aria-pressed="true">Todos</button>
+        <button class="filtro" data-filtro="claros" aria-pressed="false">Claros</button>
+        <button class="filtro" data-filtro="oscuros" aria-pressed="false">Oscuros</button>
+        <button class="filtro" data-filtro="qss" aria-pressed="false">Con QSS</button>
+        <button class="filtro" data-filtro="imagenes" aria-pressed="false">Con imágenes</button>
+      </div>
+    </header>
+
+    <main>
+      <div id="rejilla" class="rejilla" aria-live="polite"></div>
+      <p id="vacio" class="vacio" hidden>No hay temas con ese filtro todavía.</p>
+
+      <section class="bloque" id="instalar">
+        <h3>Cómo instalar un tema</h3>
+        <div class="pasos">
+          <div class="paso">
+            <span class="num">1</span>
+            <b>Descarga y descomprime</b>
+            Pulsa «Descargar» y descomprime el .zip en una carpeta de tu equipo.
+          </div>
+          <div class="paso">
+            <span class="num">2</span>
+            <b>Importa los colores</b>
+            En Tinta Studio: <em>Herramientas → Preferencias → Apariencia → «Importar tema…»</em> y elige el archivo <code>.json</code>.
+          </div>
+          <div class="paso">
+            <span class="num">3</span>
+            <b>Si trae QSS, actívalo</b>
+            En la misma pestaña, abre <em>«▸ Avanzado · QSS adicional»</em>, elige el archivo <code>.qss</code> y pulsa <em>Aplicar</em>.
+          </div>
+        </div>
+        <div class="aviso">
+          <strong>Temas con imágenes:</strong> por ahora deben quedar en la carpeta que indica su
+          <code>LEEME.txt</code> (por ejemplo <code>C:\TintaTemas\Primavera</code>). En una próxima versión
+          de Tinta Studio bastará con importar un único archivo.
+        </div>
+      </section>
+
+      <section class="bloque" id="compartir">
+        <h3>Comparte tu tema</h3>
+        <p>
+          ¿Hiciste un tema? Envíalo con el formulario de GitHub: adjunta tu <code>.json</code>
+          (y tu <code>.qss</code> e imágenes si las usa) junto con una captura de la app.
+          Al enviarlo aceptas compartirlo bajo licencia
+          <a href="https://creativecommons.org/publicdomain/zero/1.0/deed.es" rel="noopener">CC0</a>,
+          para que cualquiera pueda usarlo libremente.
+        </p>
+        <p>
+          <a class="boton" href="https://github.com/nar-ran/tinta-studio/issues/new?template=nuevo_tema.yml" rel="noopener">Enviar un tema</a>
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      Tinta Studio · <a href="../manual/index.html">Manual de usuario</a> ·
+      <a href="https://github.com/nar-ran/tinta-studio" rel="noopener">Código en GitHub</a>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var rejilla = document.getElementById("rejilla");
+      var vacio = document.getElementById("vacio");
+      var temas = [];
+      var filtroActual = "todos";
+
+      function el(tag, attrs, hijos) {
+        var n = document.createElement(tag);
+        if (attrs) Object.keys(attrs).forEach(function (k) {
+          if (k === "texto") n.textContent = attrs[k];
+          else n.setAttribute(k, attrs[k]);
+        });
+        (hijos || []).forEach(function (h) { if (h) n.appendChild(h); });
+        return n;
+      }
+
+      function tarjeta(t) {
+        var img = el("img", { src: t.vistas[0], alt: "Tinta Studio con el tema " + t.nombre, loading: "lazy" });
+        var pestanas = el("div", { class: "pestanas", role: "tablist" });
+        ["Manuscrito", "Personajes"].forEach(function (nombre, i) {
+          if (!t.vistas[i]) return;
+          var b = el("button", { class: "pestana", role: "tab", "aria-selected": i === 0 ? "true" : "false", texto: nombre });
+          b.addEventListener("click", function () {
+            img.src = t.vistas[i];
+            pestanas.querySelectorAll(".pestana").forEach(function (p) { p.setAttribute("aria-selected", "false"); });
+            b.setAttribute("aria-selected", "true");
+          });
+          pestanas.appendChild(b);
+        });
+
+        var paleta = el("div", { class: "paleta", title: "Paleta del tema" });
+        t.colores.forEach(function (c) { var s = el("span"); s.style.background = c; paleta.appendChild(s); });
+
+        var etiquetas = el("div", { class: "etiquetas" }, [
+          el("span", { class: "etiqueta", texto: t.oscuro ? "Oscuro" : "Claro" }),
+          t.con_qss ? el("span", { class: "etiqueta fuerte", texto: "QSS" }) : null,
+          t.con_imagenes ? el("span", { class: "etiqueta fuerte", texto: "Imágenes" }) : null
+        ]);
+
+        return el("article", { class: "tarjeta", "data-id": t.id }, [
+          el("div", { class: "vista" }, [img, pestanas]),
+          el("div", { class: "cuerpo" }, [
+            el("div", { class: "titulo-fila" }, [
+              el("h2", { texto: t.nombre }),
+              el("span", { class: "autora", texto: "por " + t.autora })
+            ]),
+            paleta,
+            el("p", { class: "desc", texto: t.descripcion }),
+            etiquetas,
+            el("div", { class: "acciones" }, [
+              el("a", { class: "boton", href: t.descarga, download: "", texto: "Descargar" }),
+              el("span", { class: "nota-mini", texto: t.tipo })
+            ])
+          ])
+        ]);
+      }
+
+      function pasa(t) {
+        switch (filtroActual) {
+          case "claros": return !t.oscuro;
+          case "oscuros": return t.oscuro;
+          case "qss": return t.con_qss;
+          case "imagenes": return t.con_imagenes;
+          default: return true;
+        }
+      }
+
+      function pintar() {
+        rejilla.innerHTML = "";
+        var visibles = temas.filter(pasa);
+        visibles.forEach(function (t) { rejilla.appendChild(tarjeta(t)); });
+        vacio.hidden = visibles.length > 0;
+      }
+
+      document.querySelectorAll(".filtro").forEach(function (b) {
+        b.addEventListener("click", function () {
+          filtroActual = b.getAttribute("data-filtro");
+          document.querySelectorAll(".filtro").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+          pintar();
+        });
+      });
+
+      fetch("temas.json", { cache: "no-cache" })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { temas = d.temas || []; pintar(); })
+        .catch(function () {
+          vacio.hidden = false;
+          vacio.textContent = "No se pudo cargar la lista de temas. Si abriste este archivo directamente desde tu computador, publícalo en GitHub Pages o usa un servidor local.";
+        });
+    })();
+  </script>
+</body>
+</html>
